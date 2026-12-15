@@ -23,8 +23,5 @@
 # Python bytecode of the scripts
 __pycache__/
 
-# fetched dependencies
-/src/third_party/
-
 # night work: snapshots and logs, local only
 /.night/
