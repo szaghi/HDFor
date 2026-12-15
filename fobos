@@ -1,0 +1,207 @@
+[project]
+name       = HDFor
+version    = VERSION
+summary    = Hierarchical Data Format in Fortran: HDF5 files read and written in pure modern Fortran, without the HDF5 library
+repository = https://github.com/szaghi/HDFor
+website    = https://szaghi.github.io/HDFor
+email      = stefano.zaghi@gmail.com
+year       = 2026
+authors    = Stefano Zaghi
+
+# fobis scaffold: the CI runs in the fortran-toolchains images; the matrix builds tests-$TOOLCHAIN_FAMILY
+# (gnu, nvf, intel, lfortran) on every Linux vendor and runs scripts/run_tests.sh; linux-lfortran: LFortran, mode
+# tests-lfortran (the LFortran CI of the ecosystem, ~/fortran/lfortran-ci.md)
+[scaffold]
+toolchain     = linux-gnu
+matrix        = linux-gnu linux-nvhpc linux-oneapi linux-lfortran
+fpm           = true
+docs_examples = docs/examples
+
+# the one-line installer (scripts/install.sh, rendered by fobis scaffold)
+[installer]
+mode_gnu    = static-gnu
+mode_intel  = static-intel
+mode_nvidia = static-nvf
+
+# fobis ecosystem check: what proves this project still works against a dependency's working copy
+[ecosystem]
+check = fobis fetch
+        fobis build --mode tests-gnu
+        bash scripts/run_tests.sh
+
+# PENF is compiled from its sources by the compiler of the mode (no per-compiler PENF build to keep in step)
+[dependencies]
+deps_dir = src/third_party
+PENF     = https://github.com/szaghi/PENF :: branch=master
+
+[modes]
+# the first mode is the default (fobis build): the library any gfortran can build
+modes = static-gnu shared-gnu
+        static-nvf shared-nvf
+        static-intel shared-intel
+        static-lfortran
+        tests-gnu tests-gnu-debug tests-gnu-coverage
+        tests-nvf tests-nvf-debug
+        tests-intel tests-intel-debug
+        tests-lfortran
+
+[common-variables]
+$EXDIRS  = PENF/src/tests/ PENF/src/third_party/ PENF/scripts/ PENF/docs/
+$STD_GNU = -std=f2018
+$STD_INT = -standard-semantics -std18
+
+# ── library modes ────────────────────────────────────────────────────────────
+[static-gnu]
+help      = Static library, gfortran, optimised
+template  = template-lib-static template-gnu template-release
+build_dir = lib/gnu/static/
+
+[shared-gnu]
+help      = Shared library, gfortran, optimised
+template  = template-lib-shared template-gnu template-release
+cflags    = -c -fPIC $STD_GNU
+build_dir = lib/gnu/shared/
+
+[static-nvf]
+help      = Static library, nvfortran, optimised
+template  = template-lib-static template-nvf template-release
+build_dir = lib/nvf/static/
+
+[shared-nvf]
+help      = Shared library, nvfortran, optimised
+template  = template-lib-shared template-nvf template-release
+cflags    = -c -fPIC
+build_dir = lib/nvf/shared/
+
+[static-intel]
+help      = Static library, ifx, optimised
+template  = template-lib-static template-intel-release template-intel
+build_dir = lib/intel/static/
+
+[shared-intel]
+help      = Shared library, ifx, optimised
+template  = template-lib-shared template-intel
+cflags    = -c -fPIC -O3 $STD_INT
+build_dir = lib/intel/shared/
+
+[static-lfortran]
+help      = Static library, LFortran, optimised
+template  = template-lib-static template-lfortran template-release
+build_dir = lib/lfortran/static/
+
+# ── test modes: every program of src/tests into exe/, run by scripts/run_tests.sh ──
+[tests-gnu]
+help      = Tests, gfortran, optimised (fortran-toolchains matrix: family gnu)
+template  = template-tests template-gnu template-release
+
+[tests-gnu-debug]
+help      = Tests, gfortran, all checks on
+template  = template-tests template-gnu template-debug
+
+[tests-gnu-coverage]
+help      = Tests, gfortran, coverage instrumentation (rule makecoverage)
+template  = template-tests template-gnu
+build_profile = coverage
+
+[tests-nvf]
+help      = Tests, nvfortran, optimised (fortran-toolchains matrix: family nvf)
+template  = template-tests template-nvf template-release
+
+[tests-nvf-debug]
+help      = Tests, nvfortran, all checks on
+template  = template-tests template-nvf template-debug
+
+[tests-intel]
+help      = Tests, ifx, optimised (fortran-toolchains matrix: family intel)
+template  = template-tests template-intel-release template-intel
+
+[tests-intel-debug]
+help      = Tests, ifx, all checks on
+template  = template-tests template-intel template-debug
+
+[tests-lfortran]
+help      = Tests, LFortran, optimised (fortran-toolchains matrix: family lfortran)
+template  = template-tests template-lfortran template-release
+
+# ── templates: left wins when a mode lists several, so the role template (lib, tests) comes first ──
+[template-base]
+src             = src/lib/ src/third_party/
+exclude_dirs    = $EXDIRS
+obj_dir         = obj/
+mod_dir         = mod/
+cflags_heritage = True
+colors          = True
+jobs            = 8
+
+[template-gnu]
+template = template-base
+compiler = gnu
+cflags   = -c $STD_GNU
+
+[template-nvf]
+template = template-base
+compiler = nvfortran
+cflags   = -c
+
+[template-intel]
+template = template-base
+compiler = intel_nextgen
+cflags   = -c $STD_INT
+
+# LFortran does not preprocess .F90 by itself: --cpp is mandatory; it reallocates an allocatable array on assignment
+# only with --realloc-lhs-arrays
+[template-lfortran]
+template = template-base
+compiler = lfortran
+cflags   = -c --cpp --realloc-lhs-arrays
+
+[template-release]
+build_profile = release
+
+# ifx without the release profile: its -ipo writes IR objects that the link (FoBiS passes no -ipo to it) and a plain
+# ar archive cannot read
+[template-intel-release]
+cflags = -c -O3 $STD_INT
+
+[template-debug]
+build_profile = debug
+
+[template-lib-static]
+target    = src/lib/hdfor.F90
+mklib     = static
+output    = libhdfor.a
+
+[template-lib-shared]
+target    = src/lib/hdfor.F90
+mklib     = shared
+output    = libhdfor.so
+
+[template-tests]
+src       = src/lib/ src/tests/ src/third_party/
+build_dir = exe/
+
+# ── rules ────────────────────────────────────────────────────────────────────
+[rule-makecoverage]
+help   = Build the tests with coverage instrumentation and run them (the library's own sources are counted, not PENF's nor the tests')
+rule_1 = fobis clean --mode tests-gnu-coverage
+rule_2 = fobis build --mode tests-gnu-coverage
+rule_3 = bash scripts/run_tests.sh
+rule_4 = bash -c 'find exe/obj -name "*.gcda" -not -name "hdfor*" -delete && rm -f exe/obj/hdfor_test_*.gcda'
+
+[rule-makecoverage-analysis]
+help   = Coverage analysis: the badge JSON in docs/public/coverage.json (what CI runs)
+rule_1 = fobis rule --ex makecoverage
+rule_2 = bash scripts/compute-coverage.sh
+rule_3 = bash -c 'rm -f *.gcov'
+
+[rule-docs-examples]
+help = Build and run the documentation examples, regenerating docs/examples/snippets and docs/examples/output
+rule = bash scripts/docs_examples.sh
+
+[rule-makedoc]
+help   = Build the documentation: formal API + VitePress
+rule_1 = cd docs && npm install --no-audit --no-fund && npm run docs:build
+
+[rule-clean]
+help = Remove build products and documentation artefacts
+rule = rm -rf build/ exe/ lib/ obj/ mod/ docs/api/ docs/.vitepress/dist/ docs/.vitepress/cache/ docs/public/coverage.json

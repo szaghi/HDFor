@@ -1,0 +1,30 @@
+# fobis: build products, fetched dependencies, run directories and caches
+/build/
+/.fobis_deps/
+/.fobis/
+/compile_commands.json
+# build products of the fobos modes
+/exe/
+/lib/
+/obj/
+/mod/
+*.gcda
+*.gcno
+*.gcov
+*.log
+# documentation
+/docs/node_modules/
+/docs/api/
+/docs/.vitepress/dist/
+/docs/.vitepress/cache/
+/docs/package-lock.json
+/docs/public/coverage.json
+
+# Python bytecode of the scripts
+__pycache__/
+
+# fetched dependencies
+/src/third_party/
+
+# night work: snapshots and logs, local only
+/.night/

@@ -1,0 +1,32 @@
+name = "HDFor"
+version = "0.0.0"
+license = "GPL-3.0-or-later OR BSD-2-Clause OR BSD-3-Clause OR MIT"
+author = "Stefano Zaghi"
+maintainer = "stefano.zaghi@gmail.com"
+copyright = "Copyright 2026 Stefano Zaghi"
+homepage = "https://github.com/szaghi/HDFor"
+description = "Hierarchical Data Format in Fortran: HDF5 files read and written in pure modern Fortran, without the HDF5 library"
+
+[dependencies]
+PENF = { git = "https://github.com/szaghi/PENF", branch = "master" }
+
+[library]
+source-dir = "src/lib"
+
+[build]
+auto-executables = false
+auto-tests = false
+auto-examples = false
+
+[fortran]
+implicit-typing = false
+implicit-external = false
+source-form = "free"
+
+[install]
+library = true
+
+[[test]]
+name = "hdfor_test_signature"
+source-dir = "src/tests"
+main = "hdfor_test_signature.F90"

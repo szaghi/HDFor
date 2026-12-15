@@ -1,0 +1,35 @@
+---
+title: About
+---
+
+# About
+
+HDFor (**H**ierarchical **D**ata **F**ormat in F**or**tran) reads and writes [HDF5](https://www.hdfgroup.org/solutions/hdf5/)
+files from modern Fortran, without the HDF5 library. HDF5 is a file format with a public
+[specification](https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html) and one C library that everybody
+uses; HDFor implements the part of the format that numerical codes use, in standard Fortran, from the specification.
+
+What a Fortran program gains:
+
+- **nothing to install**: no HDF5, no zlib, no build of HDF5 for each compiler and each MPI;
+- **no foreign `.mod` file**: `hdf5.mod` works only with the compiler that wrote it, HDFor is compiled with your program;
+- **the same files**: h5dump, h5py and ParaView open what HDFor writes, and HDFor opens what the C library writes.
+
+It does not imitate the API of the C library, and it does not implement all of HDF5: the [feature map](./features)
+tells what it covers, and what lies outside is an error that names itself, never a wrong value.
+
+## Status
+
+HDFor is in development. Today it recognizes an HDF5 file ([quick start](./quickstart)); the reader and the writer are
+the subject of the [plan of the first version](https://github.com/szaghi/HDFor/issues/1), whose table shows the progress.
+
+## Where to go
+
+| If you want to | Read |
+|---|---|
+| build it, or add it to your project | [Installation](./installation) |
+| see it at work | [Quick start](./quickstart) |
+| know what it covers | [Feature map](./features) |
+| help | [Contributing](./contributing) |
+
+HDFor is not a product of The HDF Group, which makes HDF5 and its library.

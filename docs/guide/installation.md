@@ -1,0 +1,75 @@
+---
+title: Installation
+---
+
+# Installation
+
+A Fortran 2018 compiler is all it takes. [PENF](https://github.com/szaghi/PENF), the kinds, is fetched by the build system.
+
+| Compiler | Version | Where it is tested |
+|---|---|---|
+| GNU gfortran | 16.2 | CI: tests, coverage, examples, fpm |
+| NVIDIA nvfortran | 26.9 | CI |
+| Intel ifx | 2026.2 | CI |
+| LFortran | 0.69 (development) | CI |
+
+## FoBiS
+
+```bash
+git clone https://github.com/szaghi/HDFor && cd HDFor
+fobis fetch                      # PENF, into src/third_party/
+fobis build --mode static-gnu    # lib/gnu/static/libhdfor.a, its modules in lib/gnu/static/mod/
+```
+
+| You want | Mode |
+|---|---|
+| the static library | `static-gnu`, `static-nvf`, `static-intel`, `static-lfortran` |
+| the shared library | `shared-gnu`, `shared-nvf`, `shared-intel` |
+| the tests, optimised | `tests-gnu`, `tests-nvf`, `tests-intel`, `tests-lfortran` |
+| the tests, all checks on | `tests-gnu-debug`, `tests-nvf-debug`, `tests-intel-debug` |
+
+Then compile your program against it:
+
+```bash
+gfortran -I lib/gnu/static/mod my_program.F90 lib/gnu/static/libhdfor.a -o my_program
+```
+
+## As a FoBiS dependency
+
+```ini
+[dependencies]
+deps_dir = src/third_party
+PENF     = https://github.com/szaghi/PENF :: branch=master   # HDFor's own dependency: fobis fetch is not transitive
+HDFor    = https://github.com/szaghi/HDFor :: branch=main
+```
+
+`fobis fetch` clones them; add `HDFor/src/tests/ HDFor/docs/ HDFor/scripts/` and PENF's
+(`PENF/src/tests/ PENF/docs/ PENF/scripts/`) to the mode's `exclude_dirs`.
+
+## fpm
+
+```toml
+[dependencies]
+HDFor = { git = "https://github.com/szaghi/HDFor", branch = "main" }
+```
+
+fpm fetches PENF by itself.
+
+## The one-line installer
+
+From the first release on:
+
+```bash
+curl -fsSL https://github.com/szaghi/HDFor/releases/latest/download/install.sh | bash
+```
+
+It builds the latest release with FoBiS or fpm (it asks, or `--build fobis|fpm`) and installs it into `~/.local`, usable through
+pkg-config; `--help` lists the options.
+
+## Tests
+
+```bash
+fobis build --mode tests-gnu-debug && bash scripts/run_tests.sh
+```
+
+`exe/` is shared by the test modes: run `fobis rule --ex clean` before you switch mode or compiler.
