@@ -139,6 +139,48 @@ Write an array and read it back. The program of the [quick start](/guide/quickst
 
 <<< @/examples/output/quickstart.txt{text}
 
+## Gallery
+
+Three examples of the [tutorial](/tutorial/), built with gfortran, and what the tools of the HDF5 library read back from
+their files: `scripts/gallery.sh` runs them and renders these windows from the captures.
+
+<div class="hdfor-gallery">
+
+<figure>
+
+[![The first example of the tutorial writes plate.h5; h5ls lists its three datasets and h5dump reads the temperature as a 20 by 40 array of 64-bit reals](/gallery/files.svg){.light-only}![The first example of the tutorial writes plate.h5; h5ls lists its three datasets and h5dump reads the temperature as a 20 by 40 array of 64-bit reals](/gallery/files-dark.svg){.dark-only}](/tutorial/01-first-file)
+
+<figcaption>
+
+**A file of HDFor, read by the HDF5 tools**: h5ls lists the three datasets of the first example of the tutorial, and h5dump reads its temperature as the HDF5 library sees it.
+
+</figcaption>
+</figure>
+
+<figure>
+
+[![The compression example writes the same field four times, from 100 to 0.6 per cent of the array; h5dump shows the shuffle, deflate and Fletcher-32 filters HDFor wrote](/gallery/compression.svg){.light-only}![The compression example writes the same field four times, from 100 to 0.6 per cent of the array; h5dump shows the shuffle, deflate and Fletcher-32 filters HDFor wrote](/gallery/compression-dark.svg){.dark-only}](/tutorial/05-compression)
+
+<figcaption>
+
+**Compressed in Fortran**: the same field from 100 % of the array down to 0.6 %, and the filters h5dump finds in the file.
+
+</figcaption>
+</figure>
+
+<figure>
+
+[![The robust-input example meets a missing file, a missing dataset, a text file and a damaged file, prints one message for each, then reads the good file and exits with status 0](/gallery/errors.svg){.light-only}![The robust-input example meets a missing file, a missing dataset, a text file and a damaged file, prints one message for each, then reads the good file and exits with status 0](/gallery/errors-dark.svg){.dark-only}](/tutorial/06-robust-input)
+
+<figcaption>
+
+**Errors, not crashes**: a missing file, a missing dataset, a text file and a damaged one, each refused by name; then the good file is read.
+
+</figcaption>
+</figure>
+
+</div>
+
 ## Status
 
 The first version reads and writes what the [feature map](/guide/features) lists. Parallel files

@@ -41,6 +41,14 @@
 </table>
 </div>
 
+<table>
+<tr>
+<td width="33%"><a href="https://szaghi.github.io/HDFor/tutorial/01-first-file"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/public/gallery/files-dark.svg"><img src="docs/public/gallery/files.svg" alt="The first example of the tutorial writes plate.h5; h5ls lists its three datasets and h5dump reads the temperature as a 20 by 40 array of 64-bit reals"></picture></a><br><sub><b>A file of HDFor, read by the HDF5 tools</b>: h5ls and h5dump open what it writes</sub></td>
+<td width="33%"><a href="https://szaghi.github.io/HDFor/tutorial/05-compression"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/public/gallery/compression-dark.svg"><img src="docs/public/gallery/compression.svg" alt="The compression example writes the same field four times, from 100 to 0.6 per cent of the array; h5dump shows the shuffle, deflate and Fletcher-32 filters HDFor wrote"></picture></a><br><sub><b>Compressed in Fortran</b>: shuffle, deflate and Fletcher-32, no zlib</sub></td>
+<td width="33%"><a href="https://szaghi.github.io/HDFor/tutorial/06-robust-input"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/public/gallery/errors-dark.svg"><img src="docs/public/gallery/errors.svg" alt="The robust-input example meets a missing file, a missing dataset, a text file and a damaged file, prints one message for each, then reads the good file and exits with status 0"></picture></a><br><sub><b>Errors, not crashes</b>: four bad inputs, four messages, exit status 0</sub></td>
+</tr>
+</table>
+
 **[Full documentation](https://szaghi.github.io/HDFor/)**: [start](https://szaghi.github.io/HDFor/guide/) · [tutorial](https://szaghi.github.io/HDFor/tutorial/) · [cookbook](https://szaghi.github.io/HDFor/cookbook/) · [reference](https://szaghi.github.io/HDFor/reference/) · [API](https://szaghi.github.io/HDFor/api/)
 
 </div>
