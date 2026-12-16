@@ -28,7 +28,7 @@ jobs:
           python3 scripts/judge.py --without pyfive src/tests/files/chunks*.h5 src/tests/files/shared*.h5
       - name: The bad files
         run: |
-          python3 scripts/judge.py --expect-refused src/tests/files/bad/changed_byte.h5
+          python3 scripts/judge.py --expect-refused=any src/tests/files/bad/changed_byte.h5
           python3 scripts/judge.py --expect-refused=pyfive src/tests/files/bad/wrong_heap_id.h5
       - name: The structures of the good files, against the contract
         run: python3 scripts/walk.py --contract docs/guide/contract.md src/tests/files/*.h5

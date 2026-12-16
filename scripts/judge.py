@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read HDF5 files with several independent readers and compare what they find.
 
-Usage: python3 scripts/judge.py [--expect-refused[=JUDGE]] [--twin FILE] [--h5diff PATH] FILE...
+Usage: python3 scripts/judge.py [--expect-refused any|JUDGE] [--twin FILE] [--h5diff PATH] FILE...
 
 The judges are h5py 3.11 (HDF5 1.14.2), h5py 3.16 (HDF5 2.0.0) and pyfive, which shares no code with the HDF5 library.
 Each lives in its own virtual environment under build/judges, made at the first run (it needs the network then).
@@ -12,7 +12,7 @@ only. A judge that raises, crashes or does not finish refuses the file.
 None of them is trusted alone: those built on the HDF5 library read past the end of a malformed field, and accept or
 refuse the same wrong file from one run to the next (docs/guide/testing.md).
 
-With --expect-refused every file must be refused by at least one judge (--expect-refused=pyfive: by that one). Exit
+With --expect-refused any every file must be refused by at least one judge (--expect-refused pyfive: by that one). Exit
 status 1 when a file fails.
 """
 
@@ -158,7 +158,7 @@ def judge(path: Path, expect_refused: str | None, without: str | None) -> bool:
     reports = {j: ask(j, path) for j in JUDGES if j != without}
     refused = {j: why for j, (found, why) in reports.items() if found is None}
     if expect_refused is not None:
-        good = expect_refused in refused if expect_refused else bool(refused)
+        good = bool(refused) if expect_refused == "any" else expect_refused in refused
         print(f"{'ok  ' if good else 'FAIL'} {path}: refused by {', '.join(refused) or 'nobody'}")
         return good
     problems = [f"{j} refuses it: {why}" for j, why in refused.items()]
@@ -178,11 +178,9 @@ def main() -> int:
     parser.add_argument("files", nargs="+", type=Path)
     parser.add_argument(
         "--expect-refused",
-        nargs="?",
-        const="",
         metavar="JUDGE",
-        choices=["", *JUDGES],
-        help="every file must be refused, by a judge or by this one",
+        choices=["any", *JUDGES],
+        help="every file must be refused, by any judge or by this one",
     )
     parser.add_argument("--without", metavar="JUDGE", choices=[*JUDGES], help="leave out a judge that lacks a feature")
     parser.add_argument("--twin", type=Path, help="compare the one file given with this one, by h5diff")
