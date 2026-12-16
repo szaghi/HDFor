@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Compare every dataset of many HDF5 files, read by HDFor and by h5py, bit by bit.
+
+Usage: build/judges/h5py-3.16/bin/python scripts/compare_h5py.py [--tool PROGRAM] [--jobs N] [--scratch DIR] PATH...
+
+PATH is a file or a directory, searched for *.h5. PROGRAM is hdfor_tool_dump, built by `fobis build --mode tools-gnu`
+(or tools-nvf, tools-intel) into exe-tools/. A dataset that HDFor refuses is counted apart, with the reason; the equal
+ones and the refused ones must add up to h5py's. Exit status 1 if one differs, is missing, or a file cannot be read.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+from functools import partial
+from pathlib import Path
+
+import h5py
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+KINDS = {"R8P": "<f8", "R4P": "<f4", "I8P": "<i8", "I4P": "<i4", "I2P": "<i2", "I1P": "|i1"}
+
+
+def datasets(group: h5py.Group, path: str = "") -> dict[str, h5py.Dataset]:
+    """Return the datasets of a group and of those below it, by path, links that lead nowhere left out."""
+    out: dict[str, h5py.Dataset] = {}
+    for name in group:
+        try:
+            obj = group[name]
+        except (KeyError, RuntimeError):
+            continue
+        if isinstance(obj, h5py.Group):
+            out.update(datasets(obj, f"{path}/{name}"))
+        elif isinstance(obj, h5py.Dataset):
+            out[f"{path}/{name}"] = obj
+    return out
+
+
+def compare(path: Path, tool: Path, scratch: Path) -> tuple[int, Counter[str], list[str]]:
+    """Return the datasets found equal, the reasons of the refusals, and the problems of one file."""
+    raw = scratch / f"hdfor_dump.{os.getpid()}"
+    run = subprocess.run([str(tool), str(path), str(raw)], capture_output=True, text=True, check=False)
+    if run.returncode != 0:
+        return 0, Counter(), [f"{path}: {run.stdout.strip()[-200:]} {run.stderr.strip()[-200:]}"]
+    equal, refused, problems = 0, Counter(), []
+    with h5py.File(path, "r") as f, open(raw, "rb") as data:
+        theirs = datasets(f)
+        ours = set()
+        for line in run.stdout.splitlines():
+            kind, dims, name = line.split("\t")
+            if kind == "refused":
+                if name in theirs:
+                    refused[dims] += 1
+                    ours.add(name)
+                continue
+            ours.add(name)
+            shape = None if dims == "null" else tuple(int(d) for d in dims.split())
+            n = 0 if shape is None else int(np.prod(shape, dtype=int)) * np.dtype(KINDS[kind]).itemsize
+            a = data.read(n)
+            d = theirs.get(name)
+            if d is None:
+                problems.append(f"{path}: {name} is not in h5py's list")
+            elif d.shape != shape or d.dtype.newbyteorder("<") != np.dtype(KINDS[kind]):
+                problems.append(f"{path}: {name} is {kind} {shape}, for h5py {d.dtype} {d.shape}")
+            elif shape is not None and np.asarray(d[()]).astype(KINDS[kind]).tobytes() != a:
+                problems.append(f"{path}: {name} differs")
+            else:
+                equal += 1
+        problems += [f"{path}: {name} is missing" for name in theirs if name not in ours]
+    raw.unlink()
+    return equal, refused, problems
+
+
+def main() -> int:
+    """Run the command line."""
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("paths", nargs="+", type=Path)
+    parser.add_argument("--tool", type=Path, default=ROOT / "exe-tools" / "hdfor_tool_dump")
+    parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--scratch", type=Path, default=ROOT / "build")
+    args = parser.parse_args()
+    files = [f for p in args.paths for f in (sorted(p.rglob("*.h5")) if p.is_dir() else [p])]
+    work = partial(compare, tool=args.tool.resolve(), scratch=args.scratch)
+    equal, refused, problems = 0, Counter(), []
+    with ProcessPoolExecutor(args.jobs) as pool:
+        for e, r, p in pool.map(work, files):
+            equal += e
+            refused += r
+            problems += p
+    for p in problems[:20]:
+        print(f"FAIL {p}")
+    for reason, n in refused.most_common():
+        print(f"{n:9d}  refused: {reason}")
+    print(f"compare: {len(files)} files, {equal} datasets equal, {sum(refused.values())} refused", end=", ")
+    print(f"{len(problems)} problems")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

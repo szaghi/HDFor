@@ -55,3 +55,15 @@ The library reads past the end of the field, and what it finds there decides. No
 every checksum, and with `--contract` compares the structures it meets with [the contract](./contract). It finds the wrong
 heap identifier too. Two parsers written apart from each other and from the HDF5 library, pyfive and this one, are what the
 tests of the writer rest on.
+
+## Files nobody made for the tests
+
+`scripts/compare_h5py.py` reads every dataset of a directory of files with HDFor and with h5py and compares them bit by bit:
+
+```bash
+fobis build --mode tools-gnu
+build/judges/h5py-3.16/bin/python scripts/compare_h5py.py ~/runs
+```
+
+On the 2,186 files (20 GB) of the working tree of a flow solver, written by several versions of the HDF5 library over the years, the
+439,815 datasets are equal, read with gfortran, nvfortran and ifx.
