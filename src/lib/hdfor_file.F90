@@ -839,31 +839,33 @@ contains
 #define READ_ALLOCATABLE_7D read_allocatable_I1P_7D
 #include "hdfor_file_read.INC"
 
-   subroutine write_text_0D(self, path, x, error, attribute)
+   subroutine write_text_0D(self, path, x, error, attribute, compression)
    !< Write a text.
    class(hdf5_file), intent(inout)         :: self      !< The file.
    character(*),     intent(in)            :: path      !< Path of the object.
    character(*),     intent(in)            :: x         !< The text.
    type(hdf5_error), intent(out), optional :: error     !< The error.
    character(*),     intent(in),  optional :: attribute !< Name of the attribute to write in its place.
+   integer(I4P),     intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    type(hdf5_error)                        :: failure   !< The error, local var.
 
    call check_writing(self, failure)
-   call self%writer%write_text(path, shape_of([integer(I8P) ::]), [x], failure, attribute)
+   call self%writer%write_text(path, shape_of([integer(I8P) ::]), [x], failure, attribute, compression)
    call conclude(failure, error)
    endsubroutine write_text_0D
 
-   subroutine write_text_1D(self, path, x, error, attribute)
+   subroutine write_text_1D(self, path, x, error, attribute, compression)
    !< Write an array of text.
    class(hdf5_file), intent(inout)         :: self      !< The file.
    character(*),     intent(in)            :: path      !< Path of the object.
    character(*),     intent(in)            :: x(:)      !< The texts.
    type(hdf5_error), intent(out), optional :: error     !< The error.
    character(*),     intent(in),  optional :: attribute !< Name of the attribute to write in its place.
+   integer(I4P),     intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    type(hdf5_error)                        :: failure   !< The error, local var.
 
    call check_writing(self, failure)
-   call self%writer%write_text(path, shape_of(shape(x, kind=I8P)), x, failure, attribute)
+   call self%writer%write_text(path, shape_of(shape(x, kind=I8P)), x, failure, attribute, compression)
    call conclude(failure, error)
    endsubroutine write_text_1D
 

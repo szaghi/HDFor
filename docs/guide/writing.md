@@ -19,6 +19,7 @@ Read back, the field is the one written:
 | `create(filename)` | creates a file, to write it |
 | `write(path, x)` | writes a dataset, and makes the groups of its path |
 | `write(path, x, attribute=name)` | writes an attribute of the object at the path |
+| `write(path, x, compression=level)` | writes a dataset [compressed](./compression) |
 | `create_group(path)` | makes a group, for one that stays empty |
 | `flush()` | makes readable what was written so far |
 | `close()` | writes the metadata and closes the file |

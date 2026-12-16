@@ -1,6 +1,6 @@
 
    ! HDFor, the writes of a file, for one kind (VARTYPE, KIND_NAME)
-   subroutine WRITER_WRITE(self, path, shape_, x, n, error, attribute)
+   subroutine WRITER_WRITE(self, path, shape_, x, n, error, attribute, compression)
    !< Write a dataset, or an attribute, little-endian.
    class(hdf5_writer), intent(inout)        :: self      !< The file.
    character(*),       intent(in)           :: path      !< Path of the object.
@@ -9,12 +9,20 @@
    VARTYPE,            intent(in)           :: x(n)      !< The array.
    type(hdf5_error),   intent(inout)        :: error     !< The error.
    character(*),       intent(in), optional :: attribute !< Name of the attribute.
+   integer(I4P),       intent(in), optional :: compression !< Level of compression, 0 (none) to 9.
+   type(chunk_plan)                         :: plan      !< How the dataset is divided.
+   integer(I1P), allocatable                :: packed(:) !< A chunk as it goes to the file.
+   integer(I8P)                             :: first     !< Elements before a chunk.
+   integer(I8P)                             :: held      !< Its elements.
+   integer(I8P)                             :: c         !< Counter.
+   integer(I4P)                             :: node      !< The dataset.
    type(element_type)                       :: element   !< What an element is.
-   integer(I1P), allocatable                :: bytes(:)  !< The bytes of an attribute.
+   integer(I1P), allocatable                :: bytes(:)  !< The bytes of an attribute, or of a chunk.
    VARTYPE, allocatable                     :: y(:)      !< The elements, little-endian.
    integer(I8P)                             :: address   !< Address of the data.
    integer(I8P)                             :: i         !< Counter.
 
+   call check_compression(compression, present(attribute), error)
    if (error%failed()) return
    element%name = KIND_NAME
    element%n = storage_size(x, kind=I8P) / 8_I8P
@@ -33,7 +41,25 @@
       call self%add_attribute(path, attribute, element, shape_, bytes, error)
       return
    endif
-   call self%add_dataset(path, element, shape_, address, error)
+   if (is_chunked(shape_, compression)) then
+      call self%start_chunks(path, element, shape_, compression, node, plan, error)
+      if (error%failed()) return
+      allocate(y(plan%elements), bytes(plan%elements*element%n), packed(plan%elements*element%n+4))
+      do c = 1_I8P, plan%n
+         call chunk_place(plan, shape_%dims, c, first, held)
+         y(1:held) = x(first+1:first+held)
+         y(held+1:) = 0
+         if (.not.is_host_little()) call swap_bytes(y, plan%elements)
+         do i = 1_I8P, plan%elements
+            bytes((i-1)*element%n+1:i*element%n) = transfer(y(i:i), bytes(1:0), int(element%n, I4P))
+         enddo
+         call self%put_chunk(plan, c, bytes, element%n, compression, packed, error)
+         if (error%failed()) return
+      enddo
+      call self%end_chunks(node, plan, error)
+      return
+   endif
+   call add_piece(self, path, element, shape_, address, error)
    if (error%failed() .or. n == 0_I8P) return
    if (is_host_little()) then
       call self%store%STORE_WRITE(address, x, n, error)

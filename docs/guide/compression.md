@@ -4,6 +4,33 @@ title: Compression
 
 # Compression
 
+## Writing
+
+```fortran
+call file%write('/pressure', pressure, compression=6)
+```
+
+`compression` is a level from 1, the fastest, to 9, the smallest; 0, or no argument, writes the data as they are. A compressed dataset goes in
+chunks of at most 1 MB, through shuffle, deflate and Fletcher-32, so that damage is detected. A chunk that does not shrink is stored
+as it is. Every HDF5 tool reads it, with no plugin. Single values and empty arrays have nothing to compress: the level is ignored for them.
+
+### When not to
+
+Compression is off unless asked, for a reason. These are the speeds of one process on a smooth field of 16 MB (2026-12-15, a machine in use),
+`scripts/check_compression.py`:
+
+| | Size | gfortran, write / read | nvfortran | ifx | h5py |
+|---|---|---|---|---|---|
+| as it is | 1 | 2455 / 3457 MB/s | 2117 / 2855 | 4313 / 3058 | |
+| level 1 | 0.79 | 92 / 448 | 55 / 145 | 97 / 513 | 165 / 128 |
+| level 6 | 0.77 | 77 / 461 | 33 / 151 | 81 / 535 | 141 / 113 |
+| level 9 | 0.77 | 65 / 454 | 7 / 154 | 59 / 535 | 113 / 94 |
+
+Writing is twenty to a hundred times slower, and double precision fields of a simulation lose a fifth of their size, because their last digits are
+noise. It pays for data that are written once and kept or moved, for integers, and for single precision; not for the checkpoints of a run.
+Level 1 takes nearly all there is to take. The bytes are those of h5py within 0.1 %; h5py writes twice as fast, and reads three times
+slower, than HDFor built by gfortran. nvfortran makes slow code of deflate: avoid the high levels with it.
+
 ## Reading
 
 A dataset in chunks is read like any other: `read` and `read_allocatable` find the chunks, decompress them and put each where it

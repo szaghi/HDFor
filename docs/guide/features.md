@@ -16,7 +16,7 @@ the format, one by one.
 | Write files, the metadata checksummed: datasets of the same kinds and ranks | done: [Writing a file](./writing) |
 | Write groups, attributes, fixed-length text; make a file readable while it is written | done: [Writing a file](./writing) |
 | Read datasets in chunks, with shuffle, deflate and Fletcher-32 | done: [Compression](./compression) |
-| Write them | planned, 4.2 |
+| Write them | done: [Compression](./compression#writing) |
 | Damaged files refused with an error | planned, 5.1 |
 | One file written by the ranks of an MPI program | after the first version |
 

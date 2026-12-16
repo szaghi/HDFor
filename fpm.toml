@@ -65,3 +65,13 @@ main = "hdfor_test_write_tree.F90"
 name = "hdfor_test_chunks"
 source-dir = "src/tests"
 main = "hdfor_test_chunks.F90"
+
+[[test]]
+name = "hdfor_test_write_compression"
+source-dir = "src/tests"
+main = "hdfor_test_write_compression.F90"
+
+[[test]]
+name = "hdfor_test_zlib"
+source-dir = "src/tests"
+main = "hdfor_test_zlib.F90"
