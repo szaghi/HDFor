@@ -22,16 +22,17 @@
          one = transfer(source%bytes((i-1)*width+1:i*width), one)
          x(i) = one(1)
       enddo
-   elseif (source%address == UNDEFINED_ADDRESS) then
-      if (allocated(source%fill)) then
-         one = transfer(source%fill, one)
-         x(1) = one(1)
+   elseif (source%layout == CHUNKED .or. source%address == UNDEFINED_ADDRESS) then
+      one = 0
+      if (allocated(source%fill)) one = transfer(source%fill, one)
+      if (source%layout == CHUNKED) then
+         call CHUNK_VALUES(context, source%chunks, source%shape%dims(1:source%shape%rank), x, n, one(1), error)
+         if (error%failed()) return
       else
-         x(1) = 0
+         do i = 1_I8P, n
+            x(i) = one(1)
+         enddo
       endif
-      do i = 2_I8P, n
-         x(i) = x(1)
-      enddo
    else
       call context%store%STORE_READ(context%base + source%address, x, n, error)
       if (error%failed()) return
@@ -41,3 +42,4 @@
 #undef VARTYPE
 #undef SOURCE_VALUES
 #undef STORE_READ
+#undef CHUNK_VALUES

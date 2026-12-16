@@ -153,9 +153,9 @@ def differences(a: dict, b: dict) -> list[str]:
     return [f"{p}: {a.get(p)} / {b.get(p)}" for p in paths[:5]]
 
 
-def judge(path: Path, expect_refused: str | None) -> bool:
+def judge(path: Path, expect_refused: str | None, without: str | None) -> bool:
     """Ask every judge about one file, print the outcome and return whether it is the expected one."""
-    reports = {j: ask(j, path) for j in JUDGES}
+    reports = {j: ask(j, path) for j in JUDGES if j != without}
     refused = {j: why for j, (found, why) in reports.items() if found is None}
     if expect_refused is not None:
         good = expect_refused in refused if expect_refused else bool(refused)
@@ -166,7 +166,7 @@ def judge(path: Path, expect_refused: str | None) -> bool:
     for j, found in accepted[1:]:
         problems += [f"{accepted[0][0]} / {j}: {d}" for d in differences(accepted[0][1], found)]
     count = len(accepted[0][1]) if accepted else 0
-    print(f"{'FAIL' if problems else 'ok  '} {path}: {count} objects, {len(accepted)} of {len(JUDGES)} judges")
+    print(f"{'FAIL' if problems else 'ok  '} {path}: {count} objects, {len(accepted)} of {len(reports)} judges")
     for p in problems:
         print(f"     {p}")
     return not problems
@@ -184,10 +184,11 @@ def main() -> int:
         choices=["", *JUDGES],
         help="every file must be refused, by a judge or by this one",
     )
+    parser.add_argument("--without", metavar="JUDGE", choices=[*JUDGES], help="leave out a judge that lacks a feature")
     parser.add_argument("--twin", type=Path, help="compare the one file given with this one, by h5diff")
     parser.add_argument("--h5diff", default="h5diff", help="the h5diff program")
     args = parser.parse_args()
-    good = [judge(f, args.expect_refused) for f in args.files]
+    good = [judge(f, args.expect_refused, args.without) for f in args.files]
     if args.twin:
         command = [args.h5diff, str(args.files[0]), str(args.twin)]
         run = subprocess.run(command, capture_output=True, text=True, check=False)

@@ -109,4 +109,7 @@ HDFor is available under your choice of license:
 | BSD 3-Clause | `BSD-3-Clause` | [LICENSE.bsd-3.md](LICENSE.bsd-3.md) |
 | MIT | `MIT` | [LICENSE.mit.md](LICENSE.mit.md) |
 
+Deflate comes from [zip-fortran](https://github.com/jacobwilliams/zip-fortran) by Jacob Williams, copied in `src/lib/zip` under its
+[BSD 3-Clause license](LICENSES/zip-fortran-BSD-3-Clause.txt).
+
 © [Stefano Zaghi](https://github.com/szaghi)

@@ -60,6 +60,9 @@ HDFor is written from the [HDF5 File Format Specification](https://support.hdfgr
 and the code names the section it implements. No code is copied from the HDF5 library: it serves the tests, as a reader of
 the files HDFor writes.
 
+Deflate is the work of [zip-fortran](https://github.com/jacobwilliams/zip-fortran), under the BSD 3-Clause license: seven of its modules are
+in `src/lib/zip`, copied by `scripts/update_zip.py` with the change that nvfortran needs. They are not edited here.
+
 ## Documentation
 
 Every code sample of the pages is a program in `docs/examples/src`, and every output shown is its real output. After

@@ -61,6 +61,7 @@ export default withMermaid({
         { text: 'Guide', items: [
           { text: 'Writing a file', link: '/guide/writing' },
           { text: 'Reading a file', link: '/guide/reading' },
+          { text: 'Compression',    link: '/guide/compression' },
         ] },
         { text: 'Reference', items: [
           { text: 'Feature map',  link: '/guide/features' },

@@ -15,7 +15,8 @@ the format, one by one.
 | Read datasets and attributes of rank 0 to 7: integers of 1, 2, 4 and 8 bytes, reals of 4 and 8 bytes, in either byte order; fixed-length text | done: [Reading a file](./reading) |
 | Write files, the metadata checksummed: datasets of the same kinds and ranks | done: [Writing a file](./writing) |
 | Write groups, attributes, fixed-length text; make a file readable while it is written | done: [Writing a file](./writing) |
-| Chunked datasets, shuffle, deflate, Fletcher-32 | planned, 4.1 and 4.2 |
+| Read datasets in chunks, with shuffle, deflate and Fletcher-32 | done: [Compression](./compression) |
+| Write them | planned, 4.2 |
 | Damaged files refused with an error | planned, 5.1 |
 | One file written by the ranks of an MPI program | after the first version |
 

@@ -114,6 +114,49 @@ def fill(f: h5py.File) -> None:
         outside.create_virtual_dataset("virtual", layout)
 
 
+def fill_chunks(f: h5py.File) -> None:
+    """Write datasets in chunks: each index of the format of the file, each filter, edges, chunks never written."""
+    filters = {
+        "plain": {},
+        "shuffle": {"shuffle": True},
+        "deflate": {"compression": "gzip", "compression_opts": 4},
+        "fletcher": {"fletcher32": True},
+        "all": {"shuffle": True, "compression": "gzip", "compression_opts": 9, "fletcher32": True},
+    }
+    for name, options in filters.items():
+        g = f.create_group(name)
+        for kind in KINDS:
+            g.create_dataset(f"{kind}_2", data=values(kind, (10, 7)), dtype="<" + KINDS[kind], chunks=(4, 3), **options)
+        g.create_dataset("R8P_1", data=values("R8P", (11,)), chunks=(4,), **options)
+        g.create_dataset("R8P_3", data=values("R8P", (5, 4, 6)), chunks=(2, 3, 4), **options)
+        g.create_dataset("R4P_7", data=values("R4P", DIMS), dtype="<f4", chunks=(1, 2, 3, 2, 1, 2, 1), **options)
+        g.create_dataset("one_chunk", data=values("I4P", (6, 5)), dtype="<i4", chunks=(6, 5), **options)
+        g.create_dataset("big_endian", data=values("I4P", (10, 7), ">"), dtype=">i4", chunks=(4, 3), **options)
+        d = g.create_dataset("holes", shape=(10, 7), dtype="<i4", chunks=(4, 3), fillvalue=-7, **options)
+        d[4:8, 3:6] = values("I4P", (4, 3))
+        g.create_dataset("nothing", shape=(10, 7), dtype="<i4", chunks=(4, 3), fillvalue=-7, **options)
+        if name in ("plain", "all"):  # more chunks than a page of a fixed array holds
+            d = g.create_dataset("many", shape=(3000,), dtype="<i2", chunks=(2,), **options)
+            d[:1000] = values("I2P", (1000,))
+            d[2500:] = values("I2P", (500,))
+        texts = np.array([[f"t{i}{j}" for j in range(3)] for i in range(5)], dtype="S4").reshape(15)
+        g.create_dataset("text", data=texts, chunks=(4,), **options)
+    plist = h5py.h5p.create(h5py.h5p.DATASET_CREATE)
+    plist.set_chunk((4, 3))
+    plist.set_alloc_time(h5py.h5d.ALLOC_TIME_EARLY)
+    space = h5py.h5s.create_simple((10, 7))
+    d = h5py.h5d.create(f["plain"].id, b"early", h5py.h5t.STD_I32LE, space, plist)
+    d.write(h5py.h5s.ALL, h5py.h5s.ALL, values("I4P", (10, 7)))
+    g = f.create_group("refused")
+    g.create_dataset("lzf", data=values("I4P", (10, 7)), chunks=(4, 3), compression="lzf")
+    g.create_dataset("scaleoffset", data=values("I4P", (10, 7)), chunks=(4, 3), scaleoffset=0)
+    if f.libver[1] != "v108":
+        g.create_dataset("grows_one_way", data=values("I4P", (10, 7)), chunks=(4, 3), maxshape=(None, 7))
+        g.create_dataset("grows_both_ways", data=values("I4P", (10, 7)), chunks=(4, 3), maxshape=(None, None))
+    else:  # in the older formats a dataset that can grow has the same index as the others
+        f.create_dataset("grows", data=values("I4P", (10, 7)), chunks=(4, 3), maxshape=(None, None))
+
+
 def documentation_file() -> None:
     """Write the file that the examples of the documentation read, docs/examples/data/flow.h5."""
     path = FILES.parents[2] / "docs" / "examples" / "data" / "flow.h5"
@@ -135,8 +178,11 @@ def main() -> None:
         path = FILES / f"{name}.h5"
         with h5py.File(path, "w", libver=libver) as f:
             fill(f)
-        with open(path, "rb") as raw:
-            print(f"{path.name}: superblock {raw.read(9)[8]}, {path.stat().st_size} bytes")
+        with h5py.File(path.with_name(f"chunks_{name}.h5"), "w", libver=libver) as f:
+            fill_chunks(f)
+        for written in (path, path.with_name(f"chunks_{name}.h5")):
+            with open(written, "rb") as raw:
+                print(f"{written.name}: superblock {raw.read(9)[8]}, {written.stat().st_size} bytes")
 
 
 if __name__ == "__main__":

@@ -6,13 +6,17 @@ module hdfor_dataset
 !< metadata. Small data of a dataset and those of an attribute are read alike.
 use hdfor_btree, only : btree2_all, btree2_open, btree2_tree, btree2_with_hash
 use hdfor_bytes, only : byte_cursor, is_host_little, swap_bytes, UNDEFINED_ADDRESS
+use hdfor_chunk, only : chunk_layout, chunk_values_I1P, chunk_values_I2P, chunk_values_I4P, chunk_values_I8P, &
+                        chunk_values_R4P, chunk_values_R8P, INDEX_BTREE, INDEX_FIXED, INDEX_IMPLICIT, INDEX_SINGLE
 use hdfor_context, only : hdf5_context
 use hdfor_datatype, only : data_shape, decode_shape, decode_type, element_type
 use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_FORMAT, HDF5_ERROR_MEMORY, HDF5_ERROR_NOT_FOUND, &
                         HDF5_ERROR_UNSUPPORTED
+use hdfor_filter, only : decode_filters
 use hdfor_group, only : hash_of_name, sort_names
 use hdfor_header, only : object_header, read_header, MESSAGE_ATTRIBUTE, MESSAGE_ATTRIBUTE_INFO, MESSAGE_DATASPACE, &
-                         MESSAGE_DATATYPE, MESSAGE_EXTERNAL, MESSAGE_FILL, MESSAGE_FILL_OLD, MESSAGE_LAYOUT
+                         MESSAGE_DATATYPE, MESSAGE_EXTERNAL, MESSAGE_FILL, MESSAGE_FILL_OLD, MESSAGE_FILTERS, &
+                         MESSAGE_LAYOUT
 use hdfor_heap, only : fractal_heap, heap_object, open_heap
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
 implicit none
@@ -36,6 +40,7 @@ type :: data_source
    integer(I4P)              :: layout = IN_MEMORY          !< Where they are.
    integer(I8P)              :: address = UNDEFINED_ADDRESS !< Their address, if they are one piece.
    integer(I1P), allocatable :: bytes(:)                    !< The data, if they are in memory.
+   type(chunk_layout)        :: chunks                      !< How they are divided, if they are in chunks.
    integer(I1P), allocatable :: fill(:)                     !< The bytes of an element never written, zeros if not here.
 endtype data_source
 contains
@@ -179,6 +184,8 @@ contains
    integer(I8P)                            :: kind    !< Where the data are.
    integer(I8P)                            :: rank    !< Dimensions listed, in the old versions.
    integer(I8P)                            :: n       !< Bytes of the data.
+   type(byte_cursor)                       :: f       !< Reader of the message of the filters.
+   integer(I4P)                            :: i       !< Index of a message.
 
    if (error%failed()) return
    call header%cursor(header%find(MESSAGE_LAYOUT), c)
@@ -189,12 +196,24 @@ contains
       kind = c%get(1)
       call c%skip(5_I8P)
       if (kind /= IN_MEMORY) source%address = c%get_address(context%osize)
-      call c%skip(4_I8P * rank)
+      if (kind == CHUNKED) then
+         source%chunks%address = source%address
+         call chunk_dims(c, int(rank, I4P), 4_I4P, source, error)
+      else
+         call c%skip(4_I8P * rank)
+      endif
       if (kind == IN_MEMORY) n = c%get(4)
    case(3_I8P, 4_I8P)
       kind = c%get(1)
       if (kind == IN_MEMORY) n = c%get(2)
       if (kind == CONTIGUOUS) source%address = c%get_address(context%osize)
+      if (kind == CHUNKED .and. version == 3_I8P) then
+         rank = c%get(1)
+         source%chunks%address = c%get_address(context%osize)
+         call chunk_dims(c, int(rank, I4P), 4_I4P, source, error)
+      elseif (kind == CHUNKED) then
+         call chunk_index(context, c, source, error)
+      endif
    case default
       call error%set(HDF5_ERROR_UNSUPPORTED, 'a data layout of version '//text_of(version), c%address)
       return
@@ -210,13 +229,96 @@ contains
    case(CONTIGUOUS)
       if (c%short) call error%set(HDF5_ERROR_FORMAT, 'damaged file: the layout of a dataset', c%address)
    case(CHUNKED)
-      call error%set(HDF5_ERROR_UNSUPPORTED, 'a chunked dataset', c%address)
+      i = header%find(MESSAGE_FILTERS)
+      if (i > 0_I4P .and. .not.error%failed()) then
+         call header%cursor(i, f)
+         if (header%messages(i)%is_shared) call error%set(HDF5_ERROR_UNSUPPORTED, 'shared filters', header%address)
+         call decode_filters(f, source%chunks%filters, error)
+      endif
    case(3_I4P)
       call error%set(HDF5_ERROR_UNSUPPORTED, 'a virtual dataset', c%address)
    case default
       call error%set(HDF5_ERROR_FORMAT, 'damaged file: the layout of a dataset', c%address)
    endselect
    endsubroutine read_layout
+
+   subroutine chunk_dims(c, listed, width, source, error)
+   !< Read the dimensions of a chunk. The last one listed is not one: it is the bytes of an element.
+   type(byte_cursor), intent(inout) :: c      !< Reader of the message.
+   integer(I4P),      intent(in)    :: listed !< Dimensions listed.
+   integer(I4P),      intent(in)    :: width  !< Bytes of each.
+   type(data_source), intent(inout) :: source !< Data of the dataset.
+   type(hdf5_error),  intent(inout) :: error  !< The error.
+   integer(I8P)                     :: bytes  !< Bytes of a chunk.
+   integer(I8P)                     :: n      !< Bytes of an element.
+   integer(I4P)                     :: i      !< Counter.
+
+   source%chunks%rank = source%shape%rank
+   if (listed /= source%shape%rank + 1_I4P .or. width < 1_I4P .or. width > 8_I4P .or. source%shape%rank < 1_I4P) then
+      call error%set(HDF5_ERROR_FORMAT, 'damaged file: the chunks of a dataset', c%address)
+      return
+   endif
+   do i = source%shape%rank, 1_I4P, -1_I4P
+      source%chunks%dims(i) = c%get(width)
+   enddo
+   n = c%get(width)
+   if (n /= source%element%n .or. c%short) call error%set(HDF5_ERROR_FORMAT, 'damaged file: the chunks of a dataset', c%address)
+   bytes = source%element%n
+   do i = 1_I4P, source%shape%rank
+      if (source%chunks%dims(i) < 1_I8P) then
+         call error%set(HDF5_ERROR_FORMAT, 'damaged file: the chunks of a dataset', c%address)
+         return
+      endif
+      if (bytes > ishft(huge(1_I8P), -8) / source%chunks%dims(i)) then
+         call error%set(HDF5_ERROR_FORMAT, 'damaged file: the chunks of a dataset', c%address)
+         return
+      endif
+      bytes = bytes * source%chunks%dims(i)
+   enddo
+   endsubroutine chunk_dims
+
+   subroutine chunk_index(context, c, source, error)
+   !< Read how the chunks of a dataset are listed, in a layout message of version 4.
+   type(hdf5_context), intent(in)    :: context !< The file.
+   type(byte_cursor),  intent(inout) :: c       !< Reader of the message.
+   type(data_source),  intent(inout) :: source  !< Data of the dataset.
+   type(hdf5_error),   intent(inout) :: error   !< The error.
+   integer(I8P)                      :: flags   !< Flags of the message.
+   integer(I8P)                      :: listed  !< Dimensions listed.
+   integer(I8P)                      :: width   !< Bytes of each.
+   integer(I8P)                      :: kind    !< How the chunks are listed.
+
+   flags = c%get(1)
+   listed = c%get(1)
+   width = c%get(1)
+   call chunk_dims(c, int(listed, I4P), int(width, I4P), source, error)
+   if (error%failed()) return
+   if (btest(flags, 0)) then
+      call error%set(HDF5_ERROR_UNSUPPORTED, 'a dataset with the chunks at its edge left without filters', c%address)
+      return
+   endif
+   kind = c%get(1)
+   source%chunks%kind = int(kind, I4P)
+   select case(source%chunks%kind)
+   case(INDEX_SINGLE)
+      if (btest(flags, 1)) then
+         source%chunks%bytes = c%get(context%lsize)
+         source%chunks%mask = c%get(4)
+      endif
+   case(INDEX_IMPLICIT)
+      continue
+   case(INDEX_FIXED)
+      call c%skip(1_I8P) ! entries of a page: the array says it again
+   case(4_I4P)
+      call error%set(HDF5_ERROR_UNSUPPORTED, 'a dataset that can grow, with its chunks in an extensible array', c%address)
+   case(5_I4P)
+      call error%set(HDF5_ERROR_UNSUPPORTED, 'a dataset that can grow, with its chunks in a version 2 B-tree', c%address)
+   case default
+      call error%set(HDF5_ERROR_FORMAT, 'damaged file: the chunks of a dataset', c%address)
+   endselect
+   source%chunks%address = c%get_address(context%osize)
+   if (c%short) call error%set(HDF5_ERROR_FORMAT, 'damaged file: the chunks of a dataset', c%address)
+   endsubroutine chunk_index
 
    ! attributes
    subroutine attribute_source(context, header, name, source, error)
@@ -446,6 +548,7 @@ contains
    type(data_source),         intent(in)    :: source   !< The data.
    integer(I1P), allocatable, intent(out)   :: bytes(:) !< The bytes.
    type(hdf5_error),          intent(inout) :: error    !< The error.
+   type(chunk_layout)                       :: text     !< How a text is divided.
    integer(I8P)                             :: n        !< Their number.
    integer(I8P)                             :: i        !< Counter.
    integer(I4P)                             :: stat     !< Status of the allocation.
@@ -460,7 +563,15 @@ contains
       call error%set(HDF5_ERROR_MEMORY, 'no memory for '//text_of(n)//' bytes')
       return
    endif
-   if (source%layout == IN_MEMORY) then
+   if (source%layout == CHUNKED) then
+      ! the bytes of a text are one more dimension
+      text = source%chunks
+      text%is_text = .true.
+      text%rank = source%chunks%rank + 1_I4P
+      text%dims(1) = source%element%n
+      text%dims(2:text%rank) = source%chunks%dims(1:source%chunks%rank)
+      call chunk_values_I1P(context, text, [source%element%n, source%shape%dims(1:source%shape%rank)], bytes, n, 0_I1P, error)
+   elseif (source%layout == IN_MEMORY) then
       if (size(source%bytes, kind=I8P) < n) then
          call error%set(HDF5_ERROR_FORMAT, 'damaged file: fewer data than the shape tells')
          return
@@ -479,26 +590,32 @@ contains
    endsubroutine source_bytes
 #define VARTYPE integer(I1P)
 #define SOURCE_VALUES source_values_I1P
+#define CHUNK_VALUES chunk_values_I1P
 #define STORE_READ read_I1P
 #include "hdfor_source_values.INC"
 #define VARTYPE integer(I2P)
 #define SOURCE_VALUES source_values_I2P
+#define CHUNK_VALUES chunk_values_I2P
 #define STORE_READ read_I2P
 #include "hdfor_source_values.INC"
 #define VARTYPE integer(I4P)
 #define SOURCE_VALUES source_values_I4P
+#define CHUNK_VALUES chunk_values_I4P
 #define STORE_READ read_I4P
 #include "hdfor_source_values.INC"
 #define VARTYPE integer(I8P)
 #define SOURCE_VALUES source_values_I8P
+#define CHUNK_VALUES chunk_values_I8P
 #define STORE_READ read_I8P
 #include "hdfor_source_values.INC"
 #define VARTYPE real(R4P)
 #define SOURCE_VALUES source_values_R4P
+#define CHUNK_VALUES chunk_values_R4P
 #define STORE_READ read_R4P
 #include "hdfor_source_values.INC"
 #define VARTYPE real(R8P)
 #define SOURCE_VALUES source_values_R8P
+#define CHUNK_VALUES chunk_values_R8P
 #define STORE_READ read_R8P
 #include "hdfor_source_values.INC"
 endmodule hdfor_dataset

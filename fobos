@@ -200,11 +200,11 @@ build_dir = exe-tools/
 
 # ── rules ────────────────────────────────────────────────────────────────────
 [rule-makecoverage]
-help   = Build the tests with coverage instrumentation and run them (the library's own sources are counted, not PENF's nor the tests')
+help   = Build the tests with coverage instrumentation and run them (the library's own sources are counted, not PENF's, zip-fortran's nor the tests')
 rule_1 = fobis clean --mode tests-gnu-coverage
 rule_2 = fobis build --mode tests-gnu-coverage
 rule_3 = bash scripts/run_tests.sh
-rule_4 = bash -c 'find exe/obj -name "*.gcda" -not -name "hdfor*" -delete && rm -f exe/obj/hdfor_test_*.gcda'
+rule_4 = bash -c 'find exe/obj -name "*.gcda" -not -name "hdfor*" -delete && rm -f exe/obj/hdfor_test_*.gcda exe/obj/hdfor_zip_*.gcda'
 
 [rule-makecoverage-analysis]
 help   = Coverage analysis: the badge JSON in docs/public/coverage.json (what CI runs)

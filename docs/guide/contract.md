@@ -107,7 +107,7 @@ A dataset whose storage was never allocated reads as its fill value, or as zeros
 | `filters 1` | IV.A.2.l | yes | no |
 | `filters 2` | IV.A.2.l | yes | yes |
 | `filter shuffle`, `filter deflate`, `filter fletcher32` | IV.A.2.l | yes | yes, on request |
-| `filter szip`, `filter nbit`, `filter scaleoffset`, and any other | IV.A.2.l | refused, by number | no |
+| `filter szip`, `filter nbit`, `filter scaleoffset`, `filter 32000` (LZF), and any other | IV.A.2.l | refused, by name or number | no |
 
 ## Limits
 
