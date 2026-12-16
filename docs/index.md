@@ -81,6 +81,7 @@ features:
 ---
 
 <script setup>
+import { withBase } from 'vitepress'
 import { VPTeamMembers } from 'vitepress/theme-without-fonts'
 
 const authors = [
@@ -90,6 +91,14 @@ const authors = [
     title: 'Chief Yak Shaver & Serial Library Resurrector',
     desc: 'Found that the HDF5 file format has a public specification, and took it as an invitation.',
     links: [{ icon: 'github', link: 'https://github.com/szaghi' }],
+  },
+  {
+    avatar: withBase('/avatars/claude.svg'),
+    name: 'Claude',
+    org: 'Anthropic',
+    orgLink: 'https://claude.ai',
+    title: 'Omniscient Code Oracle & Tireless Rubber Duck',
+    desc: 'AI pair programmer; reads the HDF5 specification for pleasure, byte order included, yet needed MOTIOn to notice that v0.1.1, built by nvfortran, wrote the neighbours of a section in its place; spent the night proving the compiler guilty, and it was.',
   },
 ]
 </script>
