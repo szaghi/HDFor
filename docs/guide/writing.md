@@ -17,16 +17,34 @@ Read back, the field is the one written:
 | Method | What it does |
 |---|---|
 | `create(filename)` | creates a file, to write it |
-| `write(path, x)` | writes a dataset |
+| `write(path, x)` | writes a dataset, and makes the groups of its path |
+| `write(path, x, attribute=name)` | writes an attribute of the object at the path |
+| `create_group(path)` | makes a group, for one that stays empty |
+| `flush()` | makes readable what was written so far |
 | `close()` | writes the metadata and closes the file |
+
+## Groups and attributes
+
+<<< @/examples/snippets/write_groups-write.F90{fortran}
+
+A group is made by the first path that names it. An attribute belongs to an object that is already there, a group or a dataset, and
+takes any kind and rank; with its name and shape it must fit in 64 kB, and a larger one is an error: make it a dataset.
+
+<<< @/examples/output/write_groups.txt{text}
+
+## A program that may not reach the end
+
+`flush` writes the metadata of what was written so far, and the superblock. From then on the file is a good one, even if the program is
+killed: it holds exactly what was there at the last `flush`. The program goes on writing after it, and each `flush` leaves behind the
+metadata of the one before, about 150 bytes for each dataset: one after every time step is fine, one after every dataset is not.
 
 ## What is in the file
 
 The data go to the file as they come, each dataset one piece, aligned to 8 bytes, little-endian. The metadata (names, kinds,
-shapes) stay in memory, some 150 bytes for each dataset, and are written by `close` after the data, with a checksum in every block. The
+shapes) stay in memory, some 150 bytes for each dataset, and are written by `close`, or `flush`, after the data, with a checksum in every block. The
 superblock, without which a file is not HDF5, comes last.
 
-Hence a rule that is easy to remember: **a file that was not closed is not an HDF5 file**. A program that dies while it writes leaves
+Hence a rule that is easy to remember: **a file that was neither closed nor flushed is not an HDF5 file**. A program that dies while it writes leaves
 a file that every tool refuses, never one that opens with half of its content missing.
 
 The layout is that of the HDF5 library from version 1.8 on. Who reads it is in [Testing](./testing).

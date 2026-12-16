@@ -44,7 +44,6 @@ type :: writer_node
    type(element_type)        :: element             !< What an element of the dataset is.
    type(data_shape)          :: shape               !< Its shape.
    type(byte_writer)         :: layout              !< Message that tells where its data are.
-   integer(I4P)              :: attributes_number = 0_I4P !< Its attributes.
    type(byte_writer)         :: attributes          !< Their messages, one after the other.
    character(:), allocatable :: attribute_names     !< Their names, each between zeros.
    integer(I8P)              :: address = UNDEFINED_ADDRESS !< Address of its header.
@@ -314,7 +313,6 @@ contains
       return
    endif
    associate(node => self%nodes(i))
-      node%attributes_number = node%attributes_number + 1_I4P
       node%attribute_names = node%attribute_names//trim(name)//achar(0)
       call put_head(node%attributes, MESSAGE_ATTRIBUTE, n, 0_I8P)
       call node%attributes%put(3_I8P, 1)                             ! version
@@ -397,14 +395,9 @@ contains
    if (n > 255_I8P) flags = 1_I8P
    if (n > 65535_I8P) flags = 2_I8P
    wide = int(ishft(1_I8P, flags), I4P)
-   if (node%attributes_number > 8_I4P) flags = ior(flags, 16_I8P)
    call w%put_text('OHDR')
    call w%put(2_I8P, 1)
    call w%put(flags, 1)
-   if (node%attributes_number > 8_I4P) then ! more attributes in a header than usual: the header says how many it may hold
-      call w%put(int(min(65535_I4P, node%attributes_number), I8P), 2)
-      call w%put(6_I8P, 2)
-   endif
    call w%put(n, wide)
    call w%put_bytes(messages%b, messages%n)
    if (node%attributes%n > 0_I8P) call w%put_bytes(node%attributes%b, node%attributes%n)

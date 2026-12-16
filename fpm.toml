@@ -55,3 +55,8 @@ main = "hdfor_test_attributes.F90"
 name = "hdfor_test_write"
 source-dir = "src/tests"
 main = "hdfor_test_write.F90"
+
+[[test]]
+name = "hdfor_test_write_tree"
+source-dir = "src/tests"
+main = "hdfor_test_write_tree.F90"
