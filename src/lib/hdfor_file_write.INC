@@ -1,5 +1,8 @@
 
    ! HDFor, the writes of a file, for one kind (VARTYPE, WRITER_WRITE) and each rank
+   !
+   ! The arrays are not declared contiguous: nvfortran 26.9 does not pack a section that a caller hands on to a contiguous
+   ! argument (src/tests/hdfor_test_sections.F90). It does for the explicit-shape arguments of the kernels called below.
    subroutine WRITE_0D(self, path, x, error, attribute, compression)
    !< Write a dataset, or an attribute, rank 0.
    class(hdf5_file), intent(inout)         :: self      !< The file.
@@ -19,7 +22,7 @@
    !< Write a dataset, or an attribute, rank 1.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
-   VARTYPE, contiguous, intent(in)            :: x(:) !< Its values.
+   VARTYPE,          intent(in)              :: x(:) !< Its values.
    type(hdf5_error),    intent(out), optional :: error     !< The error.
    character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
@@ -34,7 +37,7 @@
    !< Write a dataset, or an attribute, rank 2.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
-   VARTYPE, contiguous, intent(in)            :: x(:,:) !< Its values.
+   VARTYPE,          intent(in)              :: x(:,:) !< Its values.
    type(hdf5_error),    intent(out), optional :: error     !< The error.
    character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
@@ -49,7 +52,7 @@
    !< Write a dataset, or an attribute, rank 3.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
-   VARTYPE, contiguous, intent(in)            :: x(:,:,:) !< Its values.
+   VARTYPE,          intent(in)              :: x(:,:,:) !< Its values.
    type(hdf5_error),    intent(out), optional :: error     !< The error.
    character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
@@ -64,7 +67,7 @@
    !< Write a dataset, or an attribute, rank 4.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
-   VARTYPE, contiguous, intent(in)            :: x(:,:,:,:) !< Its values.
+   VARTYPE,          intent(in)              :: x(:,:,:,:) !< Its values.
    type(hdf5_error),    intent(out), optional :: error     !< The error.
    character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
@@ -79,7 +82,7 @@
    !< Write a dataset, or an attribute, rank 5.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
-   VARTYPE, contiguous, intent(in)            :: x(:,:,:,:,:) !< Its values.
+   VARTYPE,          intent(in)              :: x(:,:,:,:,:) !< Its values.
    type(hdf5_error),    intent(out), optional :: error     !< The error.
    character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
@@ -94,7 +97,7 @@
    !< Write a dataset, or an attribute, rank 6.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
-   VARTYPE, contiguous, intent(in)            :: x(:,:,:,:,:,:) !< Its values.
+   VARTYPE,          intent(in)              :: x(:,:,:,:,:,:) !< Its values.
    type(hdf5_error),    intent(out), optional :: error     !< The error.
    character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
@@ -109,7 +112,7 @@
    !< Write a dataset, or an attribute, rank 7.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
-   VARTYPE, contiguous, intent(in)            :: x(:,:,:,:,:,:,:) !< Its values.
+   VARTYPE,          intent(in)              :: x(:,:,:,:,:,:,:) !< Its values.
    type(hdf5_error),    intent(out), optional :: error     !< The error.
    character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
