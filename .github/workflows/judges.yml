@@ -1,0 +1,29 @@
+name: Judges
+
+# The HDF5 files of the repository read by independent readers (scripts/judge.py): h5py on two versions of the HDF5
+# library, and pyfive, which shares no code with it. The project's own workflow, not managed by fobis scaffold.
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["**"]
+  pull_request:
+
+# a newer push to the same ref supersedes the running check
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  judges:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: The good files
+        run: python3 scripts/judge.py src/tests/files/*.h5
+      - name: The bad files
+        run: |
+          python3 scripts/judge.py --expect-refused src/tests/files/bad/changed_byte.h5
+          python3 scripts/judge.py --expect-refused=pyfive src/tests/files/bad/wrong_heap_id.h5

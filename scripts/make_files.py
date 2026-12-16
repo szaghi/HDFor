@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Write the reference HDF5 files of the tests, src/tests/files/*.h5, with h5py.
+
+Usage: build/judges/h5py-3.16/bin/python scripts/make_files.py        (the environment is made by scripts/judge.py)
+
+One file for each bound of the file format (h5py's libver): superblocks 0, 2 and 3. All hold the same objects:
+
+- /kinds/le, /kinds/be: a dataset for each kind and rank 0 to 7, <KIND>_<rank>, in either byte order;
+- /groups/n1, n8, n9, n1000: groups of that many links, all to one dataset, l0000...;
+- /nest/a/b/c/deep, soft links in /links;
+- /text: fixed-length text, scalar and array, with the three paddings;
+- /layout: compact, never written (its fill value), null and empty datasets;
+- /attributes: attributes of each kind; /many_attributes: 40 of them, one above 4 kB (dense storage);
+- /outside: what HDFor refuses by name.
+
+The element i (counted from 0, last C dimension fastest) of an integer dataset is mod(7*i + 3, 100) - 50, of a real one
+i/2 - 3: the Fortran tests compute the same values. The shape of rank r is the first r of 2, 3, 4, 2, 1, 3, 2.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import h5py
+import numpy as np
+
+FILES = Path(__file__).resolve().parent.parent / "src" / "tests" / "files"
+DIMS = (2, 3, 4, 2, 1, 3, 2)
+KINDS = {"R8P": "f8", "R4P": "f4", "I8P": "i8", "I4P": "i4", "I2P": "i2", "I1P": "i1"}
+BOUNDS = {
+    "superblock0": ("earliest", "v108"),
+    "superblock2": ("v108", "v108"),
+    "superblock3": ("v114", "v114"),
+}
+
+
+def values(kind: str, shape: tuple[int, ...], order: str = "<") -> np.ndarray:
+    """Return the test values of a kind and shape in a byte order."""
+    i = np.arange(int(np.prod(shape, dtype=int)))
+    v = i / 2 - 3 if kind.startswith("R") else np.mod(7 * i + 3, 100) - 50
+    return v.reshape(shape).astype(order + KINDS[kind])
+
+
+def text(strings: list[str] | str, length: int, pad: int) -> tuple[h5py.h5t.TypeID, np.ndarray]:
+    """Return the HDF5 type of fixed-length text with a padding, and the bytes to write."""
+    t = h5py.h5t.C_S1.copy()
+    t.set_size(length)
+    t.set_strpad(pad)
+    fill = b" " if pad == h5py.h5t.STR_SPACEPAD else b"\0"
+    raw = np.array([s.encode().ljust(length, fill) for s in ([strings] if isinstance(strings, str) else strings)])
+    return t, raw.astype(f"S{length}")
+
+
+def write_text(group: h5py.Group, name: str, strings: list[str] | str, length: int, pad: int) -> None:
+    """Write a dataset of fixed-length text."""
+    t, raw = text(strings, length, pad)
+    space = h5py.h5s.create(h5py.h5s.SCALAR) if isinstance(strings, str) else h5py.h5s.create_simple((len(strings),))
+    d = h5py.h5d.create(group.id, name.encode(), t, space)
+    d.write(h5py.h5s.ALL, h5py.h5s.ALL, raw if not isinstance(strings, str) else raw.reshape(()), mtype=t)
+
+
+def fill(f: h5py.File) -> None:
+    """Write the objects of a reference file."""
+    for order, name in (("<", "le"), (">", "be")):
+        g = f.create_group(f"kinds/{name}")
+        for kind in KINDS:
+            for rank in range(8):
+                g.create_dataset(f"{kind}_{rank}", data=values(kind, DIMS[:rank], order), dtype=order + KINDS[kind])
+    target = f.create_dataset("groups/target", data=values("I4P", (3,)))
+    for n in (1, 8, 9, 1000):
+        g = f.create_group(f"groups/n{n}")
+        for i in range(n):
+            g[f"l{i:04d}"] = target
+    f.create_dataset("nest/a/b/c/deep", data=values("R8P", (2,)))
+    f.create_group("nest/empty")
+    f["links/absolute"] = h5py.SoftLink("/nest/a/b/c/deep")
+    f["links/relative"] = h5py.SoftLink("absolute")
+    f["links/group"] = h5py.SoftLink("/nest/a")
+    f["links/dangling"] = h5py.SoftLink("/not/here")
+    f["links/loop"] = h5py.SoftLink("/links/loop")
+    g = f.create_group("text")
+    write_text(g, "scalar_null", "pressure", 12, h5py.h5t.STR_NULLPAD)
+    write_text(g, "scalar_space", "pressure", 12, h5py.h5t.STR_SPACEPAD)
+    write_text(g, "scalar_term", "pressure", 12, h5py.h5t.STR_NULLTERM)
+    write_text(g, "array", ["r", "ru", "rv", "rw", "rE"], 4, h5py.h5t.STR_NULLPAD)
+    g = f.create_group("layout")
+    plist = h5py.h5p.create(h5py.h5p.DATASET_CREATE)
+    plist.set_layout(h5py.h5d.COMPACT)
+    d = h5py.h5d.create(g.id, b"compact", h5py.h5t.IEEE_F64LE, h5py.h5s.create_simple((2, 3)), plist)
+    d.write(h5py.h5s.ALL, h5py.h5s.ALL, values("R8P", (2, 3)))
+    g.create_dataset("never_written", shape=(2, 3), dtype="<i4", fillvalue=-7)
+    g.create_dataset("never_written_zero", shape=(2, 3), dtype="<f8")
+    g.create_dataset("null", data=h5py.Empty("<f8"))
+    g.create_dataset("empty", shape=(0, 3), dtype="<f8")
+    g = f.create_group("attributes")
+    for kind in KINDS:
+        g.attrs.create(f"{kind}_0", values(kind, ()), dtype="<" + KINDS[kind])
+        g.attrs.create(f"{kind}_2", values(kind, (2, 3), ">"), dtype=">" + KINDS[kind])
+    g.attrs["text"] = np.bytes_("kg/m3")
+    d = f.create_dataset("many_attributes", data=values("I4P", (3,)))
+    for i in range(40):
+        d.attrs.create(f"a{i:02d}", values("I4P", (i + 1,)), dtype="<i4")
+    if f.libver[1] != "v108":
+        d.attrs.create("large", values("R8P", (600,)), dtype="<f8")
+    outside = f.create_group("outside")
+    outside.create_dataset("text_variable", data="a string of variable length")
+    outside.create_dataset("compound", data=np.zeros(2, dtype=[("a", "<i4"), ("b", "<f8")]))
+    outside.create_dataset("unsigned", data=np.arange(3, dtype="<u4"))
+    outside.create_dataset("half", data=np.arange(3, dtype="<f2"))
+    outside.create_dataset("boolean", data=np.array([True, False]))
+    if f.libver[1] != "v108":
+        layout = h5py.VirtualLayout(shape=(3,), dtype="<i4")
+        layout[:] = h5py.VirtualSource(".", "groups/target", shape=(3,))
+        outside.create_virtual_dataset("virtual", layout)
+
+
+def main() -> None:
+    """Write every reference file."""
+    FILES.mkdir(parents=True, exist_ok=True)
+    for name, libver in BOUNDS.items():
+        path = FILES / f"{name}.h5"
+        with h5py.File(path, "w", libver=libver) as f:
+            fill(f)
+        with open(path, "rb") as raw:
+            print(f"{path.name}: superblock {raw.read(9)[8]}, {path.stat().st_size} bytes")
+
+
+if __name__ == "__main__":
+    main()

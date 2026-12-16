@@ -1,0 +1,50 @@
+---
+title: Testing
+---
+
+# Testing
+
+Two questions, two sets of tests: does HDFor read what others write, and do others read what HDFor writes? A file that
+HDFor writes and reads back proves neither, because one misreading of the specification would serve both halves.
+
+## The reference files
+
+`src/tests/files/` holds files written by h5py, one for each superblock of the format (0, 2 and 3), with the same
+objects: every kind, rank and byte order, groups of 1 to 1,000 links, nested groups, soft links, text, attributes, and what
+HDFor refuses by name. `scripts/make_files.py` writes them and tells the formula of their values, which the Fortran tests
+compute again.
+
+`src/tests/files/bad/` holds files every careful reader refuses:
+
+| File | What is wrong |
+|---|---|
+| `changed_byte.h5` | one byte of the root group's header, so that its checksum fails |
+| `wrong_heap_id.h5` | the heap that holds the links declares offsets of 5 bytes, which do not fit its identifiers of 7 |
+
+## The judges
+
+`scripts/judge.py` reads a file with three readers, each in an environment of its own under `build/judges`, and compares
+names, shapes, kinds and values:
+
+```bash
+python3 scripts/judge.py src/tests/files/*.h5                                          # all agree
+python3 scripts/judge.py --expect-refused=pyfive src/tests/files/bad/wrong_heap_id.h5  # pyfive must refuse it
+```
+
+| Judge | Reads through |
+|---|---|
+| h5py 3.11 | the HDF5 library 1.14.2 |
+| h5py 3.16 | the HDF5 library 2.0.0 |
+| pyfive 1.3.1 | its own code, in Python |
+
+The third is there because the HDF5 library is a lenient judge. Files with the wrong heap identifier of the table above,
+from 5 to 5,000 datasets, gave these answers:
+
+| Reader | Answer |
+|---|---|
+| h5dump 1.10.10, 1.14.6, 2.3.0 | exit status 0 |
+| h5py 3.11 | reads those of 5, 1,000 and 5,000 datasets; on those of 10 to 200 it crashes or refuses |
+| h5py 3.16 | refuses those of 10 to 40 datasets, reads those of 200 to 5,000; reads that of 5 in one run and refuses it in the next |
+| pyfive | refuses every one |
+
+The library reads past the end of the field, and what it finds there decides. No test of HDFor rests on it alone.

@@ -63,6 +63,7 @@ export default withMermaid({
           { text: 'API',         link: '/api/' },
         ] },
         { text: 'Project', items: [
+          { text: 'Testing',      link: '/guide/testing' },
           { text: 'Contributing', link: '/guide/contributing' },
           { text: 'Changelog',    link: '/guide/changelog' },
         ] },
