@@ -57,8 +57,6 @@ fpm fetches PENF by itself.
 
 ## The one-line installer
 
-From the first release on:
-
 ```bash
 curl -fsSL https://github.com/szaghi/HDFor/releases/latest/download/install.sh | bash
 ```

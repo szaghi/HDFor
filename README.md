@@ -50,7 +50,7 @@ fobis build --mode static-gnu                                 # lib/gnu/static/l
 fobis build --mode tests-gnu && bash scripts/run_tests.sh     # the test programs
 ```
 
-or, from the first release on, with the one-line installer, into `~/.local`:
+or with the one-line installer, into `~/.local`:
 
 ```bash
 curl -fsSL https://github.com/szaghi/HDFor/releases/latest/download/install.sh | bash
@@ -99,7 +99,7 @@ lists every call, and the [feature map](https://szaghi.github.io/HDFor/guide/fea
 
 ## Status
 
-The first version reads and writes what the [feature map](https://szaghi.github.io/HDFor/guide/features) lists, and is not released yet. Parallel files
+The first version reads and writes what the [feature map](https://szaghi.github.io/HDFor/guide/features) lists. Parallel files
 come later, with [MOTIOn](https://github.com/szaghi/MOTIOn). HDFor is not a product of The HDF Group, which makes HDF5 and its library.
 
 ## Authors

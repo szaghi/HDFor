@@ -72,7 +72,7 @@ fobis build --mode tests-gnu && bash scripts/run_tests.sh     # the test program
 ```
 
 ```bash [installer]
-# from the first release on, into ~/.local
+# the latest release, into ~/.local
 curl -fsSL https://github.com/szaghi/HDFor/releases/latest/download/install.sh | bash
 ```
 
@@ -98,7 +98,7 @@ Write an array and read it back. The program of the [quick start](/guide/quickst
 
 ## Status
 
-The first version reads and writes what the [feature map](/guide/features) lists, and is not released yet. Parallel files
+The first version reads and writes what the [feature map](/guide/features) lists. Parallel files
 come later, with [MOTIOn](https://github.com/szaghi/MOTIOn). HDFor is not a product of The HDF Group, which makes HDF5 and its library.
 
 ## Authors

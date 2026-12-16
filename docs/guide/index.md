@@ -20,7 +20,7 @@ tells what it covers, and what lies outside is an error that names itself, never
 
 ## Status
 
-The first version covers what the [feature map](./features) lists, and is not released yet: use the `main` branch. One file written by many
+The first version covers what the [feature map](./features) lists. One file written by many
 MPI ranks comes later, with [MOTIOn](https://github.com/szaghi/MOTIOn).
 
 ## Where to go
