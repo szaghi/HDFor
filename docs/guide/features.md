@@ -17,7 +17,7 @@ the format, one by one.
 | Write groups, attributes, fixed-length text; make a file readable while it is written | done: [Writing a file](./writing) |
 | Read datasets in chunks, with shuffle, deflate and Fletcher-32 | done: [Compression](./compression) |
 | Write them | done: [Compression](./compression#writing) |
-| Damaged files refused with an error | planned, 5.1 |
+| Damaged files refused with an error | done: [Errors](./errors#damaged-files) |
 | One file written by the ranks of an MPI program | after the first version |
 
 ## Outside its scope

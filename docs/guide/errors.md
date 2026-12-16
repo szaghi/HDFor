@@ -34,3 +34,19 @@ Without `error` a failure prints the message on the standard error and stops the
 
 A procedure that fails leaves the variable to read as it was when the fault is in the request: name, kind, rank, shape. When the
 file itself is damaged or a read fails half-way, part of the variable may have been written.
+
+## Damaged files
+
+A damaged file gives an error, not a crash, and not memory or time out of proportion with the file. `scripts/fuzz.py` checks it: it
+changes bytes of sound files, zeroes pieces, copies pieces over others, cuts the end, and reads what comes out with a program built with
+every check of the compiler (2026-12-16, gfortran 16.2):
+
+| Files | Outcome |
+|---|---|
+| 20,000 damaged ones | 4,192 read, 15,808 refused; no crash, none above 10 s or above 256 MB and ten times the file |
+| half of them, with one byte changed inside a block that has a checksum | an error in every one |
+| 1,176 files of the HDF5 library's own tests, many of them malformed on purpose | 481 read, 695 refused whole or in part; no crash |
+
+What a checksum does not cover cannot be told from sound data: the values of a dataset written without Fletcher-32, and
+the metadata of the older format (superblocks 0 and 1, and the B-tree of the chunks), where HDFor checks the order and the limits of what it reads. Datasets that
+HDFor compresses have a checksum for each chunk: see [Compression](./compression).

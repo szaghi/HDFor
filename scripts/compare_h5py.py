@@ -23,6 +23,8 @@ import h5py
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
+SECONDS = 600
+LARGEST = 4 << 30  # bytes of a dataset: above it h5py would fill the memory with the zeros of a sparse file
 KINDS = {"R8P": "<f8", "R4P": "<f4", "I8P": "<i8", "I4P": "<i4", "I2P": "<i2", "I1P": "|i1"}
 
 
@@ -44,7 +46,11 @@ def datasets(group: h5py.Group, path: str = "") -> dict[str, h5py.Dataset]:
 def compare(path: Path, tool: Path, scratch: Path) -> tuple[int, Counter[str], list[str]]:
     """Return the datasets found equal, the reasons of the refusals, and the problems of one file."""
     raw = scratch / f"hdfor_dump.{os.getpid()}"
-    run = subprocess.run([str(tool), str(path), str(raw)], capture_output=True, text=True, check=False)
+    command = [str(tool), str(path), str(raw)]
+    try:
+        run = subprocess.run(command, capture_output=True, encoding="latin-1", timeout=SECONDS, check=False)
+    except subprocess.TimeoutExpired:
+        return 0, Counter(), [f"{path}: above {SECONDS} s"]
     if run.returncode != 0:
         return 0, Counter(), [f"{path}: {run.stdout.strip()[-200:]} {run.stderr.strip()[-200:]}"]
     equal, refused, problems = 0, Counter(), []
@@ -63,6 +69,9 @@ def compare(path: Path, tool: Path, scratch: Path) -> tuple[int, Counter[str], l
             n = 0 if shape is None else int(np.prod(shape, dtype=int)) * np.dtype(KINDS[kind]).itemsize
             a = data.read(n)
             d = theirs.get(name)
+            if n > LARGEST:
+                problems.append(f"{path}: {name} is too large to compare")
+                break
             if d is None:
                 problems.append(f"{path}: {name} is not in h5py's list")
             elif d.shape != shape or d.dtype.newbyteorder("<") != np.dtype(KINDS[kind]):
@@ -83,6 +92,7 @@ def main() -> int:
     parser.add_argument("--tool", type=Path, default=ROOT / "exe-tools" / "hdfor_tool_dump")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--scratch", type=Path, default=ROOT / "build")
+    parser.add_argument("--all", action="store_true", help="print every problem, not the first 20")
     args = parser.parse_args()
     files = [f for p in args.paths for f in (sorted(p.rglob("*.h5")) if p.is_dir() else [p])]
     work = partial(compare, tool=args.tool.resolve(), scratch=args.scratch)
@@ -92,7 +102,7 @@ def main() -> int:
             equal += e
             refused += r
             problems += p
-    for p in problems[:20]:
+    for p in problems[: None if args.all else 20]:
         print(f"FAIL {p}")
     for reason, n in refused.most_common():
         print(f"{n:9d}  refused: {reason}")

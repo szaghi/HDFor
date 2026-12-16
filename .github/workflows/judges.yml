@@ -21,10 +21,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      # pyfive does not read chunks never written, nor datatypes that are objects
       - name: The good files
         run: |
           python3 scripts/judge.py src/tests/files/superblock*.h5
-          python3 scripts/judge.py --without pyfive src/tests/files/chunks*.h5   # it does not read missing chunks
+          python3 scripts/judge.py --without pyfive src/tests/files/chunks*.h5 src/tests/files/shared*.h5
       - name: The bad files
         run: |
           python3 scripts/judge.py --expect-refused src/tests/files/bad/changed_byte.h5
@@ -48,3 +49,15 @@ jobs:
         run: |
           apt-get -qq update && apt-get -qq install -y hdf5-tools
           bash scripts/check_h5diff.sh /usr/bin/h5diff
+
+  # damaged files, read by a program with every check of the compiler
+  damaged:
+    runs-on: ubuntu-24.04
+    container: ghcr.io/szaghi/fortran-toolchains:gnu-16.2
+    steps:
+      - uses: actions/checkout@v7
+      - name: Files with errors in them
+        run: |
+          fobis fetch
+          fobis build --mode tools-gnu-debug
+          python3 scripts/fuzz.py --cases 2000

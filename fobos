@@ -44,7 +44,7 @@ modes = static-gnu shared-gnu
         tests-nvf tests-nvf-debug
         tests-intel tests-intel-debug
         tests-lfortran
-        tools-gnu tools-nvf tools-intel
+        tools-gnu tools-gnu-debug tools-nvf tools-intel
 
 [common-variables]
 $EXDIRS  = PENF/src/tests/ PENF/src/third_party/ PENF/scripts/ PENF/docs/
@@ -128,6 +128,11 @@ template  = template-tests template-lfortran template-release
 [tools-gnu]
 help      = Programs of the check and benchmark scripts, gfortran, optimised
 template  = template-tools template-gnu template-release
+
+[tools-gnu-debug]
+help      = Programs of the check scripts, gfortran, all checks on (scripts/fuzz.py)
+template  = template-tools template-gnu template-debug
+build_dir = exe-tools-debug/
 
 [tools-nvf]
 help      = Programs of the check and benchmark scripts, nvfortran, optimised
@@ -222,4 +227,4 @@ rule_1 = cd docs && npm install --no-audit --no-fund && npm run docs:build
 
 [rule-clean]
 help = Remove build products and documentation artefacts
-rule = rm -rf exe/ exe-tools/ lib/ obj/ mod/ docs/api/ docs/.vitepress/dist/ docs/.vitepress/cache/ docs/public/coverage.json
+rule = rm -rf exe/ exe-tools/ exe-tools-debug/ lib/ obj/ mod/ docs/api/ docs/.vitepress/dist/ docs/.vitepress/cache/ docs/public/coverage.json
