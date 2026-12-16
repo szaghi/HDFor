@@ -24,6 +24,7 @@ type :: byte_cursor
    integer(I8P)                      :: at = 0_I8P     !< Bytes read.
    integer(I8P)                      :: address = 0_I8P !< Address of the block in the file.
    logical                           :: short = .false. !< More bytes were asked than the block has.
+   integer(I4P)                      :: slot = 0_I4P    !< Where the context keeps the block.
    contains
       procedure, pass(self) :: get       !< Return the next unsigned integer.
       procedure, pass(self) :: get_address !< Return the next address, or `UNDEFINED_ADDRESS`.

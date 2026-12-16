@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the reference HDF5 files of the tests, src/tests/files/*.h5, with h5py.
+"""Write the reference HDF5 files of the tests, src/tests/files/*.h5, and that of the documentation, with h5py.
 
 Usage: build/judges/h5py-3.16/bin/python scripts/make_files.py        (the environment is made by scripts/judge.py)
 
@@ -114,8 +114,22 @@ def fill(f: h5py.File) -> None:
         outside.create_virtual_dataset("virtual", layout)
 
 
+def documentation_file() -> None:
+    """Write the file that the examples of the documentation read, docs/examples/data/flow.h5."""
+    path = FILES.parents[2] / "docs" / "examples" / "data" / "flow.h5"
+    with h5py.File(path, "w", libver=("v108", "v108")) as f:
+        f.attrs.create("time", 0.25, dtype="<f8")
+        f.attrs["case"] = np.bytes_("channel")
+        x, y = np.linspace(0.0, 1.0, 5), np.linspace(0.0, 0.5, 3)
+        f["mesh/x"], f["mesh/y"] = x, y
+        f.create_dataset("fields/pressure", data=101325.0 + 10.0 * x[None, :] + y[:, None], dtype="<f8")
+        f.create_dataset("fields/cell", data=np.arange(15).reshape(3, 5), dtype="<i4")
+        f["fields/pressure"].attrs["unit"] = np.bytes_("Pa")
+
+
 def main() -> None:
     """Write every reference file."""
+    documentation_file()
     FILES.mkdir(parents=True, exist_ok=True)
     for name, libver in BOUNDS.items():
         path = FILES / f"{name}.h5"

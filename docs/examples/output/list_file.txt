@@ -1,0 +1,7 @@
+$ list_file
+fields  (group)
+   cell  (dataset)
+   pressure  (dataset)
+mesh  (group)
+   x  (dataset)
+   y  (dataset)

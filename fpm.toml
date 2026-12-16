@@ -35,3 +35,8 @@ main = "hdfor_test_signature.F90"
 name = "hdfor_test_foundations"
 source-dir = "src/tests"
 main = "hdfor_test_foundations.F90"
+
+[[test]]
+name = "hdfor_test_groups"
+source-dir = "src/tests"
+main = "hdfor_test_groups.F90"
