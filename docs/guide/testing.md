@@ -48,3 +48,10 @@ from 5 to 5,000 datasets, gave these answers:
 | pyfive | refuses every one |
 
 The library reads past the end of the field, and what it finds there decides. No test of HDFor rests on it alone.
+
+## Walking a file
+
+`scripts/walk.py` follows a file from the superblock to the last heap block with Python's standard library alone, checks
+every checksum, and with `--contract` compares the structures it meets with [the contract](./contract). It finds the wrong
+heap identifier too. Two parsers written apart from each other and from the HDF5 library, pyfive and this one, are what the
+tests of the writer rest on.

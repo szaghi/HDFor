@@ -1,0 +1,116 @@
+---
+title: The contract
+---
+
+# The contract
+
+The part of the HDF5 file format that HDFor reads and writes. Sections are those of the
+[HDF5 File Format Specification](https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html), version 3.0. The names in the
+first column are those of `scripts/walk.py`, which follows a file without any HDF5 library and lists what it is made of:
+
+```bash
+python3 scripts/walk.py --contract docs/guide/contract.md results.h5
+```
+
+It fails when a file holds a structure that has no row here. *Refused* means an error that names the feature: HDFor never
+returns a wrong value for what it does not know, and never passes a dataset over in silence. *Ignored* means that the
+structure carries nothing a reader needs.
+
+## The file
+
+| Structure | Section | Read | Written |
+|---|---|---|---|
+| `superblock 0`, `superblock 1` | II.A | yes | no |
+| `superblock 2` | II.A | yes | yes |
+| `superblock 3` | II.A | yes | no |
+| `B-tree K`, `driver info 0`, `file space info 0`, `file space info 1`, `shared message table 0` | IV.A.2 | ignored | no |
+
+A superblock may start at byte 0, 512, 1024 and so on, doubling. Version 3 is version 2 with flags for concurrent access,
+which HDFor does not need.
+
+## Object headers
+
+| Structure | Section | Read | Written |
+|---|---|---|---|
+| `object header 1` | IV.A.1.a | yes | no |
+| `object header 2` | IV.A.1.b | yes | yes |
+| `continuation` | IV.A.2.q | yes | no |
+| `nil`, `reference count`, `comment`, `modification time`, `modification time old` | IV.A.2 | ignored | no |
+| `shared message 1`, `shared message 2`, `shared message 3`, `shared message in an attribute` | IV.A.2 | refused, but for a datatype stored in an object of its own | no |
+
+## Groups and links
+
+| Structure | Section | Read | Written |
+|---|---|---|---|
+| `symbol table`, `v1 B-tree groups`, `symbol table node 1`, `local heap 0` | III.A.1, III.B to III.D | yes | no |
+| `link info 0`, `group info 0` | IV.A.2.c, IV.A.2.k | yes | yes |
+| `link 1` | IV.A.2.g | yes | yes |
+| `fractal heap 0`, `fractal heap direct block 0` | III.G | yes | yes |
+| `fractal heap indirect block 0`, `fractal heap huge object`, `fractal heap tiny object` | III.G | yes | no |
+| `filtered fractal heap` | III.G | refused | no |
+| `v2 B-tree type 5` (names of links) | III.A.2 | yes | yes |
+| `v2 B-tree type 8` (names of attributes), `v2 B-tree type 1` (huge objects) | III.A.2 | yes | no |
+| `hard link` | III.C, IV.A.2.g | yes | yes |
+| `soft link` | III.C, IV.A.2.g | yes | no |
+| `external link` | IV.A.2.g | refused | no |
+
+A group of at most 8 links is written with the links in its header; a larger one with one heap block and a B-tree.
+
+## Shapes and kinds
+
+| Structure | Section | Read | Written |
+|---|---|---|---|
+| `dataspace 1 scalar`, `dataspace 1 simple` | IV.A.2.b | yes, up to rank 7 | no |
+| `dataspace 2 scalar`, `dataspace 2 simple` | IV.A.2.b | yes, up to rank 7 | yes |
+| `dataspace 2 null` | IV.A.2.b | as a dataset without elements | no |
+| `datatype 1 integer`, `datatype 2 integer`, `datatype 3 integer` | IV.A.2.d | signed, of 1, 2, 4 and 8 bytes, either byte order | version 1, little-endian |
+| `datatype 1 real`, `datatype 2 real`, `datatype 3 real` | IV.A.2.d | IEEE, of 4 and 8 bytes, either byte order | version 1, little-endian |
+| `datatype 1 text`, `datatype 2 text`, `datatype 3 text` | IV.A.2.d | fixed length, any padding | version 1, padded with blanks |
+| `datatype 1 compound`, `datatype 2 compound`, `datatype 3 compound`, `datatype 4 compound` | IV.A.2.d | refused | no |
+| `datatype 1 enumeration`, `datatype 2 enumeration`, `datatype 3 enumeration`, `datatype 4 enumeration` | IV.A.2.d | refused | no |
+| `datatype 1 variable-length`, `datatype 3 variable-length`, `datatype 4 variable-length` | IV.A.2.d | refused | no |
+| `datatype 1 reference`, `datatype 3 reference`, `datatype 4 reference` | IV.A.2.d | refused | no |
+| `datatype 2 array`, `datatype 3 array`, `datatype 4 array` | IV.A.2.d | refused | no |
+| `datatype 1 opaque`, `datatype 1 bitfield`, `datatype 1 time`, `datatype 5 complex` | IV.A.2.d | refused | no |
+
+Unsigned integers and reals of 2 bytes have no Fortran kind of their own: they are refused by name.
+
+## Attributes
+
+| Structure | Section | Read | Written |
+|---|---|---|---|
+| `attribute 1`, `attribute 2` | IV.A.2.m | yes | no |
+| `attribute 3` | IV.A.2.m | yes | yes |
+| `attribute info 0` (many or large attributes, in a fractal heap) | IV.A.2.v | yes | no |
+
+A written attribute lives in the header of its object: 64 kB at most, its name and shape included.
+
+## Data
+
+| Structure | Section | Read | Written |
+|---|---|---|---|
+| `layout 1 contiguous`, `layout 2 contiguous`, `layout 3 contiguous`, `layout 4 contiguous` | IV.A.2.i | yes | version 3 |
+| `layout 1 compact`, `layout 2 compact`, `layout 3 compact`, `layout 4 compact` | IV.A.2.i | yes | no |
+| `layout 1 chunked`, `layout 2 chunked`, `layout 3 chunked`, `v1 B-tree chunks` | IV.A.2.i, III.A.1 | yes | version 3 |
+| `layout 4 chunked`, `chunks by single chunk`, `chunks by implicit` | IV.A.2.i, VII.A, VII.B | yes | no |
+| `chunks by fixed array`, `fixed array 0`, `fixed array pages` | VII.C | yes | no |
+| `chunks by extensible array`, `chunks by v2 B-tree` | VII.D, VII.E | refused | no |
+| `layout 4 virtual`, `layout 5`, `external files 1` | IV.A.2.h, IV.A.2.i | refused | no |
+| `fill value 1`, `fill value 2`, `fill value 3`, `fill value old` | IV.A.2.e, IV.A.2.f | yes | version 3, none defined |
+
+A dataset whose storage was never allocated reads as its fill value, or as zeros.
+
+## Filters
+
+| Structure | Section | Read | Written |
+|---|---|---|---|
+| `filters 1` | IV.A.2.l | yes | no |
+| `filters 2` | IV.A.2.l | yes | yes |
+| `filter shuffle`, `filter deflate`, `filter fletcher32` | IV.A.2.l | yes | yes, on request |
+| `filter szip`, `filter nbit`, `filter scaleoffset`, and any other | IV.A.2.l | refused, by number | no |
+
+## Limits
+
+- Addresses and lengths of 2, 4 or 8 bytes are read; 8 are written.
+- Names are compared byte by byte. Those of a written object may have 1 to 1,024 characters, without `/`.
+- An object reached through more than 32 soft links is refused, so that a loop ends.

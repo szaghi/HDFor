@@ -59,7 +59,8 @@ export default withMermaid({
           { text: 'Quick start',  link: '/guide/quickstart' },
         ] },
         { text: 'Reference', items: [
-          { text: 'Feature map', link: '/guide/features' },
+          { text: 'Feature map',  link: '/guide/features' },
+          { text: 'The contract', link: '/guide/contract' },
           { text: 'API',         link: '/api/' },
         ] },
         { text: 'Project', items: [

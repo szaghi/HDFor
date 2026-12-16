@@ -5,7 +5,8 @@ title: Feature map
 # Feature map
 
 What HDFor covers, and where each part stands. A planned part names its step in the
-[plan of the first version](https://github.com/szaghi/HDFor/issues/1).
+[plan of the first version](https://github.com/szaghi/HDFor/issues/1). [The contract](./contract) goes into the structures of
+the format, one by one.
 
 | Part | State |
 |---|---|
