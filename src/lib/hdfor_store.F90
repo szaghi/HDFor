@@ -1,0 +1,212 @@
+!< HDFor, the byte store: where the bytes of a file are.
+module hdfor_store
+!< HDFor, the byte store: where the bytes of a file are.
+!<
+!< `byte_store` is what the rest of the library knows of a file: bytes at positions counted from 0, whatever they are behind.
+!< `stream_store` is a file of the operating system, by Fortran's stream access. Another store, MPI-IO's for one, extends the
+!< same type and nothing above it changes.
+!<
+!< The numbers are read and written as they are in memory: the order of the bytes is the caller's business.
+use hdfor_error, only : hdf5_error, HDF5_ERROR_IO, HDF5_ERROR_OPEN
+use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
+implicit none
+private
+public :: byte_store
+public :: stream_store
+
+type, abstract :: byte_store
+   !< The bytes of a file.
+   contains
+      procedure(close_interface),  pass(self), deferred :: close      !< Close the store.
+      procedure(close_interface),  pass(self), deferred :: flush      !< Hand every byte written to the system.
+      procedure(create_interface), pass(self), deferred :: create     !< Create an empty store, replacing an old one.
+      procedure(create_interface), pass(self), deferred :: open       !< Open a store that exists, to read it.
+      procedure(bytes_interface),  pass(self), deferred :: bytes      !< Return the size of the store, bytes.
+      procedure(read_I1P_interface), pass(self), deferred :: read_I1P !< Read numbers, kind I1P.
+      procedure(read_I2P_interface), pass(self), deferred :: read_I2P !< Read numbers, kind I2P.
+      procedure(read_I4P_interface), pass(self), deferred :: read_I4P !< Read numbers, kind I4P.
+      procedure(read_I8P_interface), pass(self), deferred :: read_I8P !< Read numbers, kind I8P.
+      procedure(read_R4P_interface), pass(self), deferred :: read_R4P !< Read numbers, kind R4P.
+      procedure(read_R8P_interface), pass(self), deferred :: read_R8P !< Read numbers, kind R8P.
+      procedure(write_I1P_interface), pass(self), deferred :: write_I1P !< Write numbers, kind I1P.
+      procedure(write_I2P_interface), pass(self), deferred :: write_I2P !< Write numbers, kind I2P.
+      procedure(write_I4P_interface), pass(self), deferred :: write_I4P !< Write numbers, kind I4P.
+      procedure(write_I8P_interface), pass(self), deferred :: write_I8P !< Write numbers, kind I8P.
+      procedure(write_R4P_interface), pass(self), deferred :: write_R4P !< Write numbers, kind R4P.
+      procedure(write_R8P_interface), pass(self), deferred :: write_R8P !< Write numbers, kind R8P.
+endtype byte_store
+
+type, extends(byte_store) :: stream_store
+   !< A file, by stream access.
+   private
+   integer(I4P)   :: unit = 0_I4P        !< Logical unit.
+   logical        :: is_open = .false.   !< The file is open.
+   integer(I8P)   :: n = 0_I8P           !< Size of the file, bytes.
+   character(512) :: filename = ''       !< Name of the file.
+   contains
+      procedure, pass(self) :: close     => stream_close     !< Close the file.
+      procedure, pass(self) :: flush     => stream_flush     !< Hand every byte written to the system.
+      procedure, pass(self) :: create    => stream_create    !< Create an empty file, replacing an old one.
+      procedure, pass(self) :: open      => stream_open      !< Open a file that exists, to read it.
+      procedure, pass(self) :: bytes     => stream_bytes     !< Return the size of the file, bytes.
+      procedure, pass(self) :: read_I1P  => stream_read_I1P  !< Read numbers, kind I1P.
+      procedure, pass(self) :: read_I2P  => stream_read_I2P  !< Read numbers, kind I2P.
+      procedure, pass(self) :: read_I4P  => stream_read_I4P  !< Read numbers, kind I4P.
+      procedure, pass(self) :: read_I8P  => stream_read_I8P  !< Read numbers, kind I8P.
+      procedure, pass(self) :: read_R4P  => stream_read_R4P  !< Read numbers, kind R4P.
+      procedure, pass(self) :: read_R8P  => stream_read_R8P  !< Read numbers, kind R8P.
+      procedure, pass(self) :: write_I1P => stream_write_I1P !< Write numbers, kind I1P.
+      procedure, pass(self) :: write_I2P => stream_write_I2P !< Write numbers, kind I2P.
+      procedure, pass(self) :: write_I4P => stream_write_I4P !< Write numbers, kind I4P.
+      procedure, pass(self) :: write_I8P => stream_write_I8P !< Write numbers, kind I8P.
+      procedure, pass(self) :: write_R4P => stream_write_R4P !< Write numbers, kind R4P.
+      procedure, pass(self) :: write_R8P => stream_write_R8P !< Write numbers, kind R8P.
+endtype stream_store
+
+abstract interface
+   subroutine close_interface(self, error)
+   !< Close or flush a store.
+   import :: byte_store, hdf5_error
+   class(byte_store), intent(inout) :: self  !< The store.
+   type(hdf5_error),  intent(inout) :: error !< The error.
+   endsubroutine close_interface
+
+   subroutine create_interface(self, filename, error)
+   !< Open or create a store.
+   import :: byte_store, hdf5_error
+   class(byte_store), intent(inout) :: self     !< The store.
+   character(*),      intent(in)    :: filename !< Name of the file.
+   type(hdf5_error),  intent(inout) :: error    !< The error.
+   endsubroutine create_interface
+
+   pure function bytes_interface(self) result(n)
+   !< Return the size of a store.
+   import :: byte_store, I8P
+   class(byte_store), intent(in) :: self !< The store.
+   integer(I8P)                  :: n    !< Bytes.
+   endfunction bytes_interface
+#define VARTYPE integer(I1P)
+#define READ_INTERFACE read_I1P_interface
+#define WRITE_INTERFACE write_I1P_interface
+#include "hdfor_store_interface.INC"
+#define VARTYPE integer(I2P)
+#define READ_INTERFACE read_I2P_interface
+#define WRITE_INTERFACE write_I2P_interface
+#include "hdfor_store_interface.INC"
+#define VARTYPE integer(I4P)
+#define READ_INTERFACE read_I4P_interface
+#define WRITE_INTERFACE write_I4P_interface
+#include "hdfor_store_interface.INC"
+#define VARTYPE integer(I8P)
+#define READ_INTERFACE read_I8P_interface
+#define WRITE_INTERFACE write_I8P_interface
+#include "hdfor_store_interface.INC"
+#define VARTYPE real(R4P)
+#define READ_INTERFACE read_R4P_interface
+#define WRITE_INTERFACE write_R4P_interface
+#include "hdfor_store_interface.INC"
+#define VARTYPE real(R8P)
+#define READ_INTERFACE read_R8P_interface
+#define WRITE_INTERFACE write_R8P_interface
+#include "hdfor_store_interface.INC"
+endinterface
+
+integer(I8P), parameter :: PIECE = 1073741824_I8P !< Most bytes of one Fortran read or write: no compiler is asked for more.
+contains
+   subroutine stream_open(self, filename, error)
+   !< Open a file that exists, to read it.
+   class(stream_store), intent(inout) :: self     !< The store.
+   character(*),        intent(in)    :: filename !< Name of the file.
+   type(hdf5_error),    intent(inout) :: error    !< The error.
+   integer(I4P)                       :: iostat   !< Status of the statement.
+
+   if (self%is_open) call self%close(error)
+   open(newunit=self%unit, file=filename, access='stream', form='unformatted', status='old', action='read', iostat=iostat)
+   if (iostat /= 0_I4P) then
+      call error%set(HDF5_ERROR_OPEN, 'cannot open '//trim(filename))
+      return
+   endif
+   self%is_open = .true.
+   self%filename = filename
+   inquire(unit=self%unit, size=self%n)
+   if (self%n < 0_I8P) then ! the compiler cannot tell the size of what is not a regular file
+      close(self%unit)
+      self%is_open = .false.
+      self%n = 0_I8P
+      call error%set(HDF5_ERROR_OPEN, 'not a regular file: '//trim(filename))
+   endif
+   endsubroutine stream_open
+
+   subroutine stream_create(self, filename, error)
+   !< Create an empty file, replacing an old one of the same name.
+   class(stream_store), intent(inout) :: self     !< The store.
+   character(*),        intent(in)    :: filename !< Name of the file.
+   type(hdf5_error),    intent(inout) :: error    !< The error.
+   integer(I4P)                       :: iostat   !< Status of the statement.
+
+   if (self%is_open) call self%close(error)
+   open(newunit=self%unit, file=filename, access='stream', form='unformatted', status='replace', action='write', iostat=iostat)
+   if (iostat /= 0_I4P) then
+      call error%set(HDF5_ERROR_OPEN, 'cannot create '//trim(filename))
+      return
+   endif
+   self%is_open = .true.
+   self%filename = filename
+   self%n = 0_I8P
+   endsubroutine stream_create
+
+   subroutine stream_close(self, error)
+   !< Close the file.
+   class(stream_store), intent(inout) :: self   !< The store.
+   type(hdf5_error),    intent(inout) :: error  !< The error.
+   integer(I4P)                       :: iostat !< Status of the statement.
+
+   if (.not.self%is_open) return
+   close(self%unit, iostat=iostat)
+   self%is_open = .false.
+   if (iostat /= 0_I4P) call error%set(HDF5_ERROR_IO, 'cannot close '//trim(self%filename))
+   endsubroutine stream_close
+
+   subroutine stream_flush(self, error)
+   !< Hand every byte written to the system.
+   class(stream_store), intent(inout) :: self   !< The store.
+   type(hdf5_error),    intent(inout) :: error  !< The error.
+   integer(I4P)                       :: iostat !< Status of the statement.
+
+   if (.not.self%is_open) return
+   flush(self%unit, iostat=iostat)
+   if (iostat /= 0_I4P) call error%set(HDF5_ERROR_IO, 'cannot write '//trim(self%filename))
+   endsubroutine stream_flush
+
+   pure function stream_bytes(self) result(n)
+   !< Return the size of the file, bytes.
+   class(stream_store), intent(in) :: self !< The store.
+   integer(I8P)                    :: n    !< Bytes.
+
+   n = self%n
+   endfunction stream_bytes
+#define VARTYPE integer(I1P)
+#define STREAM_READ stream_read_I1P
+#define STREAM_WRITE stream_write_I1P
+#include "hdfor_store_stream.INC"
+#define VARTYPE integer(I2P)
+#define STREAM_READ stream_read_I2P
+#define STREAM_WRITE stream_write_I2P
+#include "hdfor_store_stream.INC"
+#define VARTYPE integer(I4P)
+#define STREAM_READ stream_read_I4P
+#define STREAM_WRITE stream_write_I4P
+#include "hdfor_store_stream.INC"
+#define VARTYPE integer(I8P)
+#define STREAM_READ stream_read_I8P
+#define STREAM_WRITE stream_write_I8P
+#include "hdfor_store_stream.INC"
+#define VARTYPE real(R4P)
+#define STREAM_READ stream_read_R4P
+#define STREAM_WRITE stream_write_R4P
+#include "hdfor_store_stream.INC"
+#define VARTYPE real(R8P)
+#define STREAM_READ stream_read_R8P
+#define STREAM_WRITE stream_write_R8P
+#include "hdfor_store_stream.INC"
+endmodule hdfor_store

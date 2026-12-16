@@ -1,4 +1,4 @@
 $ quickstart
 pressure.h5: T
 notes.txt:   F
-missing.h5:  cannot be read
+missing.h5:  cannot open missing.h5

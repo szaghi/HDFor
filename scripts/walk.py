@@ -10,7 +10,7 @@ checksum is verified.
 
 With --contract, each key met must be in the first column of a table of PAGE (docs/guide/contract.md), in backticks:
 the file holds nothing HDFor has not decided how to treat. With --blocks it lists the checksummed blocks of the file:
-address, bytes (the checksum, the last 4, excluded), checksum, name.
+address, bytes covered, where in them the checksum is taken as zero (-1: it follows them), checksum, name.
 
 Exit status 1 for a checksum that fails, a structure it cannot follow, or a key that is not in the contract.
 """
@@ -146,7 +146,7 @@ class Walker:
         self.size = path.stat().st_size
         self.found: Counter[str] = Counter()
         self.problems: list[str] = []
-        self.blocks: list[tuple[int, int, int, str]] = []
+        self.blocks: list[tuple[int, int, int, int, str]] = []
         self.seen: set[int] = set()
         self.base = 0
         self.osize = self.lsize = 8
@@ -161,7 +161,7 @@ class Walker:
 
     def check(self, address: int, data: bytes, stored: int, name: str) -> None:
         """Verify a checksum."""
-        self.blocks.append((address, len(data), stored, name))
+        self.blocks.append((address, len(data), -1, stored, name))
         if lookup3(data) != stored:
             self.problems.append(f"the checksum of the {name} at {address} fails")
 
@@ -421,7 +421,7 @@ class Walker:
         read = self.heap(heap)
         return [read(record[skip : skip + idsize]) for record in self.tree2(tree, kind)]
 
-    def heap(self, address: int):  # noqa: ANN201
+    def heap(self, address: int):
         """Walk a fractal heap; return the function that reads an object by its identifier."""
         o, n = self.osize, self.lsize
         size = 26 + 12 * n + 3 * o
@@ -454,7 +454,7 @@ class Walker:
                 raw = self.read(where, size)
                 at = len(head) - 4
                 stored = int.from_bytes(raw[at : at + 4], "little")
-                self.blocks.append((where, size, stored, "fractal heap direct block"))
+                self.blocks.append((where, size, at, stored, "fractal heap direct block"))
                 if lookup3(raw[:at] + b"\0\0\0\0" + raw[at + 4 :]) != stored:
                     self.problems.append(f"the checksum of the fractal heap direct block at {where} fails")
             blocks.append((first, size, where))
@@ -659,8 +659,8 @@ def main() -> int:
             print(f"FAIL {path}: {problem}")
         failed += bool(walker.problems)
         if args.blocks:
-            for address, size, stored, name in walker.blocks:
-                print(f"{address} {size} {stored:08x} {name}")
+            for address, size, hole, stored, name in walker.blocks:
+                print(f"{address} {size} {hole} {stored} {name}")
     if args.blocks:
         return 1 if failed else 0
     allowed = contract_keys(args.contract) if args.contract else None
@@ -668,9 +668,8 @@ def main() -> int:
         mark = "" if allowed is None or key in allowed else "   NOT IN THE CONTRACT"
         print(f"{n:9d}  {key}{mark}")
     unknown = [k for k in total if allowed is not None and k not in allowed]
-    print(
-        f"walk: {len(args.files)} files, {failed} failed, {len(total)} structures, {len(unknown)} unknown, {n_blocks} checksums"
-    )
+    print(f"walk: {len(args.files)} files, {failed} failed, {n_blocks} checksums", end=", ")
+    print(f"{len(total)} structures, {len(unknown)} unknown")
     return 1 if failed or unknown else 0
 
 

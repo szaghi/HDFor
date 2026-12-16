@@ -75,14 +75,13 @@ HDFor = { git = "https://github.com/szaghi/HDFor", branch = "main" }
 Is it an HDF5 file?
 
 ```fortran
-use hdfor, only : is_hdf5
-use penf, only : I4P
-integer(I4P) :: error
+use hdfor, only : hdf5_error, is_hdf5
+type(hdf5_error) :: error
 
 if (is_hdf5('results.h5', error=error)) then   ! the signature, at the start or after a user block
    print '(A)', 'an HDF5 file'
-elseif (error /= 0) then
-   print '(A)', 'it cannot be read'
+elseif (error%failed()) then
+   print '(A)', trim(error%message)
 endif
 ```
 

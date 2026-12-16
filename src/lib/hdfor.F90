@@ -4,8 +4,17 @@ module hdfor
 !<
 !< A client needs `use hdfor` only. The kinds of PENF are not re-exported, on purpose: a client that uses PENF too
 !< takes them from there.
+use hdfor_error, only : hdf5_error, HDF5_OK, &
+                        HDF5_ERROR_OPEN, HDF5_ERROR_IO, HDF5_ERROR_SIGNATURE, HDF5_ERROR_FORMAT, HDF5_ERROR_CHECKSUM, &
+                        HDF5_ERROR_UNSUPPORTED, HDF5_ERROR_NOT_FOUND, HDF5_ERROR_KIND, HDF5_ERROR_RANK, HDF5_ERROR_SHAPE, &
+                        HDF5_ERROR_STATE, HDF5_ERROR_ARGUMENT, HDF5_ERROR_EXISTS, HDF5_ERROR_MEMORY
 use hdfor_signature, only : is_hdf5
 implicit none
 private
+public :: hdf5_error
 public :: is_hdf5
+public :: HDF5_OK
+public :: HDF5_ERROR_OPEN, HDF5_ERROR_IO, HDF5_ERROR_SIGNATURE, HDF5_ERROR_FORMAT, HDF5_ERROR_CHECKSUM
+public :: HDF5_ERROR_UNSUPPORTED, HDF5_ERROR_NOT_FOUND, HDF5_ERROR_KIND, HDF5_ERROR_RANK, HDF5_ERROR_SHAPE
+public :: HDF5_ERROR_STATE, HDF5_ERROR_ARGUMENT, HDF5_ERROR_EXISTS, HDF5_ERROR_MEMORY
 endmodule hdfor

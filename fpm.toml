@@ -30,3 +30,8 @@ library = true
 name = "hdfor_test_signature"
 source-dir = "src/tests"
 main = "hdfor_test_signature.F90"
+
+[[test]]
+name = "hdfor_test_foundations"
+source-dir = "src/tests"
+main = "hdfor_test_foundations.F90"

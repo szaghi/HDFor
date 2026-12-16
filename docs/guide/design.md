@@ -1,0 +1,41 @@
+---
+title: Design
+---
+
+# Design
+
+HDFor is made of layers, and each one knows only the layer below it.
+
+```mermaid
+flowchart TD
+  api["<b>hdf5_file</b><br>open, read, write, close: paths and arrays"]
+  objects["<b>objects</b><br>groups, datasets, attributes, kinds and shapes"]
+  structures["<b>structures</b><br>superblock, headers, B-trees, heaps, chunk indexes"]
+  metadata["<b>bytes and checksums</b><br>numbers to and from bytes, lookup3, Fletcher-32, Adler-32"]
+  store["<b>byte store</b><br>bytes at a position, and nothing else"]
+  api --> objects --> structures --> metadata --> store
+  store --> stream["<b>stream_store</b><br>Fortran stream access"]
+  store -.-> mpi["an MPI-IO store, later"]
+```
+
+## The byte store
+
+`byte_store` is an abstract type: open, create, read and write numbers at a position, size, flush, close. The one that exists,
+`stream_store`, is a file opened by Fortran's stream access. Nothing above it names a Fortran unit, so that another store, such as
+one that writes a file from all the ranks of an MPI program, can take its place without a change elsewhere.
+
+Numbers go to the store in their own kind, not as bytes: an array of reals is written from where it is, with no copy.
+
+## Bytes
+
+The metadata of HDF5 is made of little-endian unsigned integers of 1 to 8 bytes. Fortran has no unsigned integers: HDFor keeps them
+in signed ones of 64 bits. Addresses of 8 bytes with all the bits set mean *nowhere*, and come out as -1.
+
+A block of metadata is read whole, its checksum verified, and then decoded by a `byte_cursor`. A cursor never reads past its
+block: it gives zeros and remembers, and the caller looks once, at the end. A damaged file can therefore give a wrong number
+for a moment, never a read out of bounds.
+
+## Errors
+
+Every public procedure takes an optional `error`, of type `hdf5_error`: a code, a message and, when the fault is in the file,
+the byte where it was found. Without it a failure stops the program with the message. The first error is the one reported.

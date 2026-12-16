@@ -44,6 +44,7 @@ modes = static-gnu shared-gnu
         tests-nvf tests-nvf-debug
         tests-intel tests-intel-debug
         tests-lfortran
+        tools-gnu tools-nvf tools-intel
 
 [common-variables]
 $EXDIRS  = PENF/src/tests/ PENF/src/third_party/ PENF/scripts/ PENF/docs/
@@ -123,6 +124,19 @@ template  = template-tests template-intel template-debug
 help      = Tests, LFortran, optimised (fortran-toolchains matrix: family lfortran)
 template  = template-tests template-lfortran template-release
 
+# ── tool modes: the programs of src/tools into exe-tools/, driven by scripts (not tests: run_tests.sh ignores them) ──
+[tools-gnu]
+help      = Programs of the check and benchmark scripts, gfortran, optimised
+template  = template-tools template-gnu template-release
+
+[tools-nvf]
+help      = Programs of the check and benchmark scripts, nvfortran, optimised
+template  = template-tools template-nvf template-release
+
+[tools-intel]
+help      = Programs of the check and benchmark scripts, ifx, optimised
+template  = template-tools template-intel-release template-intel
+
 # ── templates: left wins when a mode lists several, so the role template (lib, tests) comes first ──
 [template-base]
 src             = src/lib/ src/third_party/
@@ -180,6 +194,10 @@ output    = libhdfor.so
 src       = src/lib/ src/tests/ src/third_party/
 build_dir = exe/
 
+[template-tools]
+src       = src/lib/ src/tools/ src/third_party/
+build_dir = exe-tools/
+
 # ── rules ────────────────────────────────────────────────────────────────────
 [rule-makecoverage]
 help   = Build the tests with coverage instrumentation and run them (the library's own sources are counted, not PENF's nor the tests')
@@ -204,4 +222,4 @@ rule_1 = cd docs && npm install --no-audit --no-fund && npm run docs:build
 
 [rule-clean]
 help = Remove build products and documentation artefacts
-rule = rm -rf build/ exe/ lib/ obj/ mod/ docs/api/ docs/.vitepress/dist/ docs/.vitepress/cache/ docs/public/coverage.json
+rule = rm -rf exe/ exe-tools/ lib/ obj/ mod/ docs/api/ docs/.vitepress/dist/ docs/.vitepress/cache/ docs/public/coverage.json
