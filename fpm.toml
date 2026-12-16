@@ -40,3 +40,13 @@ main = "hdfor_test_foundations.F90"
 name = "hdfor_test_groups"
 source-dir = "src/tests"
 main = "hdfor_test_groups.F90"
+
+[[test]]
+name = "hdfor_test_read"
+source-dir = "src/tests"
+main = "hdfor_test_read.F90"
+
+[[test]]
+name = "hdfor_test_attributes"
+source-dir = "src/tests"
+main = "hdfor_test_attributes.F90"

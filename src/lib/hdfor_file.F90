@@ -5,12 +5,16 @@ module hdfor_file
 !< One type, `hdf5_file`. Its methods take the path of an object, such as `/block_1/pressure`; there is nothing else to open or to
 !< close. Every method that can fail takes an optional `error`; without it a failure stops the program.
 use hdfor_context, only : hdf5_context
-use hdfor_error, only : conclude, hdf5_error, HDF5_ERROR_NOT_FOUND, HDF5_ERROR_STATE, HDF5_OK
+use hdfor_dataset, only : attribute_names, attribute_source, data_source, dataset_source, source_bytes, &
+                          source_values_I1P, source_values_I2P, source_values_I4P, source_values_I8P, &
+                          source_values_R4P, source_values_R8P
+use hdfor_error, only : conclude, hdf5_error, text_of, HDF5_ERROR_KIND, HDF5_ERROR_MEMORY, HDF5_ERROR_NOT_FOUND, &
+                        HDF5_ERROR_RANK, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE, HDF5_ERROR_UNSUPPORTED, HDF5_OK
 use hdfor_group, only : is_group, link_names, resolve
 use hdfor_header, only : object_header, read_header, MESSAGE_LAYOUT
 use hdfor_store, only : stream_store
 use hdfor_superblock, only : read_superblock
-use penf, only : I4P, I8P
+use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
 implicit none
 private
 public :: hdf5_file
@@ -24,12 +28,205 @@ type :: hdf5_file
    integer(I4P)       :: state = CLOSED !< What the file is open for.
    type(hdf5_context) :: context        !< The file being read.
    contains
+      procedure, pass(self) :: attribute_names => file_attribute_names !< Return the names of the attributes of an object.
       procedure, pass(self) :: close   !< Close the file.
+      procedure, pass(self) :: dims    !< Return the dimensions of a dataset or of an attribute.
       procedure, pass(self) :: has     !< Return true if there is an object at a path.
       procedure, pass(self) :: kind_of !< Return what an object is.
       procedure, pass(self) :: names   !< Return the names of what a group holds.
       procedure, pass(self) :: open    !< Open a file that exists, to read it.
-      procedure, pass(self), private :: locate !< Find an object and read its header.
+      generic :: read => &
+                 read_R8P_0D, &
+                 read_R8P_1D, &
+                 read_R8P_2D, &
+                 read_R8P_3D, &
+                 read_R8P_4D, &
+                 read_R8P_5D, &
+                 read_R8P_6D, &
+                 read_R8P_7D, &
+                 read_R4P_0D, &
+                 read_R4P_1D, &
+                 read_R4P_2D, &
+                 read_R4P_3D, &
+                 read_R4P_4D, &
+                 read_R4P_5D, &
+                 read_R4P_6D, &
+                 read_R4P_7D, &
+                 read_I8P_0D, &
+                 read_I8P_1D, &
+                 read_I8P_2D, &
+                 read_I8P_3D, &
+                 read_I8P_4D, &
+                 read_I8P_5D, &
+                 read_I8P_6D, &
+                 read_I8P_7D, &
+                 read_I4P_0D, &
+                 read_I4P_1D, &
+                 read_I4P_2D, &
+                 read_I4P_3D, &
+                 read_I4P_4D, &
+                 read_I4P_5D, &
+                 read_I4P_6D, &
+                 read_I4P_7D, &
+                 read_I2P_0D, &
+                 read_I2P_1D, &
+                 read_I2P_2D, &
+                 read_I2P_3D, &
+                 read_I2P_4D, &
+                 read_I2P_5D, &
+                 read_I2P_6D, &
+                 read_I2P_7D, &
+                 read_I1P_0D, &
+                 read_I1P_1D, &
+                 read_I1P_2D, &
+                 read_I1P_3D, &
+                 read_I1P_4D, &
+                 read_I1P_5D, &
+                 read_I1P_6D, &
+                 read_I1P_7D, &
+                 read_text_0D, &
+                 read_text_1D !< Read a dataset or an attribute into a variable of its kind and shape.
+      generic :: read_allocatable => &
+                 read_allocatable_R8P_1D, &
+                 read_allocatable_R8P_2D, &
+                 read_allocatable_R8P_3D, &
+                 read_allocatable_R8P_4D, &
+                 read_allocatable_R8P_5D, &
+                 read_allocatable_R8P_6D, &
+                 read_allocatable_R8P_7D, &
+                 read_allocatable_R4P_1D, &
+                 read_allocatable_R4P_2D, &
+                 read_allocatable_R4P_3D, &
+                 read_allocatable_R4P_4D, &
+                 read_allocatable_R4P_5D, &
+                 read_allocatable_R4P_6D, &
+                 read_allocatable_R4P_7D, &
+                 read_allocatable_I8P_1D, &
+                 read_allocatable_I8P_2D, &
+                 read_allocatable_I8P_3D, &
+                 read_allocatable_I8P_4D, &
+                 read_allocatable_I8P_5D, &
+                 read_allocatable_I8P_6D, &
+                 read_allocatable_I8P_7D, &
+                 read_allocatable_I4P_1D, &
+                 read_allocatable_I4P_2D, &
+                 read_allocatable_I4P_3D, &
+                 read_allocatable_I4P_4D, &
+                 read_allocatable_I4P_5D, &
+                 read_allocatable_I4P_6D, &
+                 read_allocatable_I4P_7D, &
+                 read_allocatable_I2P_1D, &
+                 read_allocatable_I2P_2D, &
+                 read_allocatable_I2P_3D, &
+                 read_allocatable_I2P_4D, &
+                 read_allocatable_I2P_5D, &
+                 read_allocatable_I2P_6D, &
+                 read_allocatable_I2P_7D, &
+                 read_allocatable_I1P_1D, &
+                 read_allocatable_I1P_2D, &
+                 read_allocatable_I1P_3D, &
+                 read_allocatable_I1P_4D, &
+                 read_allocatable_I1P_5D, &
+                 read_allocatable_I1P_6D, &
+                 read_allocatable_I1P_7D, &
+                 read_allocatable_text_0D, &
+                 read_allocatable_text_1D !< Read a dataset or an attribute into a variable that takes its shape.
+      procedure, pass(self), private :: locate  !< Find an object and read its header.
+      procedure, pass(self), private :: prepare !< Find the data of a dataset or of an attribute.
+      procedure, pass(self), private :: read_R8P_0D !< Read, kind R8P, rank 0.
+      procedure, pass(self), private :: read_R8P_1D !< Read, kind R8P, rank 1.
+      procedure, pass(self), private :: read_R8P_2D !< Read, kind R8P, rank 2.
+      procedure, pass(self), private :: read_R8P_3D !< Read, kind R8P, rank 3.
+      procedure, pass(self), private :: read_R8P_4D !< Read, kind R8P, rank 4.
+      procedure, pass(self), private :: read_R8P_5D !< Read, kind R8P, rank 5.
+      procedure, pass(self), private :: read_R8P_6D !< Read, kind R8P, rank 6.
+      procedure, pass(self), private :: read_R8P_7D !< Read, kind R8P, rank 7.
+      procedure, pass(self), private :: read_R4P_0D !< Read, kind R4P, rank 0.
+      procedure, pass(self), private :: read_R4P_1D !< Read, kind R4P, rank 1.
+      procedure, pass(self), private :: read_R4P_2D !< Read, kind R4P, rank 2.
+      procedure, pass(self), private :: read_R4P_3D !< Read, kind R4P, rank 3.
+      procedure, pass(self), private :: read_R4P_4D !< Read, kind R4P, rank 4.
+      procedure, pass(self), private :: read_R4P_5D !< Read, kind R4P, rank 5.
+      procedure, pass(self), private :: read_R4P_6D !< Read, kind R4P, rank 6.
+      procedure, pass(self), private :: read_R4P_7D !< Read, kind R4P, rank 7.
+      procedure, pass(self), private :: read_I8P_0D !< Read, kind I8P, rank 0.
+      procedure, pass(self), private :: read_I8P_1D !< Read, kind I8P, rank 1.
+      procedure, pass(self), private :: read_I8P_2D !< Read, kind I8P, rank 2.
+      procedure, pass(self), private :: read_I8P_3D !< Read, kind I8P, rank 3.
+      procedure, pass(self), private :: read_I8P_4D !< Read, kind I8P, rank 4.
+      procedure, pass(self), private :: read_I8P_5D !< Read, kind I8P, rank 5.
+      procedure, pass(self), private :: read_I8P_6D !< Read, kind I8P, rank 6.
+      procedure, pass(self), private :: read_I8P_7D !< Read, kind I8P, rank 7.
+      procedure, pass(self), private :: read_I4P_0D !< Read, kind I4P, rank 0.
+      procedure, pass(self), private :: read_I4P_1D !< Read, kind I4P, rank 1.
+      procedure, pass(self), private :: read_I4P_2D !< Read, kind I4P, rank 2.
+      procedure, pass(self), private :: read_I4P_3D !< Read, kind I4P, rank 3.
+      procedure, pass(self), private :: read_I4P_4D !< Read, kind I4P, rank 4.
+      procedure, pass(self), private :: read_I4P_5D !< Read, kind I4P, rank 5.
+      procedure, pass(self), private :: read_I4P_6D !< Read, kind I4P, rank 6.
+      procedure, pass(self), private :: read_I4P_7D !< Read, kind I4P, rank 7.
+      procedure, pass(self), private :: read_I2P_0D !< Read, kind I2P, rank 0.
+      procedure, pass(self), private :: read_I2P_1D !< Read, kind I2P, rank 1.
+      procedure, pass(self), private :: read_I2P_2D !< Read, kind I2P, rank 2.
+      procedure, pass(self), private :: read_I2P_3D !< Read, kind I2P, rank 3.
+      procedure, pass(self), private :: read_I2P_4D !< Read, kind I2P, rank 4.
+      procedure, pass(self), private :: read_I2P_5D !< Read, kind I2P, rank 5.
+      procedure, pass(self), private :: read_I2P_6D !< Read, kind I2P, rank 6.
+      procedure, pass(self), private :: read_I2P_7D !< Read, kind I2P, rank 7.
+      procedure, pass(self), private :: read_I1P_0D !< Read, kind I1P, rank 0.
+      procedure, pass(self), private :: read_I1P_1D !< Read, kind I1P, rank 1.
+      procedure, pass(self), private :: read_I1P_2D !< Read, kind I1P, rank 2.
+      procedure, pass(self), private :: read_I1P_3D !< Read, kind I1P, rank 3.
+      procedure, pass(self), private :: read_I1P_4D !< Read, kind I1P, rank 4.
+      procedure, pass(self), private :: read_I1P_5D !< Read, kind I1P, rank 5.
+      procedure, pass(self), private :: read_I1P_6D !< Read, kind I1P, rank 6.
+      procedure, pass(self), private :: read_I1P_7D !< Read, kind I1P, rank 7.
+      procedure, pass(self), private :: read_text_0D !< Read, text, rank 0.
+      procedure, pass(self), private :: read_text_1D !< Read, text, rank 1.
+      procedure, pass(self), private :: read_allocatable_R8P_1D !< Read into an allocatable, kind R8P, rank 1.
+      procedure, pass(self), private :: read_allocatable_R8P_2D !< Read into an allocatable, kind R8P, rank 2.
+      procedure, pass(self), private :: read_allocatable_R8P_3D !< Read into an allocatable, kind R8P, rank 3.
+      procedure, pass(self), private :: read_allocatable_R8P_4D !< Read into an allocatable, kind R8P, rank 4.
+      procedure, pass(self), private :: read_allocatable_R8P_5D !< Read into an allocatable, kind R8P, rank 5.
+      procedure, pass(self), private :: read_allocatable_R8P_6D !< Read into an allocatable, kind R8P, rank 6.
+      procedure, pass(self), private :: read_allocatable_R8P_7D !< Read into an allocatable, kind R8P, rank 7.
+      procedure, pass(self), private :: read_allocatable_R4P_1D !< Read into an allocatable, kind R4P, rank 1.
+      procedure, pass(self), private :: read_allocatable_R4P_2D !< Read into an allocatable, kind R4P, rank 2.
+      procedure, pass(self), private :: read_allocatable_R4P_3D !< Read into an allocatable, kind R4P, rank 3.
+      procedure, pass(self), private :: read_allocatable_R4P_4D !< Read into an allocatable, kind R4P, rank 4.
+      procedure, pass(self), private :: read_allocatable_R4P_5D !< Read into an allocatable, kind R4P, rank 5.
+      procedure, pass(self), private :: read_allocatable_R4P_6D !< Read into an allocatable, kind R4P, rank 6.
+      procedure, pass(self), private :: read_allocatable_R4P_7D !< Read into an allocatable, kind R4P, rank 7.
+      procedure, pass(self), private :: read_allocatable_I8P_1D !< Read into an allocatable, kind I8P, rank 1.
+      procedure, pass(self), private :: read_allocatable_I8P_2D !< Read into an allocatable, kind I8P, rank 2.
+      procedure, pass(self), private :: read_allocatable_I8P_3D !< Read into an allocatable, kind I8P, rank 3.
+      procedure, pass(self), private :: read_allocatable_I8P_4D !< Read into an allocatable, kind I8P, rank 4.
+      procedure, pass(self), private :: read_allocatable_I8P_5D !< Read into an allocatable, kind I8P, rank 5.
+      procedure, pass(self), private :: read_allocatable_I8P_6D !< Read into an allocatable, kind I8P, rank 6.
+      procedure, pass(self), private :: read_allocatable_I8P_7D !< Read into an allocatable, kind I8P, rank 7.
+      procedure, pass(self), private :: read_allocatable_I4P_1D !< Read into an allocatable, kind I4P, rank 1.
+      procedure, pass(self), private :: read_allocatable_I4P_2D !< Read into an allocatable, kind I4P, rank 2.
+      procedure, pass(self), private :: read_allocatable_I4P_3D !< Read into an allocatable, kind I4P, rank 3.
+      procedure, pass(self), private :: read_allocatable_I4P_4D !< Read into an allocatable, kind I4P, rank 4.
+      procedure, pass(self), private :: read_allocatable_I4P_5D !< Read into an allocatable, kind I4P, rank 5.
+      procedure, pass(self), private :: read_allocatable_I4P_6D !< Read into an allocatable, kind I4P, rank 6.
+      procedure, pass(self), private :: read_allocatable_I4P_7D !< Read into an allocatable, kind I4P, rank 7.
+      procedure, pass(self), private :: read_allocatable_I2P_1D !< Read into an allocatable, kind I2P, rank 1.
+      procedure, pass(self), private :: read_allocatable_I2P_2D !< Read into an allocatable, kind I2P, rank 2.
+      procedure, pass(self), private :: read_allocatable_I2P_3D !< Read into an allocatable, kind I2P, rank 3.
+      procedure, pass(self), private :: read_allocatable_I2P_4D !< Read into an allocatable, kind I2P, rank 4.
+      procedure, pass(self), private :: read_allocatable_I2P_5D !< Read into an allocatable, kind I2P, rank 5.
+      procedure, pass(self), private :: read_allocatable_I2P_6D !< Read into an allocatable, kind I2P, rank 6.
+      procedure, pass(self), private :: read_allocatable_I2P_7D !< Read into an allocatable, kind I2P, rank 7.
+      procedure, pass(self), private :: read_allocatable_I1P_1D !< Read into an allocatable, kind I1P, rank 1.
+      procedure, pass(self), private :: read_allocatable_I1P_2D !< Read into an allocatable, kind I1P, rank 2.
+      procedure, pass(self), private :: read_allocatable_I1P_3D !< Read into an allocatable, kind I1P, rank 3.
+      procedure, pass(self), private :: read_allocatable_I1P_4D !< Read into an allocatable, kind I1P, rank 4.
+      procedure, pass(self), private :: read_allocatable_I1P_5D !< Read into an allocatable, kind I1P, rank 5.
+      procedure, pass(self), private :: read_allocatable_I1P_6D !< Read into an allocatable, kind I1P, rank 6.
+      procedure, pass(self), private :: read_allocatable_I1P_7D !< Read into an allocatable, kind I1P, rank 7.
+      procedure, pass(self), private :: read_allocatable_text_0D !< Read into an allocatable, text, rank 0.
+      procedure, pass(self), private :: read_allocatable_text_1D !< Read into an allocatable, text, rank 1.
 endtype hdf5_file
 contains
    subroutine open(self, filename, error)
@@ -89,45 +286,134 @@ contains
    call read_header(self%context, address, header, error)
    endsubroutine locate
 
-   function has(self, path, error)
-   !< Return true if there is an object at a path. A path that leads nowhere is not an error.
-   class(hdf5_file), intent(inout)         :: self    !< The file.
-   character(*),     intent(in)            :: path    !< The path.
-   type(hdf5_error), intent(out), optional :: error   !< The error.
-   logical                                 :: has     !< There is an object.
-   type(object_header)                     :: header  !< Its header.
-   type(hdf5_error)                        :: failure !< The error, local var.
+   subroutine prepare(self, path, kind_, rank, source, error, attribute, dims)
+   !< Find the data of a dataset or of an attribute, and check that they have the kind, the rank and the shape asked.
+   class(hdf5_file),  intent(inout)        :: self      !< The file.
+   character(*),      intent(in)           :: path      !< Path of the object.
+   character(*),      intent(in)           :: kind_     !< Kind asked, blank for any.
+   integer(I4P),      intent(in)           :: rank      !< Rank asked, -1 for any.
+   type(data_source), intent(out)          :: source    !< The data.
+   type(hdf5_error),  intent(inout)        :: error     !< The error.
+   character(*),      intent(in), optional :: attribute !< Name of the attribute.
+   integer(I8P),      intent(in), optional :: dims(:)   !< Dimensions asked.
+   type(object_header), target             :: header    !< Header of the object.
+   character(:), allocatable               :: what      !< Name of the data in a message.
+   integer(I4P)                            :: i         !< Counter.
+
+   what = trim(path)
+   if (present(attribute)) what = 'the attribute '//trim(attribute)//' of '//what
+   call self%locate(path, header, error)
+   if (present(attribute)) then
+      call attribute_source(self%context, header, attribute, source, error)
+   elseif (.not.error%failed()) then
+      call dataset_source(self%context, header, source, error)
+   endif
+   if (error%failed()) then
+      if (index(error%message, trim(path)) == 0) error%message = trim(error%message)//' ('//what//')'
+      return
+   endif
+   if (kind_ == '') return
+   if (.not.source%element%is_known) then
+      call error%set(HDF5_ERROR_UNSUPPORTED, what//' is of a kind that HDFor does not read: '//trim(source%element%name)// &
+                     ' of '//text_of(source%element%n)//' bytes')
+   elseif (source%element%name /= kind_) then
+      call error%set(HDF5_ERROR_KIND, what//' is '//trim(source%element%name)//', not '//kind_)
+   elseif (source%shape%is_null) then
+      call error%set(HDF5_ERROR_SHAPE, what//' has no data')
+   elseif (rank >= 0_I4P .and. source%shape%rank /= rank) then
+      call error%set(HDF5_ERROR_RANK, what//' has rank '//text_of(int(source%shape%rank, I8P))//', not '// &
+                     text_of(int(rank, I8P)))
+   elseif (present(dims)) then
+      do i = 1_I4P, rank
+         if (source%shape%dims(i) /= dims(i)) call error%set(HDF5_ERROR_SHAPE, what//' has dimension '// &
+            text_of(int(i, I8P))//' of '//text_of(source%shape%dims(i))//', not '//text_of(dims(i)))
+      enddo
+   endif
+   endsubroutine prepare
+
+   function has(self, path, error, attribute)
+   !< Return true if there is an object at a path, or an attribute of it. A path that leads nowhere is not an error.
+   class(hdf5_file), intent(inout)         :: self      !< The file.
+   character(*),     intent(in)            :: path      !< The path.
+   type(hdf5_error), intent(out), optional :: error     !< The error.
+   character(*),     intent(in),  optional :: attribute !< Name of the attribute.
+   logical                                 :: has       !< It is there.
+   type(object_header), target             :: header    !< Header of the object.
+   type(data_source)                       :: source    !< Data of the attribute.
+   type(hdf5_error)                        :: failure   !< The error, local var.
 
    call self%locate(path, header, failure)
+   if (present(attribute)) call attribute_source(self%context, header, attribute, source, failure)
    has = .not.failure%failed()
    if (failure%code == HDF5_ERROR_NOT_FOUND) failure = hdf5_error()
    call conclude(failure, error)
    endfunction has
 
-   function kind_of(self, path, error) result(kind_)
-   !< Return what an object is: `group`, `dataset`, or blank if there is none.
-   class(hdf5_file), intent(inout)         :: self    !< The file.
-   character(*),     intent(in)            :: path    !< Path of the object.
-   type(hdf5_error), intent(out), optional :: error   !< The error.
-   character(8)                            :: kind_   !< What it is.
-   type(object_header)                     :: header  !< Its header.
-   type(hdf5_error)                        :: failure !< The error, local var.
+   function kind_of(self, path, error, attribute) result(kind_)
+   !< Return what an object or an attribute is.
+   !<
+   !< `group`; for data the kind, `R8P`, `R4P`, `I8P`, `I4P`, `I2P`, `I1P` or `text`, or the name of what HDFor does not read,
+   !< such as `compound`; blank if there is nothing.
+   class(hdf5_file), intent(inout)         :: self      !< The file.
+   character(*),     intent(in)            :: path      !< Path of the object.
+   type(hdf5_error), intent(out), optional :: error     !< The error.
+   character(*),     intent(in),  optional :: attribute !< Name of the attribute.
+   character(16)                           :: kind_     !< What it is.
+   type(object_header), target             :: header    !< Header of the object.
+   type(data_source)                       :: source    !< The data.
+   type(hdf5_error)                        :: failure   !< The error, local var.
 
    kind_ = ''
-   call self%locate(path, header, failure)
-   if (failure%code == HDF5_OK) then
-      if (is_group(header)) then
-         kind_ = 'group'
-      elseif (header%find(MESSAGE_LAYOUT) > 0_I4P) then
-         kind_ = 'dataset'
-      else
-         kind_ = 'other'
+   if (.not.present(attribute)) then
+      call self%locate(path, header, failure)
+      if (failure%code == HDF5_OK) then
+         if (is_group(header)) kind_ = 'group'
+         if (kind_ == '' .and. header%find(MESSAGE_LAYOUT) == 0_I4P) kind_ = 'other'
       endif
-   elseif (failure%code == HDF5_ERROR_NOT_FOUND) then
-      failure = hdf5_error()
    endif
+   if (kind_ == '' .and. .not.failure%failed()) then
+      call self%prepare(path, '', -1_I4P, source, failure, attribute)
+      kind_ = source%element%name
+      if (failure%code == HDF5_ERROR_UNSUPPORTED) failure = hdf5_error() ! what it is, is known
+   endif
+   if (failure%code == HDF5_ERROR_NOT_FOUND) failure = hdf5_error()
+   if (failure%failed()) kind_ = ''
    call conclude(failure, error)
    endfunction kind_of
+
+   subroutine dims(self, path, list, error, attribute)
+   !< Return the dimensions of a dataset or of an attribute, the fastest first; none for a single value.
+   class(hdf5_file),          intent(inout)         :: self      !< The file.
+   character(*),              intent(in)            :: path      !< Path of the object.
+   integer(I8P), allocatable, intent(out)           :: list(:)   !< The dimensions.
+   type(hdf5_error),          intent(out), optional :: error     !< The error.
+   character(*),              intent(in),  optional :: attribute !< Name of the attribute.
+   type(data_source)                                :: source    !< The data.
+   type(hdf5_error)                                 :: failure   !< The error, local var.
+
+   call self%prepare(path, '', -1_I4P, source, failure, attribute)
+   if (failure%failed()) then
+      allocate(list(0))
+   else
+      list = source%shape%dims(1:source%shape%rank)
+   endif
+   call conclude(failure, error)
+   endsubroutine dims
+
+   subroutine file_attribute_names(self, path, list, error)
+   !< Return the names of the attributes of an object, sorted.
+   class(hdf5_file),          intent(inout)         :: self    !< The file.
+   character(*),              intent(in)            :: path    !< Path of the object.
+   character(:), allocatable, intent(out)           :: list(:) !< The names.
+   type(hdf5_error),          intent(out), optional :: error   !< The error.
+   type(object_header), target                      :: header  !< Header of the object.
+   type(hdf5_error)                                 :: failure !< The error, local var.
+
+   call self%locate(path, header, failure)
+   if (.not.failure%failed()) call attribute_names(self%context, header, list, failure)
+   if (.not.allocated(list)) allocate(character(1) :: list(0))
+   call conclude(failure, error)
+   endsubroutine file_attribute_names
 
    subroutine names(self, path, list, error)
    !< Return the names of what a group holds, sorted.
@@ -149,4 +435,238 @@ contains
    if (.not.allocated(list)) allocate(character(1) :: list(0))
    call conclude(failure, error)
    endsubroutine names
+
+   ! text
+   subroutine prepare_text(self, path, rank, source, texts, error, attribute)
+   !< Read text, its padding taken off.
+   class(hdf5_file),          intent(inout)        :: self      !< The file.
+   character(*),              intent(in)           :: path      !< Path of the object.
+   integer(I4P),              intent(in)           :: rank      !< Rank asked.
+   type(data_source),         intent(out)          :: source    !< The data.
+   character(:), allocatable, intent(out)          :: texts(:)  !< The texts, padded with blanks.
+   type(hdf5_error),          intent(inout)        :: error     !< The error.
+   character(*),              intent(in), optional :: attribute !< Name of the attribute.
+   integer(I1P), allocatable                       :: bytes(:)  !< The data.
+   integer(I8P)                                    :: n         !< Bytes of a text.
+   integer(I8P)                                    :: i, j      !< Counters.
+   integer(I4P)                                    :: stat      !< Status of the allocation.
+
+   call self%prepare(path, 'text', rank, source, error, attribute)
+   if (error%failed()) return
+   call source_bytes(self%context, source, bytes, error)
+   if (error%failed()) return
+   n = source%element%n
+   allocate(character(n) :: texts(source%shape%n), stat=stat)
+   if (stat /= 0_I4P) then
+      call error%set(HDF5_ERROR_MEMORY, 'no memory for '//trim(path))
+      return
+   endif
+   do j = 1_I8P, source%shape%n
+      texts(j) = ''
+      do i = 1_I8P, n
+         if (bytes((j-1)*n+i) == 0_I1P) exit ! the text ends at the first zero, whatever the padding
+         texts(j)(i:i) = achar(iand(int(bytes((j-1)*n+i), I4P), 255_I4P))
+      enddo
+   enddo
+   endsubroutine prepare_text
+
+   subroutine read_text_0D(self, path, x, error, attribute)
+   !< Read a text.
+   class(hdf5_file), intent(inout)         :: self      !< The file.
+   character(*),     intent(in)            :: path      !< Path of the object.
+   character(*),     intent(inout)         :: x         !< The text.
+   type(hdf5_error), intent(out), optional :: error     !< The error.
+   character(*),     intent(in),  optional :: attribute !< Name of the attribute to read in its place.
+   type(data_source)                       :: source    !< The data.
+   character(:), allocatable               :: texts(:)  !< The text, as an array.
+   type(hdf5_error)                        :: failure   !< The error, local var.
+
+   call prepare_text(self, path, 0_I4P, source, texts, failure, attribute)
+   if (.not.failure%failed()) then
+      if (len_trim(texts(1)) > len(x)) then
+         call failure%set(HDF5_ERROR_SHAPE, 'the text of '//trim(path)//' has '// &
+                          text_of(len_trim(texts(1), kind=I8P))//' characters')
+      else
+         x = texts(1)
+      endif
+   endif
+   call conclude(failure, error)
+   endsubroutine read_text_0D
+
+   subroutine read_text_1D(self, path, x, error, attribute)
+   !< Read an array of text.
+   class(hdf5_file), intent(inout)         :: self      !< The file.
+   character(*),     intent(in)            :: path      !< Path of the object.
+   character(*),     intent(inout)         :: x(:)      !< The texts.
+   type(hdf5_error), intent(out), optional :: error     !< The error.
+   character(*),     intent(in),  optional :: attribute !< Name of the attribute to read in its place.
+   type(data_source)                       :: source    !< The data.
+   character(:), allocatable               :: texts(:)  !< The texts.
+   type(hdf5_error)                        :: failure   !< The error, local var.
+   integer(I8P)                            :: longest   !< Characters of the longest text.
+   integer(I8P)                            :: i         !< Counter.
+
+   call prepare_text(self, path, 1_I4P, source, texts, failure, attribute)
+   if (.not.failure%failed()) then
+      longest = 0_I8P
+      do i = 1_I8P, size(texts, kind=I8P)
+         longest = max(longest, len_trim(texts(i), kind=I8P))
+      enddo
+      if (size(texts, kind=I8P) /= size(x, kind=I8P) .or. longest > len(x)) then
+         call failure%set(HDF5_ERROR_SHAPE, trim(path)//' has '//text_of(size(texts, kind=I8P))//' texts of '// &
+                          text_of(longest)//' characters')
+      else
+         do i = 1_I8P, size(texts, kind=I8P)
+            x(i) = texts(i)
+         enddo
+      endif
+   endif
+   call conclude(failure, error)
+   endsubroutine read_text_1D
+
+   subroutine read_allocatable_text_0D(self, path, x, error, attribute)
+   !< Read a text into a variable that takes its length, trailing blanks apart.
+   class(hdf5_file),          intent(inout)         :: self      !< The file.
+   character(*),              intent(in)            :: path      !< Path of the object.
+   character(:), allocatable, intent(inout)         :: x         !< The text.
+   type(hdf5_error),          intent(out), optional :: error     !< The error.
+   character(*),              intent(in),  optional :: attribute !< Name of the attribute to read in its place.
+   type(data_source)                                :: source    !< The data.
+   character(:), allocatable                        :: texts(:)  !< The text, as an array.
+   type(hdf5_error)                                 :: failure   !< The error, local var.
+
+   call prepare_text(self, path, 0_I4P, source, texts, failure, attribute)
+   if (.not.failure%failed()) x = trim(texts(1))
+   call conclude(failure, error)
+   endsubroutine read_allocatable_text_0D
+
+   subroutine read_allocatable_text_1D(self, path, x, error, attribute)
+   !< Read an array of text into a variable that takes its shape and length.
+   class(hdf5_file),          intent(inout)         :: self      !< The file.
+   character(*),              intent(in)            :: path      !< Path of the object.
+   character(:), allocatable, intent(inout)         :: x(:)      !< The texts.
+   type(hdf5_error),          intent(out), optional :: error     !< The error.
+   character(*),              intent(in),  optional :: attribute !< Name of the attribute to read in its place.
+   type(data_source)                                :: source    !< The data.
+   character(:), allocatable                        :: texts(:)  !< The texts.
+   type(hdf5_error)                                 :: failure   !< The error, local var.
+
+   call prepare_text(self, path, 1_I4P, source, texts, failure, attribute)
+   if (.not.failure%failed()) call move_alloc(from=texts, to=x)
+   call conclude(failure, error)
+   endsubroutine read_allocatable_text_1D
+#define KIND_NAME "R8P"
+#define VARTYPE real(R8P)
+#define SOURCE_VALUES source_values_R8P
+#define READ_0D read_R8P_0D
+#define READ_1D read_R8P_1D
+#define READ_2D read_R8P_2D
+#define READ_3D read_R8P_3D
+#define READ_4D read_R8P_4D
+#define READ_5D read_R8P_5D
+#define READ_6D read_R8P_6D
+#define READ_7D read_R8P_7D
+#define READ_ALLOCATABLE_1D read_allocatable_R8P_1D
+#define READ_ALLOCATABLE_2D read_allocatable_R8P_2D
+#define READ_ALLOCATABLE_3D read_allocatable_R8P_3D
+#define READ_ALLOCATABLE_4D read_allocatable_R8P_4D
+#define READ_ALLOCATABLE_5D read_allocatable_R8P_5D
+#define READ_ALLOCATABLE_6D read_allocatable_R8P_6D
+#define READ_ALLOCATABLE_7D read_allocatable_R8P_7D
+#include "hdfor_file_read.INC"
+#define KIND_NAME "R4P"
+#define VARTYPE real(R4P)
+#define SOURCE_VALUES source_values_R4P
+#define READ_0D read_R4P_0D
+#define READ_1D read_R4P_1D
+#define READ_2D read_R4P_2D
+#define READ_3D read_R4P_3D
+#define READ_4D read_R4P_4D
+#define READ_5D read_R4P_5D
+#define READ_6D read_R4P_6D
+#define READ_7D read_R4P_7D
+#define READ_ALLOCATABLE_1D read_allocatable_R4P_1D
+#define READ_ALLOCATABLE_2D read_allocatable_R4P_2D
+#define READ_ALLOCATABLE_3D read_allocatable_R4P_3D
+#define READ_ALLOCATABLE_4D read_allocatable_R4P_4D
+#define READ_ALLOCATABLE_5D read_allocatable_R4P_5D
+#define READ_ALLOCATABLE_6D read_allocatable_R4P_6D
+#define READ_ALLOCATABLE_7D read_allocatable_R4P_7D
+#include "hdfor_file_read.INC"
+#define KIND_NAME "I8P"
+#define VARTYPE integer(I8P)
+#define SOURCE_VALUES source_values_I8P
+#define READ_0D read_I8P_0D
+#define READ_1D read_I8P_1D
+#define READ_2D read_I8P_2D
+#define READ_3D read_I8P_3D
+#define READ_4D read_I8P_4D
+#define READ_5D read_I8P_5D
+#define READ_6D read_I8P_6D
+#define READ_7D read_I8P_7D
+#define READ_ALLOCATABLE_1D read_allocatable_I8P_1D
+#define READ_ALLOCATABLE_2D read_allocatable_I8P_2D
+#define READ_ALLOCATABLE_3D read_allocatable_I8P_3D
+#define READ_ALLOCATABLE_4D read_allocatable_I8P_4D
+#define READ_ALLOCATABLE_5D read_allocatable_I8P_5D
+#define READ_ALLOCATABLE_6D read_allocatable_I8P_6D
+#define READ_ALLOCATABLE_7D read_allocatable_I8P_7D
+#include "hdfor_file_read.INC"
+#define KIND_NAME "I4P"
+#define VARTYPE integer(I4P)
+#define SOURCE_VALUES source_values_I4P
+#define READ_0D read_I4P_0D
+#define READ_1D read_I4P_1D
+#define READ_2D read_I4P_2D
+#define READ_3D read_I4P_3D
+#define READ_4D read_I4P_4D
+#define READ_5D read_I4P_5D
+#define READ_6D read_I4P_6D
+#define READ_7D read_I4P_7D
+#define READ_ALLOCATABLE_1D read_allocatable_I4P_1D
+#define READ_ALLOCATABLE_2D read_allocatable_I4P_2D
+#define READ_ALLOCATABLE_3D read_allocatable_I4P_3D
+#define READ_ALLOCATABLE_4D read_allocatable_I4P_4D
+#define READ_ALLOCATABLE_5D read_allocatable_I4P_5D
+#define READ_ALLOCATABLE_6D read_allocatable_I4P_6D
+#define READ_ALLOCATABLE_7D read_allocatable_I4P_7D
+#include "hdfor_file_read.INC"
+#define KIND_NAME "I2P"
+#define VARTYPE integer(I2P)
+#define SOURCE_VALUES source_values_I2P
+#define READ_0D read_I2P_0D
+#define READ_1D read_I2P_1D
+#define READ_2D read_I2P_2D
+#define READ_3D read_I2P_3D
+#define READ_4D read_I2P_4D
+#define READ_5D read_I2P_5D
+#define READ_6D read_I2P_6D
+#define READ_7D read_I2P_7D
+#define READ_ALLOCATABLE_1D read_allocatable_I2P_1D
+#define READ_ALLOCATABLE_2D read_allocatable_I2P_2D
+#define READ_ALLOCATABLE_3D read_allocatable_I2P_3D
+#define READ_ALLOCATABLE_4D read_allocatable_I2P_4D
+#define READ_ALLOCATABLE_5D read_allocatable_I2P_5D
+#define READ_ALLOCATABLE_6D read_allocatable_I2P_6D
+#define READ_ALLOCATABLE_7D read_allocatable_I2P_7D
+#include "hdfor_file_read.INC"
+#define KIND_NAME "I1P"
+#define VARTYPE integer(I1P)
+#define SOURCE_VALUES source_values_I1P
+#define READ_0D read_I1P_0D
+#define READ_1D read_I1P_1D
+#define READ_2D read_I1P_2D
+#define READ_3D read_I1P_3D
+#define READ_4D read_I1P_4D
+#define READ_5D read_I1P_5D
+#define READ_6D read_I1P_6D
+#define READ_7D read_I1P_7D
+#define READ_ALLOCATABLE_1D read_allocatable_I1P_1D
+#define READ_ALLOCATABLE_2D read_allocatable_I1P_2D
+#define READ_ALLOCATABLE_3D read_allocatable_I1P_3D
+#define READ_ALLOCATABLE_4D read_allocatable_I1P_4D
+#define READ_ALLOCATABLE_5D read_allocatable_I1P_5D
+#define READ_ALLOCATABLE_6D read_allocatable_I1P_6D
+#define READ_ALLOCATABLE_7D read_allocatable_I1P_7D
+#include "hdfor_file_read.INC"
 endmodule hdfor_file

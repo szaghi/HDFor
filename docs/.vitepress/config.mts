@@ -64,6 +64,7 @@ export default withMermaid({
         { text: 'Reference', items: [
           { text: 'Feature map',  link: '/guide/features' },
           { text: 'The contract', link: '/guide/contract' },
+          { text: 'Errors',       link: '/guide/errors' },
           { text: 'Design',       link: '/guide/design' },
           { text: 'API',         link: '/api/' },
         ] },

@@ -42,7 +42,7 @@ contains
    type(hdf5_file)           :: f          !< The file.
    type(hdf5_error)          :: error      !< The error.
    character(:), allocatable :: list(:)    !< Names.
-   character(8)              :: what       !< What an object is.
+   character(16)             :: what       !< What an object is.
    character(5)              :: name       !< A name.
    character(8)              :: path       !< A path.
    integer(I4P), parameter   :: SIZES(4) = [1, 8, 9, 1000] !< Links of the groups.
@@ -75,15 +75,15 @@ contains
    what = f%kind_of('/')
    call check(what == 'group', filename//' the root is a group')
    what = f%kind_of('nest/a/b/c/deep')
-   call check(what == 'dataset', filename//' a nested dataset')
+   call check(what == 'R8P', filename//' a nested dataset')
    what = f%kind_of('//nest///a/./b/')
    call check(what == 'group', filename//' a path with slashes to spare')
    what = f%kind_of('/links/absolute')
-   call check(what == 'dataset', filename//' an absolute soft link')
+   call check(what == 'R8P', filename//' an absolute soft link')
    what = f%kind_of('/links/relative')
-   call check(what == 'dataset', filename//' a soft link to a soft link')
+   call check(what == 'R8P', filename//' a soft link to a soft link')
    what = f%kind_of('/links/group/b/c/deep')
-   call check(what == 'dataset', filename//' a path through a soft link')
+   call check(what == 'R8P', filename//' a path through a soft link')
    what = f%kind_of('/links/dangling')
    call check(what == '', filename//' a soft link to nothing')
    call f%names('/nest/empty', list, error)
@@ -239,7 +239,7 @@ contains
    integer(I4P),     intent(in)    :: depth   !< Groups above it.
    type(hdf5_error), intent(inout) :: error   !< The last error.
    character(:), allocatable       :: list(:) !< Names.
-   character(8)                    :: what    !< What an object is.
+   character(16)                   :: what    !< What an object is.
    type(hdf5_error)                :: one     !< An error.
    integer(I4P)                    :: j       !< Counter.
 

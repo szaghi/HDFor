@@ -1,0 +1,219 @@
+!< HDFor, the kinds and the shapes of the data.
+module hdfor_datatype
+!< HDFor, the kinds and the shapes of the data (HDF5 File Format Specification 3.0, sections IV.A.2.b and IV.A.2.d).
+!<
+!< The shape of an array is kept as Fortran sees it: the first dimension is the one that varies fastest, the last of the file.
+use hdfor_bytes, only : byte_cursor, byte_writer
+use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_FORMAT, HDF5_ERROR_UNSUPPORTED
+use penf, only : I4P, I8P
+implicit none
+private
+public :: data_shape
+public :: element_type
+public :: decode_shape
+public :: decode_type
+public :: encode_shape
+public :: encode_type
+public :: RANK_MAX
+
+integer(I4P), parameter :: RANK_MAX = 7_I4P !< Largest rank read and written.
+
+type :: element_type
+   !< What an element is.
+   character(16) :: name = ''         !< `R8P`, `R4P`, `I8P`, `I4P`, `I2P`, `I1P`, `text`, or what HDFor does not read.
+   integer(I8P)  :: n = 0_I8P         !< Its bytes.
+   logical       :: is_known = .false. !< HDFor reads it.
+   logical       :: is_big = .false.  !< The higher byte comes first.
+endtype element_type
+
+type :: data_shape
+   !< The shape of an array.
+   integer(I4P) :: rank = 0_I4P            !< Its rank.
+   integer(I8P) :: dims(RANK_MAX) = 1_I8P  !< Its dimensions, the fastest first.
+   integer(I8P) :: n = 1_I8P               !< Its elements.
+   logical      :: is_null = .false.       !< It has no elements and no shape.
+endtype data_shape
+contains
+   subroutine decode_type(c, element, error)
+   !< Decode a datatype message.
+   type(byte_cursor),  intent(inout) :: c       !< Reader of the message.
+   type(element_type), intent(out)   :: element !< What an element is.
+   type(hdf5_error),   intent(inout) :: error   !< The error.
+   integer(I8P)                      :: head    !< Version and class.
+   integer(I8P)                      :: bits    !< Flags of the class.
+   integer(I8P)                      :: first   !< First bit in use.
+   integer(I8P)                      :: used    !< Bits in use.
+   integer(I8P)                      :: layout(5) !< Exponent's place and size, mantissa's, bias.
+   integer(I4P)                      :: class   !< Class of the type.
+
+   head = c%get(1)
+   bits = c%get(3)
+   element%n = c%get(4)
+   class = int(iand(head, 15_I8P), I4P)
+   if (c%short .or. ishft(head, -4) < 1_I8P .or. ishft(head, -4) > 5_I8P) then
+      call error%set(HDF5_ERROR_FORMAT, 'damaged file: a datatype', c%address)
+      return
+   endif
+   element%is_big = btest(bits, 0)
+   select case(class)
+   case(0_I4P)
+      first = c%get(2)
+      used = c%get(2)
+      element%name = 'integer'
+      if (.not.btest(bits, 3)) then
+         element%name = 'unsigned'
+      elseif (first == 0_I8P .and. used == 8_I8P * element%n) then
+         select case(element%n)
+         case(1_I8P)
+            element%name = 'I1P'
+         case(2_I8P)
+            element%name = 'I2P'
+         case(4_I8P)
+            element%name = 'I4P'
+         case(8_I8P)
+            element%name = 'I8P'
+         endselect
+         element%is_known = element%name /= 'integer'
+      endif
+   case(1_I4P)
+      first = c%get(2)
+      used = c%get(2)
+      layout(1) = c%get(1)
+      layout(2) = c%get(1)
+      layout(3) = c%get(1)
+      layout(4) = c%get(1)
+      layout(5) = c%get(4)
+      element%name = 'real'
+      if (first == 0_I8P .and. used == 8_I8P * element%n .and. .not.btest(bits, 6) .and. ibits(bits, 4, 2) == 2_I8P .and. &
+          ibits(bits, 8, 8) == used - 1_I8P) then
+         if (element%n == 8_I8P .and. all(layout == [52_I8P, 11_I8P, 0_I8P, 52_I8P, 1023_I8P])) element%name = 'R8P'
+         if (element%n == 4_I8P .and. all(layout == [23_I8P,  8_I8P, 0_I8P, 23_I8P,  127_I8P])) element%name = 'R4P'
+         element%is_known = element%name /= 'real'
+      endif
+   case(2_I4P)
+      element%name = 'time'
+   case(3_I4P)
+      element%name = 'text'
+      element%is_known = .true.
+      element%is_big = .false.
+   case(4_I4P)
+      element%name = 'bitfield'
+   case(5_I4P)
+      element%name = 'opaque'
+   case(6_I4P)
+      element%name = 'compound'
+   case(7_I4P)
+      element%name = 'reference'
+   case(8_I4P)
+      element%name = 'enumeration'
+   case(9_I4P)
+      element%name = 'variable-length'
+   case(10_I4P)
+      element%name = 'array'
+   case(11_I4P)
+      element%name = 'complex'
+   case default
+      element%name = 'unknown'
+   endselect
+   if (c%short .or. element%n < 1_I8P) call error%set(HDF5_ERROR_FORMAT, 'damaged file: a datatype', c%address)
+   endsubroutine decode_type
+
+   pure subroutine encode_type(w, element)
+   !< Append the datatype message of a kind that HDFor writes: version 1, little-endian.
+   type(byte_writer),  intent(inout) :: w       !< The message.
+   type(element_type), intent(in)    :: element !< What an element is.
+
+   select case(element%name(1:1))
+   case('I')
+      call w%put(16_I8P, 1)                       ! version 1, class 0
+      call w%put(8_I8P, 3)                        ! signed
+      call w%put(element%n, 4)
+      call w%put(0_I8P, 2)                        ! first bit
+      call w%put(8_I8P * element%n, 2)            ! bits
+   case('R')
+      call w%put(17_I8P, 1)                       ! version 1, class 1
+      call w%put(32_I8P, 1)                       ! the first bit of the mantissa is not stored
+      call w%put(8_I8P * element%n - 1_I8P, 1)    ! bit of the sign
+      call w%put(0_I8P, 1)
+      call w%put(element%n, 4)
+      call w%put(0_I8P, 2)                        ! first bit
+      call w%put(8_I8P * element%n, 2)            ! bits
+      if (element%n == 8_I8P) then
+         call w%put(52_I8P, 1)
+         call w%put(11_I8P, 1)
+         call w%put(0_I8P, 1)
+         call w%put(52_I8P, 1)
+         call w%put(1023_I8P, 4)
+      else
+         call w%put(23_I8P, 1)
+         call w%put(8_I8P, 1)
+         call w%put(0_I8P, 1)
+         call w%put(23_I8P, 1)
+         call w%put(127_I8P, 4)
+      endif
+   case default
+      call w%put(19_I8P, 1)                       ! version 1, class 3
+      call w%put(2_I8P, 3)                        ! padded with blanks, ASCII
+      call w%put(element%n, 4)
+   endselect
+   endsubroutine encode_type
+
+   subroutine decode_shape(c, lsize, shape_, error)
+   !< Decode a dataspace message.
+   type(byte_cursor), intent(inout) :: c       !< Reader of the message.
+   integer(I4P),      intent(in)    :: lsize   !< Bytes of a length.
+   type(data_shape),  intent(out)   :: shape_  !< The shape.
+   type(hdf5_error),  intent(inout) :: error   !< The error.
+   integer(I8P)                     :: version !< Version of the message.
+   integer(I8P)                     :: rank    !< The rank.
+   integer(I8P)                     :: kind    !< Scalar, simple or null.
+   integer(I4P)                     :: i       !< Counter.
+
+   version = c%get(1)
+   rank = c%get(1)
+   call c%skip(1_I8P)
+   kind = min(1_I8P, rank)
+   if (version == 2_I8P) then
+      kind = c%get(1)
+   else
+      call c%skip(5_I8P)
+   endif
+   if (c%short .or. version < 1_I8P .or. version > 2_I8P .or. kind > 2_I8P .or. (kind /= 1_I8P .and. rank > 0_I8P)) then
+      call error%set(HDF5_ERROR_FORMAT, 'damaged file: a dataspace', c%address)
+      return
+   endif
+   if (rank > RANK_MAX) then
+      call error%set(HDF5_ERROR_UNSUPPORTED, 'an array of rank '//text_of(rank), c%address)
+      return
+   endif
+   shape_%rank = int(rank, I4P)
+   do i = shape_%rank, 1_I4P, -1_I4P
+      shape_%dims(i) = c%get(lsize)
+      if (shape_%dims(i) < 0_I8P) c%short = .true.
+   enddo
+   shape_%is_null = kind == 2_I8P
+   if (shape_%is_null) shape_%n = 0_I8P
+   do i = 1_I4P, shape_%rank
+      if (shape_%dims(i) > 0_I8P) then
+         if (shape_%n > ishft(huge(1_I8P), -4) / shape_%dims(i)) c%short = .true. ! more elements than any file holds
+      endif
+      if (.not.c%short) shape_%n = shape_%n * shape_%dims(i)
+   enddo
+   if (c%short) call error%set(HDF5_ERROR_FORMAT, 'damaged file: a dataspace', c%address)
+   endsubroutine decode_shape
+
+   pure subroutine encode_shape(w, shape_)
+   !< Append the dataspace message of a shape: version 2.
+   type(byte_writer), intent(inout) :: w      !< The message.
+   type(data_shape),  intent(in)    :: shape_ !< The shape.
+   integer(I4P)                     :: i      !< Counter.
+
+   call w%put(2_I8P, 1)
+   call w%put(int(shape_%rank, I8P), 1)
+   call w%put(0_I8P, 1)
+   call w%put(int(min(1_I4P, shape_%rank), I8P), 1) ! scalar or simple
+   do i = shape_%rank, 1_I4P, -1_I4P
+      call w%put(shape_%dims(i), 8)
+   enddo
+   endsubroutine encode_shape
+endmodule hdfor_datatype

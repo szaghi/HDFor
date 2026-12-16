@@ -1,0 +1,5 @@
+$ read_file
+shape  5  3, last value 101335.5
+channel, pressure in Pa, time 0.25
+R8P of dimensions  5  3
+/fields/pressure is R8P, not I4P

@@ -1,0 +1,504 @@
+!< HDFor, the data of datasets and attributes.
+module hdfor_dataset
+!< HDFor, the data of datasets and attributes (HDF5 File Format Specification 3.0, sections IV.A.2.e, f, i and m, IV.B).
+!<
+!< `data_source` tells what the data are and where: in the file as one piece, or already in memory when they came with the
+!< metadata. Small data of a dataset and those of an attribute are read alike.
+use hdfor_btree, only : btree2_all, btree2_open, btree2_tree, btree2_with_hash
+use hdfor_bytes, only : byte_cursor, is_host_little, swap_bytes, UNDEFINED_ADDRESS
+use hdfor_context, only : hdf5_context
+use hdfor_datatype, only : data_shape, decode_shape, decode_type, element_type
+use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_FORMAT, HDF5_ERROR_MEMORY, HDF5_ERROR_NOT_FOUND, &
+                        HDF5_ERROR_UNSUPPORTED
+use hdfor_group, only : hash_of_name, sort_names
+use hdfor_header, only : object_header, read_header, MESSAGE_ATTRIBUTE, MESSAGE_ATTRIBUTE_INFO, MESSAGE_DATASPACE, &
+                         MESSAGE_DATATYPE, MESSAGE_EXTERNAL, MESSAGE_FILL, MESSAGE_FILL_OLD, MESSAGE_LAYOUT
+use hdfor_heap, only : fractal_heap, heap_object, open_heap
+use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
+implicit none
+private
+public :: attribute_source
+public :: attribute_names
+public :: data_source
+public :: dataset_source
+public :: source_bytes
+public :: source_values_I1P, source_values_I2P, source_values_I4P, source_values_I8P, source_values_R4P, source_values_R8P
+
+integer(I4P), parameter :: IN_MEMORY  = 0_I4P !< The data came with the metadata.
+integer(I4P), parameter :: CONTIGUOUS = 1_I4P !< The data are one piece of the file.
+integer(I4P), parameter :: CHUNKED    = 2_I4P !< The data are in chunks.
+integer(I8P), parameter :: ATTRIBUTE_RECORD = 17_I8P !< Bytes of a record of the B-tree of the attributes.
+
+type :: data_source
+   !< What the data are and where.
+   type(element_type)        :: element                     !< What an element is.
+   type(data_shape)          :: shape                       !< How many there are.
+   integer(I4P)              :: layout = IN_MEMORY          !< Where they are.
+   integer(I8P)              :: address = UNDEFINED_ADDRESS !< Their address, if they are one piece.
+   integer(I1P), allocatable :: bytes(:)                    !< The data, if they are in memory.
+   integer(I1P), allocatable :: fill(:)                     !< The bytes of an element never written, zeros if not here.
+endtype data_source
+contains
+   ! datasets
+   subroutine dataset_source(context, header, source, error)
+   !< Tell what the data of a dataset are and where.
+   type(hdf5_context),  intent(inout)      :: context !< The file.
+   type(object_header), intent(in), target :: header  !< Header of the dataset.
+   type(data_source),   intent(out)        :: source  !< Its data.
+   type(hdf5_error),    intent(inout)      :: error   !< The error.
+   type(byte_cursor)                       :: c       !< Reader of a message.
+   integer(I4P)                            :: i       !< Index of a message.
+
+   i = header%find(MESSAGE_LAYOUT)
+   if (i == 0_I4P) then
+      call error%set(HDF5_ERROR_NOT_FOUND, 'not a dataset')
+      return
+   endif
+   call read_type(context, header, source%element, error)
+   i = header%find(MESSAGE_DATASPACE)
+   if (i == 0_I4P) then
+      call error%set(HDF5_ERROR_FORMAT, 'damaged file: a dataset without a shape', header%address)
+      return
+   endif
+   if (header%messages(i)%is_shared) call error%set(HDF5_ERROR_UNSUPPORTED, 'a shared dataspace', header%address)
+   call header%cursor(i, c)
+   call decode_shape(c, context%lsize, source%shape, error)
+   if (error%failed()) return
+   if (header%find(MESSAGE_EXTERNAL) > 0_I4P) then
+      call error%set(HDF5_ERROR_UNSUPPORTED, 'a dataset with its data in other files', header%address)
+      return
+   endif
+   call read_fill(header, source)
+   call read_layout(context, header, source, error)
+   endsubroutine dataset_source
+
+   subroutine read_type(context, header, element, error)
+   !< Read what the elements of a dataset are, in its header or in an object of its own.
+   type(hdf5_context),  intent(inout)      :: context !< The file.
+   type(object_header), intent(in), target :: header  !< Header of the dataset.
+   type(element_type),  intent(out)        :: element !< What an element is.
+   type(hdf5_error),    intent(inout)      :: error   !< The error.
+   type(byte_cursor)                       :: c       !< Reader of a message.
+   integer(I4P)                            :: i       !< Index of a message.
+
+   i = header%find(MESSAGE_DATATYPE)
+   if (i == 0_I4P) then
+      call error%set(HDF5_ERROR_FORMAT, 'damaged file: a dataset without a datatype', header%address)
+      return
+   endif
+   call header%cursor(i, c)
+   if (header%messages(i)%is_shared) then
+      call shared_type(context, c, element, error)
+   else
+      call decode_type(c, element, error)
+   endif
+   endsubroutine read_type
+
+   subroutine shared_type(context, c, element, error)
+   !< Read a datatype that is an object of its own.
+   type(hdf5_context), intent(inout) :: context !< The file.
+   type(byte_cursor),  intent(inout) :: c       !< Reader of the message that tells where it is.
+   type(element_type), intent(out)   :: element !< What an element is.
+   type(hdf5_error),   intent(inout) :: error   !< The error.
+   type(object_header), target       :: header  !< Header of the datatype.
+   type(byte_cursor)                 :: there   !< Reader of the datatype.
+   integer(I8P)                      :: version !< Version of the message.
+   integer(I8P)                      :: kind    !< Where the datatype is.
+   integer(I8P)                      :: address !< Its address.
+   integer(I4P)                      :: i       !< Index of a message.
+
+   version = c%get(1)
+   kind = c%get(1)
+   if (version == 1_I8P) call c%skip(6_I8P)
+   if (version == 3_I8P .and. kind /= 2_I8P) then
+      call error%set(HDF5_ERROR_UNSUPPORTED, 'a datatype in the heap of shared messages', c%address)
+      return
+   endif
+   address = c%get_address(context%osize)
+   if (c%short .or. version < 1_I8P .or. version > 3_I8P) then
+      call error%set(HDF5_ERROR_FORMAT, 'damaged file: a shared message', c%address)
+      return
+   endif
+   call read_header(context, address, header, error)
+   if (error%failed()) return
+   i = header%find(MESSAGE_DATATYPE)
+   if (i > 0_I4P) then
+      if (header%messages(i)%is_shared) i = 0_I4P ! it would point elsewhere again, without end
+   endif
+   if (i == 0_I4P) then
+      call error%set(HDF5_ERROR_FORMAT, 'damaged file: no datatype at address '//text_of(address), address)
+      return
+   endif
+   call header%cursor(i, there)
+   call decode_type(there, element, error)
+   endsubroutine shared_type
+
+   subroutine read_fill(header, source)
+   !< Read the value of the elements never written.
+   type(object_header), intent(in), target :: header  !< Header of the dataset.
+   type(data_source),   intent(inout)      :: source  !< Its data.
+   type(byte_cursor)                       :: c       !< Reader of the message.
+   integer(I8P)                            :: version !< Its version.
+   integer(I8P)                            :: flags   !< Its flags.
+   integer(I8P)                            :: n       !< Bytes of the value.
+   integer(I4P)                            :: i       !< Index of the message.
+   logical                                 :: is_there !< There is a value.
+
+   n = 0_I8P
+   i = header%find(MESSAGE_FILL)
+   if (i > 0_I4P) then
+      call header%cursor(i, c)
+      version = c%get(1)
+      if (version == 3_I8P) then
+         flags = c%get(1)
+         is_there = btest(flags, 5)
+      else
+         call c%skip(2_I8P)
+         flags = c%get(1)
+         is_there = version == 1_I8P .or. flags /= 0_I8P
+      endif
+      if (is_there) n = c%get(4)
+   else
+      i = header%find(MESSAGE_FILL_OLD)
+      if (i == 0_I4P) return
+      call header%cursor(i, c)
+      n = c%get(4)
+   endif
+   if (n /= source%element%n .or. n > c%left()) return
+   source%fill = c%b(c%at+1:c%at+n)
+   endsubroutine read_fill
+
+   subroutine read_layout(context, header, source, error)
+   !< Read where the data are.
+   type(hdf5_context),  intent(inout)      :: context !< The file.
+   type(object_header), intent(in), target :: header  !< Header of the dataset.
+   type(data_source),   intent(inout)      :: source  !< Its data.
+   type(hdf5_error),    intent(inout)      :: error   !< The error.
+   type(byte_cursor)                       :: c       !< Reader of the message.
+   integer(I8P)                            :: version !< Its version.
+   integer(I8P)                            :: kind    !< Where the data are.
+   integer(I8P)                            :: rank    !< Dimensions listed, in the old versions.
+   integer(I8P)                            :: n       !< Bytes of the data.
+
+   if (error%failed()) return
+   call header%cursor(header%find(MESSAGE_LAYOUT), c)
+   version = c%get(1)
+   select case(version)
+   case(1_I8P, 2_I8P)
+      rank = c%get(1)
+      kind = c%get(1)
+      call c%skip(5_I8P)
+      if (kind /= IN_MEMORY) source%address = c%get_address(context%osize)
+      call c%skip(4_I8P * rank)
+      if (kind == IN_MEMORY) n = c%get(4)
+   case(3_I8P, 4_I8P)
+      kind = c%get(1)
+      if (kind == IN_MEMORY) n = c%get(2)
+      if (kind == CONTIGUOUS) source%address = c%get_address(context%osize)
+   case default
+      call error%set(HDF5_ERROR_UNSUPPORTED, 'a data layout of version '//text_of(version), c%address)
+      return
+   endselect
+   source%layout = int(kind, I4P)
+   select case(source%layout)
+   case(IN_MEMORY)
+      if (c%short .or. n > c%left()) then
+         call error%set(HDF5_ERROR_FORMAT, 'damaged file: the data of a dataset', c%address)
+         return
+      endif
+      source%bytes = c%b(c%at+1:c%at+n)
+   case(CONTIGUOUS)
+      if (c%short) call error%set(HDF5_ERROR_FORMAT, 'damaged file: the layout of a dataset', c%address)
+   case(CHUNKED)
+      call error%set(HDF5_ERROR_UNSUPPORTED, 'a chunked dataset', c%address)
+   case(3_I4P)
+      call error%set(HDF5_ERROR_UNSUPPORTED, 'a virtual dataset', c%address)
+   case default
+      call error%set(HDF5_ERROR_FORMAT, 'damaged file: the layout of a dataset', c%address)
+   endselect
+   endsubroutine read_layout
+
+   ! attributes
+   subroutine attribute_source(context, header, name, source, error)
+   !< Tell what the data of an attribute are.
+   type(hdf5_context),  intent(inout)      :: context      !< The file.
+   type(object_header), intent(in), target :: header       !< Header of the object.
+   character(*),        intent(in)         :: name         !< Name of the attribute.
+   type(data_source),   intent(out)        :: source       !< Its data.
+   type(hdf5_error),    intent(inout)      :: error        !< The error.
+   type(fractal_heap)                      :: heap         !< The heap of the attributes.
+   type(btree2_tree)                       :: tree         !< The B-tree of their names.
+   type(byte_cursor)                       :: c            !< Reader of a message.
+   integer(I1P), pointer, contiguous       :: bytes(:)     !< A message from the heap.
+   integer(I1P), allocatable               :: records(:,:) !< Records with the hash of the name.
+   character(:), allocatable               :: found        !< Name of an attribute.
+   integer(I8P)                            :: n            !< Bytes, or records.
+   integer(I8P)                            :: i            !< Counter.
+   integer(I4P)                            :: m            !< Counter.
+   logical                                 :: is_dense     !< The attributes are in a heap.
+
+   if (error%failed()) return
+   do m = 1_I4P, header%messages_number
+      if (header%messages(m)%kind /= MESSAGE_ATTRIBUTE) cycle
+      if (header%messages(m)%is_shared) then
+         call error%set(HDF5_ERROR_UNSUPPORTED, 'a shared attribute', header%address)
+         return
+      endif
+      call header%cursor(m, c)
+      call decode_attribute(context, c, name, found, source, error)
+      if (error%failed() .or. is_same(found, name)) return
+   enddo
+   call open_dense(context, header, heap, tree, is_dense, error)
+   if (is_dense) then
+      call btree2_with_hash(context, tree, hash_of_name(name), ATTRIBUTE_RECORD - 4_I8P, records, n, error)
+      if (error%failed()) return
+      do i = 1_I8P, n
+         call dense_attribute(context, heap, records(:,i), bytes, c, error)
+         if (error%failed()) return
+         call decode_attribute(context, c, name, found, source, error)
+         deallocate(bytes)
+         if (error%failed() .or. is_same(found, name)) return
+      enddo
+   endif
+   call error%set(HDF5_ERROR_NOT_FOUND, 'no attribute '//trim(name))
+   endsubroutine attribute_source
+
+   pure function is_same(found, name)
+   !< Return true if a name is the one looked for, blanks at its end apart.
+   character(*), intent(in) :: found   !< A name.
+   character(*), intent(in) :: name    !< The one looked for.
+   logical                  :: is_same !< They are the same.
+
+   is_same = found == name
+   endfunction is_same
+
+   subroutine open_dense(context, header, heap, tree, is_dense, error)
+   !< Open the heap and the B-tree of the attributes of an object, if they are there.
+   type(hdf5_context),  intent(inout)      :: context  !< The file.
+   type(object_header), intent(in), target :: header   !< Header of the object.
+   type(fractal_heap),  intent(out)        :: heap     !< The heap.
+   type(btree2_tree),   intent(out)        :: tree     !< The B-tree.
+   logical,             intent(out)        :: is_dense !< They are there.
+   type(hdf5_error),    intent(inout)      :: error    !< The error.
+   type(byte_cursor)                       :: c        !< Reader of the message.
+   integer(I8P)                            :: version  !< Its version.
+   integer(I8P)                            :: flags    !< Its flags.
+   integer(I8P)                            :: address(2) !< Addresses of the heap and of the B-tree.
+   integer(I4P)                            :: m        !< Index of the message.
+
+   is_dense = .false.
+   m = header%find(MESSAGE_ATTRIBUTE_INFO)
+   if (m == 0_I4P .or. error%failed()) return
+   call header%cursor(m, c)
+   version = c%get(1)
+   flags = c%get(1)
+   if (btest(flags, 0)) call c%skip(2_I8P) ! largest creation index
+   address(1) = c%get_address(context%osize)
+   address(2) = c%get_address(context%osize)
+   if (c%short .or. version /= 0_I8P) then
+      call error%set(HDF5_ERROR_FORMAT, 'damaged file: the attributes of an object', header%address)
+      return
+   endif
+   if (address(1) == UNDEFINED_ADDRESS) return
+   call open_heap(context, address(1), heap, error)
+   if (.not.error%failed() .and. heap%id_size /= 8_I4P) then
+      call error%set(HDF5_ERROR_FORMAT, 'damaged file: the fractal heap of the attributes', heap%address)
+   endif
+   call btree2_open(context, address(2), 8_I4P, ATTRIBUTE_RECORD, tree, error)
+   is_dense = .not.error%failed()
+   endsubroutine open_dense
+
+   subroutine dense_attribute(context, heap, record, bytes, c, error)
+   !< Bring in memory an attribute kept in a heap.
+   type(hdf5_context),                intent(inout) :: context   !< The file.
+   type(fractal_heap),                intent(in)    :: heap      !< The heap.
+   integer(I1P),                      intent(in)    :: record(:) !< Record of the attribute.
+   integer(I1P), pointer, contiguous, intent(out)   :: bytes(:)  !< The message: the caller frees it.
+   type(byte_cursor),                 intent(out)   :: c         !< Its reader.
+   type(hdf5_error),                  intent(inout) :: error     !< The error.
+   integer(I8P)                                     :: n         !< Its bytes.
+
+   if (iand(int(record(9), I4P), 2_I4P) /= 0_I4P) then
+      call error%set(HDF5_ERROR_UNSUPPORTED, 'a shared attribute', heap%address)
+      return
+   endif
+   call heap_object(context, heap, record(1:8), bytes, n, error)
+   if (error%failed()) return
+   c%b => bytes
+   c%n = n
+   c%address = heap%address
+   endsubroutine dense_attribute
+
+   subroutine decode_attribute(context, c, wanted, name, source, error)
+   !< Decode an attribute message: its name, and all of it if it is the one wanted.
+   type(hdf5_context),        intent(inout) :: context !< The file.
+   type(byte_cursor),         intent(inout) :: c       !< Reader of the message.
+   character(*),              intent(in)    :: wanted  !< Name of the attribute wanted.
+   character(:), allocatable, intent(out)   :: name    !< Name of this one.
+   type(data_source),         intent(out)   :: source  !< Its data.
+   type(hdf5_error),          intent(inout) :: error   !< The error.
+   type(byte_cursor)                        :: part    !< Reader of a part of the message.
+   integer(I8P)                             :: version !< Version of the message.
+   integer(I8P)                             :: flags   !< Its flags.
+   integer(I8P)                             :: n(3)    !< Bytes of name, datatype and dataspace.
+   integer(I8P)                             :: first   !< Bytes before a part.
+   integer(I8P)                             :: pad     !< The parts take multiples of these bytes.
+   integer(I4P)                             :: last    !< Last character of the name.
+
+   version = c%get(1)
+   flags = c%get(1)
+   n(1) = c%get(2)
+   n(2) = c%get(2)
+   n(3) = c%get(2)
+   if (version == 3_I8P) call c%skip(1_I8P) ! character set
+   pad = merge(8_I8P, 1_I8P, version == 1_I8P)
+   first = c%at
+   name = c%get_text(n(1))
+   last = index(name, achar(0)) - 1_I4P
+   if (last >= 0_I4P) name = name(1:last)
+   if (c%short .or. version < 1_I8P .or. version > 3_I8P) then
+      call error%set(HDF5_ERROR_FORMAT, 'damaged file: an attribute', c%address)
+      return
+   endif
+   if (.not.is_same(name, wanted)) return
+   c%at = first
+   call c%skip((n(1) + pad - 1_I8P) / pad * pad)
+   part = c
+   part%n = min(c%n, c%at + n(2))
+   if (version > 1_I8P .and. btest(flags, 0)) then
+      call shared_type(context, part, source%element, error)
+   else
+      call decode_type(part, source%element, error)
+   endif
+   call c%skip((n(2) + pad - 1_I8P) / pad * pad)
+   part = c
+   part%n = min(c%n, c%at + n(3))
+   if (version > 1_I8P .and. btest(flags, 1)) call error%set(HDF5_ERROR_UNSUPPORTED, 'a shared dataspace', c%address)
+   call decode_shape(part, context%lsize, source%shape, error)
+   call c%skip((n(3) + pad - 1_I8P) / pad * pad)
+   if (error%failed()) return
+   source%layout = IN_MEMORY
+   if (c%short .or. (source%element%is_known .and. source%shape%n > c%left() / source%element%n)) then
+      call error%set(HDF5_ERROR_FORMAT, 'damaged file: the attribute '//name, c%address)
+      return
+   endif
+   source%bytes = c%b(c%at+1:c%n)
+   endsubroutine decode_attribute
+
+   subroutine attribute_names(context, header, names, error)
+   !< Return the names of the attributes of an object, sorted.
+   type(hdf5_context),        intent(inout)      :: context      !< The file.
+   type(object_header),       intent(in), target :: header       !< Header of the object.
+   character(:), allocatable, intent(out)        :: names(:)     !< The names.
+   type(hdf5_error),          intent(inout)      :: error        !< The error.
+   type(fractal_heap)                            :: heap         !< The heap of the attributes.
+   type(btree2_tree)                             :: tree         !< The B-tree of their names.
+   type(data_source)                             :: ignored      !< Data of an attribute, not read.
+   type(byte_cursor)                             :: c            !< Reader of a message.
+   integer(I1P), pointer, contiguous             :: bytes(:)     !< A message from the heap.
+   integer(I1P), allocatable                     :: records(:,:) !< Records of the B-tree.
+   character(:), allocatable                     :: found        !< Name of an attribute.
+   character(:), allocatable                     :: grown(:)     !< More names, or longer ones.
+   logical                                       :: is_dense     !< The attributes are in a heap.
+   integer(I8P)                                  :: i            !< Counter.
+   integer(I4P)                                  :: m            !< Counter.
+
+   allocate(character(1) :: names(0))
+   do m = 1_I4P, header%messages_number
+      if (header%messages(m)%kind /= MESSAGE_ATTRIBUTE .or. header%messages(m)%is_shared) cycle
+      call header%cursor(m, c)
+      call decode_attribute(context, c, '', found, ignored, error)
+      if (error%failed()) return
+      call add
+   enddo
+   call open_dense(context, header, heap, tree, is_dense, error)
+   if (is_dense) then
+      call btree2_all(context, tree, records, error)
+      if (error%failed()) return
+      do i = 1_I8P, size(records, dim=2, kind=I8P)
+         call dense_attribute(context, heap, records(:,i), bytes, c, error)
+         if (error%failed()) return
+         call decode_attribute(context, c, '', found, ignored, error)
+         deallocate(bytes)
+         if (error%failed()) return
+         call add
+      enddo
+   endif
+   call sort_names(names)
+   contains
+      subroutine add()
+      !< Append a name.
+      integer(I4P) :: k !< Counter.
+
+      allocate(character(max(len(names), len(found))) :: grown(size(names)+1))
+      do k = 1_I4P, size(names)
+         grown(k) = names(k)
+      enddo
+      grown(size(grown)) = found
+      call move_alloc(from=grown, to=names)
+      endsubroutine add
+   endsubroutine attribute_names
+
+   ! values
+   subroutine source_bytes(context, source, bytes, error)
+   !< Read the data of a source as they are, bytes.
+   type(hdf5_context),        intent(inout) :: context  !< The file.
+   type(data_source),         intent(in)    :: source   !< The data.
+   integer(I1P), allocatable, intent(out)   :: bytes(:) !< The bytes.
+   type(hdf5_error),          intent(inout) :: error    !< The error.
+   integer(I8P)                             :: n        !< Their number.
+   integer(I8P)                             :: i        !< Counter.
+   integer(I4P)                             :: stat     !< Status of the allocation.
+
+   n = source%shape%n * source%element%n
+   if (source%layout == CONTIGUOUS .and. source%address /= UNDEFINED_ADDRESS .and. n > context%n) then
+      call error%set(HDF5_ERROR_FORMAT, 'damaged file: more data than the file holds', source%address)
+      return
+   endif
+   allocate(bytes(n), stat=stat)
+   if (stat /= 0_I4P) then
+      call error%set(HDF5_ERROR_MEMORY, 'no memory for '//text_of(n)//' bytes')
+      return
+   endif
+   if (source%layout == IN_MEMORY) then
+      if (size(source%bytes, kind=I8P) < n) then
+         call error%set(HDF5_ERROR_FORMAT, 'damaged file: fewer data than the shape tells')
+         return
+      endif
+      bytes = source%bytes(1:n)
+   elseif (source%address == UNDEFINED_ADDRESS) then
+      bytes = 0_I1P
+      if (allocated(source%fill)) then
+         do i = 0_I8P, source%shape%n - 1_I8P
+            bytes(i*source%element%n+1:(i+1)*source%element%n) = source%fill
+         enddo
+      endif
+   else
+      call context%store%read_I1P(context%base + source%address, bytes, n, error)
+   endif
+   endsubroutine source_bytes
+#define VARTYPE integer(I1P)
+#define SOURCE_VALUES source_values_I1P
+#define STORE_READ read_I1P
+#include "hdfor_source_values.INC"
+#define VARTYPE integer(I2P)
+#define SOURCE_VALUES source_values_I2P
+#define STORE_READ read_I2P
+#include "hdfor_source_values.INC"
+#define VARTYPE integer(I4P)
+#define SOURCE_VALUES source_values_I4P
+#define STORE_READ read_I4P
+#include "hdfor_source_values.INC"
+#define VARTYPE integer(I8P)
+#define SOURCE_VALUES source_values_I8P
+#define STORE_READ read_I8P
+#include "hdfor_source_values.INC"
+#define VARTYPE real(R4P)
+#define SOURCE_VALUES source_values_R4P
+#define STORE_READ read_R4P
+#include "hdfor_source_values.INC"
+#define VARTYPE real(R8P)
+#define SOURCE_VALUES source_values_R8P
+#define STORE_READ read_R8P
+#include "hdfor_source_values.INC"
+endmodule hdfor_dataset

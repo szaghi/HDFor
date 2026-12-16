@@ -22,8 +22,12 @@ call file%close
 | `open(filename)` | opens a file that exists, to read it |
 | `close()` | closes it |
 | `has(path)` | true if there is an object at the path |
-| `kind_of(path)` | what the object is, blank if there is none |
 | `names(path, list)` | the names of what a group holds, sorted |
+| `kind_of(path)` | what is there: `group`, a kind such as `R8P`, `text`, the name of what HDFor does not read, or blank for nothing |
+| `dims(path, list)` | the dimensions of a dataset |
+| `read(path, x)` | reads a dataset into a variable of its kind and shape |
+| `read_allocatable(path, x)` | reads a dataset into an allocatable variable, which takes its shape |
+| `attribute_names(path, list)` | the names of the attributes of an object, sorted |
 
 Slashes to spare do no harm, the first one may be left out, and soft links are followed. There are no identifiers of
 groups or datasets to open and close.
@@ -35,6 +39,30 @@ This lists a whole file:
 <<< @/examples/output/list_file.txt{text}
 
 `names` gives an array of text as long as the longest name: the others are padded with blanks, which paths ignore at their end.
+
+## Datasets
+
+<<< @/examples/snippets/read_file-read.F90{fortran}
+
+The variable has one of the kinds of [PENF](https://github.com/szaghi/PENF), `R8P`, `R4P`, `I8P`, `I4P`, `I2P` and `I1P`, or is of
+type character; its rank is 0 to 7. It must have the kind of the dataset: HDFor does not convert, because a loss of
+precision that nobody asked for is hard to find. The order of the bytes, instead, is converted when the file has the other one.
+
+The dimensions are those of Fortran, the fastest first. Tools that follow C, such as h5dump and h5py, list them the other way round: a
+variable of shape `(5,3)` is a dataset `(3, 5)` for them. The elements are the same.
+
+Text loses its padding. Into a variable longer than the text it is padded with blanks; a shorter one is an error.
+
+## Attributes
+
+An attribute is read like a dataset, with its name in `attribute` and the path of the object that holds it. `has`, `kind_of` and
+`dims` take it too.
+
+<<< @/examples/snippets/read_file-attributes.F90{fortran}
+
+## Asking first
+
+<<< @/examples/snippets/read_file-ask.F90{fortran}
 
 ## Errors
 
@@ -49,3 +77,12 @@ if (error%failed()) print '(A)', trim(error%message)
 ```
 
 Without it a failure stops the program with the message. A path that leads nowhere is not an error for `has` and `kind_of`.
+A variable of the wrong kind or shape is left as it was:
+
+<<< @/examples/snippets/read_file-error.F90{fortran}
+
+The program made of the pieces above prints:
+
+<<< @/examples/output/read_file.txt{text}
+
+Every code is in [Errors](./errors).

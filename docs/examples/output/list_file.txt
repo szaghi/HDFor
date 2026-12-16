@@ -1,7 +1,7 @@
 $ list_file
 fields  (group)
-   cell  (dataset)
-   pressure  (dataset)
+   cell  (I4P)
+   pressure  (R8P)
 mesh  (group)
-   x  (dataset)
-   y  (dataset)
+   x  (R8P)
+   y  (R8P)
