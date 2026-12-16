@@ -7,6 +7,7 @@
 #   FAMILY        gnu (default), nvf or intel
 #   MPIFC         the MPI compiler wrapper, when that HDF5 is parallel (default mpif90; FC to use the compiler alone)
 #   SIZES         blocks of the files (default "32 256 1000": 70, 562 and 2195 MB)
+#   CELLS         cells of a block, each way (default 38); 1 for datasets of one number
 #   REPETITIONS   default 21
 #   LIMIT         largest median above the library's, per cent (default 5); exit status 1 above it
 #   DIRECTORY     where the files go (default /dev/shm and build)
@@ -34,7 +35,7 @@ status=0
 for directory in "$@"; do
   echo "$family, $directory:"
   for blocks in ${SIZES:-32 256 1000}; do
-    line=$(build/bench/hdfor_bench "$what" "$directory" "$blocks" "${REPETITIONS:-21}")
+    line=$(build/bench/hdfor_bench "$what" "$directory" "$blocks" "${REPETITIONS:-21}" "${CELLS:-38}")
     echo "  $line"
     awk -v limit="${LIMIT:-5}" '{ exit !($(NF-1) <= limit) }' <<< "$line" || status=1
   done

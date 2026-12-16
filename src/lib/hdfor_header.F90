@@ -185,7 +185,7 @@ contains
    last = 0_I4P
    blocks = 0_I4P
    do while (where >= 0_I8P .and. header%messages_number < count)
-      call context%load(where, n, c, error)
+      call context%load(where, n, c, error, is_passing=.true.)
       if (error%failed()) return
       do while (c%left() >= 8_I8P .and. header%messages_number < count)
          kind = c%get(2)
@@ -238,7 +238,7 @@ contains
    last = 0_I4P
    blocks = 0_I4P
    do while (where >= 0_I8P)
-      call context%load(where, n, c, error)
+      call context%load(where, n, c, error, is_passing=.true.)
       call context%verify(c, n - 4_I8P, 'object header', error)
       if (error%failed()) return
       if (blocks > 0_I4P) then

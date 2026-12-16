@@ -35,6 +35,12 @@ A block of metadata is read whole, its checksum verified, and then decoded by a 
 block: it gives zeros and remembers, and the caller looks once, at the end. A damaged file can therefore give a wrong number
 for a moment, never a read out of bounds.
 
+## Metadata in memory
+
+The structures read are kept, so that finding a thousand names in a group reads the top of its B-tree once: the nodes of B-trees and
+the blocks of heaps up to 64 MB, the headers of the last objects apart, and under them pages of 64 kB of the file. Large data never
+go through these: they are read from the file into the variable.
+
 ## Errors
 
 Every public procedure takes an optional `error`, of type `hdf5_error`: a code, a message and, when the fault is in the file,
