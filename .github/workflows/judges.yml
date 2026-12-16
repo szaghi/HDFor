@@ -42,3 +42,7 @@ jobs:
           fobis build --mode tests-lfortran
       - name: The files they write
         run: bash scripts/judge_written.sh
+      - name: Their twins written by the HDF5 library, by its h5diff
+        run: |
+          apt-get -qq update && apt-get -qq install -y hdf5-tools
+          bash scripts/check_h5diff.sh /usr/bin/h5diff

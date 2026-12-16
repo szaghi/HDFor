@@ -57,6 +57,21 @@ bash scripts/check_killed.sh
 bash scripts/check_large.sh        # datasets above 4 GB; it takes 9 GB of memory
 ```
 
+Where the HDF5 library has written a file of the same values, its own `h5diff` compares the two (`scripts/check_h5diff.sh`).
+
+The readers that have read what HDFor writes, and found the right values in it (2026-12-15):
+
+| Reader | Version | How |
+|---|---|---|
+| h5py on the HDF5 library | 1.14.2, 2.0.0 | `scripts/judge_written.sh`, 13 files |
+| pyfive | 1.3.1 | the same |
+| `scripts/walk.py` | | every checksum of the same files, and the contract |
+| h5diff | 1.10.10, 1.14.6, 2.3.0 | 42 datasets against their twins, and a file of 40 fields of a flow solver |
+| h5dump | 1.10.10 | all the datasets of a file of 100,000 listed, attributes of 64 kB |
+| ParaView | 6.1.1 | a field through an XDMF |
+
+The files of the tests are the same, byte by byte, whether gfortran, nvfortran, ifx or LFortran compiled the program.
+
 ## Walking a file
 
 `scripts/walk.py` follows a file from the superblock to the last heap block with Python's standard library alone, checks
