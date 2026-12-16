@@ -1,0 +1,44 @@
+---
+title: Comparison
+---
+
+# Comparison
+
+HDFor beside the [HDF5 library](https://github.com/HDFGroup/hdf5) with its Fortran interface.
+
+| | HDFor | HDF5 library |
+|---|---|---|
+| Language | Fortran | C, with Fortran bindings |
+| To install | nothing: compiled with your program | the library, built again for each compiler and each MPI; zlib for deflate |
+| `.mod` files of another compiler | none | `hdf5.mod` works only with the compiler that wrote it |
+| Calls to write an array | 3 | 9, each with its status |
+| Kinds | integers of 1, 2, 4, 8 bytes, reals of 4 and 8, fixed-length text | all, and user-defined, compound, variable-length, references |
+| Conversion between kinds | no, an error | yes |
+| Part of a dataset | no | yes, hyperslabs |
+| Change a file | no, written once | yes |
+| Datasets that grow | read, unless written in the newest format | yes |
+| Filters | shuffle, deflate, Fletcher-32 | the same, szip, nbit, scale-offset, plugins |
+| A run killed while it writes | whole up to the last `flush`, or refused | can be left unreadable, unless flushed or in SWMR mode |
+| Metadata checksums | in every block written, but the index of a compressed dataset | in the newer format only, the default since 2.0 |
+| Parallel files, MPI-IO | no, planned in [MOTIOn](https://github.com/szaghi/MOTIOn/issues/6) | yes |
+| Uncompressed reading and writing | [as fast or faster](./performance) | |
+| Compression | [writes about half as fast as h5py](./compression#when-not-to) with gfortran and ifx, slower with nvfortran; reads at least as fast | zlib |
+| Who maintains it | one author | The HDF Group, since 1998 |
+
+Choose the HDF5 library when you need any *no* of the first column. Choose HDFor when your program writes and reads arrays,
+and the library is the hardest part of installing it.
+
+## fortio
+
+[fortio](https://github.com/lazy-fortran/fortio) (MIT) reads and writes HDF5 from Fortran without the HDF5 library too. Version 0.3.0, seen on 2026-12-15:
+
+| | HDFor | fortio |
+|---|---|---|
+| C in it | none | its input, output and deflate |
+| Reads | [what numerical codes write](./features) | more: every index of the chunks, every class of datatype |
+| Writes | six kinds, rank 0 to 7, text | 8-byte reals, 4- and 8-byte integers, complex, strings |
+| Compilers in its tests | gfortran, nvfortran, ifx, LFortran | gfortran |
+
+To read a file that HDFor refuses by name, try it.
+
+HDFor is not a product of The HDF Group.

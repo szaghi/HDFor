@@ -1,0 +1,5 @@
+$ t05_compression
+temperature, as it is             100.0 % of the array
+temperature, compressed            63.4 % of the array
+in single precision, compressed    34.8 % of the array
+material (integers), compressed     0.6 % of the array

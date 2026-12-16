@@ -7,7 +7,7 @@
 ### **H**ierarchical **D**ata **F**ormat in F**or**tran
 
 > A reader and a writer of the HDF5 file format in standard Fortran: no C, no zlib, no module file of another compiler,
-> and files that h5dump, h5py and ParaView open. In development: today it recognizes an HDF5 file, the rest is planned.
+> and files that h5dump, h5py and ParaView open.
 
 [![Version](https://img.shields.io/github/v/release/szaghi/HDFor?label=version)](https://github.com/szaghi/HDFor/releases)
 [![CI](https://github.com/szaghi/HDFor/actions/workflows/ci.yml/badge.svg)](https://github.com/szaghi/HDFor/actions/workflows/ci.yml)
@@ -22,20 +22,20 @@
 <table>
 <tr>
 <td><b>No HDF5 library</b><br><sub>Standard Fortran 2018, compiled with your program. No C library to build for each compiler and each MPI, no <code>hdf5.mod</code> tied to the compiler that wrote it. <a href="https://szaghi.github.io/HDFor/guide/installation">Installation</a></sub></td>
-<td><b>Files every HDF5 tool opens</b><br><sub>Planned: what HDFor writes is read by several versions of the HDF5 library, h5py, ParaView and a reader that shares no code with them, in the tests. <a href="https://szaghi.github.io/HDFor/guide/features">Feature map</a></sub></td>
+<td><b>Files every HDF5 tool opens</b><br><sub>What HDFor writes is read by five versions of the HDF5 library, h5py, ParaView and a reader that shares no code with them. <a href="https://szaghi.github.io/HDFor/guide/testing">Testing</a></sub></td>
 </tr>
 <tr>
-<td><b>Older files and newer ones</b><br><sub>Planned: both layouts that the HDF5 library has written over the years, symbol tables and checksummed headers, in either byte order. <a href="https://szaghi.github.io/HDFor/guide/features">Feature map</a></sub></td>
-<td><b>Compression in Fortran</b><br><sub>Planned: chunked datasets with shuffle, deflate and Fletcher-32, with no zlib. <a href="https://szaghi.github.io/HDFor/guide/features">Feature map</a></sub></td>
+<td><b>Older files and newer ones</b><br><sub>Both layouts that the HDF5 library has written over the years, symbol tables and checksummed headers, in either byte order. <a href="https://szaghi.github.io/HDFor/guide/contract">The contract</a></sub></td>
+<td><b>Compression in Fortran</b><br><sub>Chunked datasets with shuffle, deflate and Fletcher-32, read and written, with no zlib. <a href="https://szaghi.github.io/HDFor/guide/compression">Compression</a></sub></td>
 </tr>
 <tr>
-<td><b>Errors, not crashes</b><br><sub>Every call that can fail returns a status. Planned: damaged files and features outside the scope refused by name. <a href="https://szaghi.github.io/HDFor/guide/features#outside-its-scope">Scope</a></sub></td>
+<td><b>Errors, not crashes</b><br><sub>Damaged files and features outside the scope are refused by name: 20,000 files damaged on purpose, no crash. <a href="https://szaghi.github.io/HDFor/guide/errors">Errors</a></sub></td>
 <td><b>Four compilers, two build systems</b><br><sub>Tested on every push with gfortran, nvfortran, ifx and LFortran; built with FoBiS or fpm. GPL v3, BSD or MIT, your choice. <a href="https://szaghi.github.io/HDFor/guide/installation">Installation</a></sub></td>
 </tr>
 </table>
 </div>
 
-**[Full documentation](https://szaghi.github.io/HDFor/)**: [start](https://szaghi.github.io/HDFor/guide/) · [quick start](https://szaghi.github.io/HDFor/guide/quickstart) · [reference](https://szaghi.github.io/HDFor/guide/features) · [API](https://szaghi.github.io/HDFor/api/)
+**[Full documentation](https://szaghi.github.io/HDFor/)**: [start](https://szaghi.github.io/HDFor/guide/) · [tutorial](https://szaghi.github.io/HDFor/tutorial/) · [cookbook](https://szaghi.github.io/HDFor/cookbook/) · [reference](https://szaghi.github.io/HDFor/reference/) · [API](https://szaghi.github.io/HDFor/api/)
 
 </div>
 
@@ -72,26 +72,35 @@ or as an fpm dependency, in your `fpm.toml`:
 HDFor = { git = "https://github.com/szaghi/HDFor", branch = "main" }
 ```
 
-Is it an HDF5 file?
+Write an array and read it back:
 
 ```fortran
-use hdfor, only : hdf5_error, is_hdf5
-type(hdf5_error) :: error
+use hdfor, only : hdf5_file
+use penf, only : R8P
+implicit none
+type(hdf5_file)        :: file                        !< The file.
+real(R8P)              :: pressure(4,3) = 101325._R8P !< A field.
+real(R8P), allocatable :: again(:,:)                  !< The same, read back.
 
-if (is_hdf5('results.h5', error=error)) then   ! the signature, at the start or after a user block
-   print '(A)', 'an HDF5 file'
-elseif (error%failed()) then
-   print '(A)', trim(error%message)
-endif
+call file%create('results.h5')
+call file%write('/fields/pressure', pressure)                 ! the group is made by the path
+call file%write('/fields/pressure', 'Pa', attribute='unit')
+call file%close
+
+call file%open('results.h5')
+call file%read_allocatable('/fields/pressure', again)
+call file%close
+print '(A,2(1X,I0),A,F9.1)', 'shape', shape(again), ', mean', sum(again) / size(again)
 ```
 
-The [reference](https://szaghi.github.io/HDFor/guide/features) tells what works today and what is planned.
+The [tutorial](https://szaghi.github.io/HDFor/tutorial/) goes on from here, and the [cookbook](https://szaghi.github.io/HDFor/cookbook/) has
+recipes for h5py, ParaView and programs that use `hdf5.mod`. The [reference](https://szaghi.github.io/HDFor/reference/)
+lists every call, and the [feature map](https://szaghi.github.io/HDFor/guide/features) what is covered.
 
 ## Status
 
-HDFor is in development. The [plan of the first version](https://github.com/szaghi/HDFor/issues/1) lists the steps to
-the reader and the writer, with the test each must pass, and shows the progress. HDFor is not a product of The HDF
-Group, which makes HDF5 and its library.
+The first version reads and writes what the [feature map](https://szaghi.github.io/HDFor/guide/features) lists, and is not released yet. Parallel files
+come later, with [MOTIOn](https://github.com/szaghi/MOTIOn). HDFor is not a product of The HDF Group, which makes HDF5 and its library.
 
 ## Authors
 

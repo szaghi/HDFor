@@ -4,8 +4,7 @@ title: Feature map
 
 # Feature map
 
-What HDFor covers, and where each part stands. A planned part names its step in the
-[plan of the first version](https://github.com/szaghi/HDFor/issues/1). [The contract](./contract) goes into the structures of
+What HDFor covers, and where each part stands. [The contract](./contract) goes into the structures of
 the format, one by one.
 
 | Part | State |
@@ -13,7 +12,7 @@ the format, one by one.
 | Recognize an HDF5 file, user blocks included | done: [`is_hdf5`](./quickstart) |
 | Open files of both families, the older layout (symbol tables) and the newer one (checksummed headers), and list their groups | done: [Reading a file](./reading) |
 | Read datasets and attributes of rank 0 to 7: integers of 1, 2, 4 and 8 bytes, reals of 4 and 8 bytes, in either byte order; fixed-length text | done: [Reading a file](./reading) |
-| Write files, the metadata checksummed: datasets of the same kinds and ranks | done: [Writing a file](./writing) |
+| Write files, the metadata checksummed but for the index of compressed datasets: datasets of the same kinds and ranks | done: [Writing a file](./writing) |
 | Write groups, attributes, fixed-length text; make a file readable while it is written | done: [Writing a file](./writing) |
 | Read datasets in chunks, with shuffle, deflate and Fletcher-32 | done: [Compression](./compression) |
 | Write them | done: [Compression](./compression#writing) |

@@ -4,14 +4,14 @@ layout: home
 hero:
   name: HDFor
   text: HDF5 files from modern Fortran, without the HDF5 library
-  tagline: "Hierarchical Data Format in Fortran: A reader and a writer of the HDF5 file format in standard Fortran: no C, no zlib, no module file of another compiler, and files that h5dump, h5py and ParaView open. In development: today it recognizes an HDF5 file, the rest is planned."
+  tagline: "Hierarchical Data Format in Fortran: A reader and a writer of the HDF5 file format in standard Fortran: no C, no zlib, no module file of another compiler, and files that h5dump, h5py and ParaView open."
   actions:
     - theme: brand
       text: Quick start
       link: /guide/quickstart
     - theme: alt
       text: Reference
-      link: /guide/features
+      link: /reference/
     - theme: alt
       text: API
       link: /api/
@@ -25,21 +25,21 @@ features:
     link: /guide/installation
     linkText: Installation
   - title: Files every HDF5 tool opens
-    details: "Planned: what HDFor writes is read by several versions of the HDF5 library, h5py, ParaView and a reader that shares no code with them, in the tests."
-    link: /guide/features
-    linkText: Feature map
+    details: "What HDFor writes is read by five versions of the HDF5 library, h5py, ParaView and a reader that shares no code with them."
+    link: /guide/testing
+    linkText: Testing
   - title: Older files and newer ones
-    details: "Planned: both layouts that the HDF5 library has written over the years, symbol tables and checksummed headers, in either byte order."
-    link: /guide/features
-    linkText: Feature map
+    details: "Both layouts that the HDF5 library has written over the years, symbol tables and checksummed headers, in either byte order."
+    link: /guide/contract
+    linkText: The contract
   - title: Compression in Fortran
-    details: "Planned: chunked datasets with shuffle, deflate and Fletcher-32, with no zlib."
-    link: /guide/features
-    linkText: Feature map
+    details: "Chunked datasets with shuffle, deflate and Fletcher-32, read and written, with no zlib."
+    link: /guide/compression
+    linkText: Compression
   - title: Errors, not crashes
-    details: "Every call that can fail returns a status. Planned: damaged files and features outside the scope refused by name."
-    link: /guide/features#outside-its-scope
-    linkText: Scope
+    details: "Damaged files and features outside the scope are refused by name: 20,000 files damaged on purpose, no crash."
+    link: /guide/errors
+    linkText: Errors
   - title: Four compilers, two build systems
     details: Tested on every push with gfortran, nvfortran, ifx and LFortran; built with FoBiS or fpm. GPL v3, BSD or MIT, your choice.
     link: /guide/installation
@@ -90,7 +90,7 @@ HDFor = { git = "https://github.com/szaghi/HDFor", branch = "main" }
 
 :::
 
-Is it an HDF5 file? The program of the [quick start](/guide/quickstart), as `scripts/docs_examples.sh` builds and runs it:
+Write an array and read it back. The program of the [quick start](/guide/quickstart), as `scripts/docs_examples.sh` builds and runs it:
 
 <<< @/examples/snippets/quickstart-body.F90{fortran}
 
@@ -98,9 +98,8 @@ Is it an HDF5 file? The program of the [quick start](/guide/quickstart), as `scr
 
 ## Status
 
-HDFor is in development. The [plan of the first version](https://github.com/szaghi/HDFor/issues/1) lists the steps to
-the reader and the writer, with the test each must pass, and shows the progress; the [feature map](/guide/features)
-tells what works today. HDFor is not a product of The HDF Group, which makes HDF5 and its library.
+The first version reads and writes what the [feature map](/guide/features) lists, and is not released yet. Parallel files
+come later, with [MOTIOn](https://github.com/szaghi/MOTIOn). HDFor is not a product of The HDF Group, which makes HDF5 and its library.
 
 ## Authors
 

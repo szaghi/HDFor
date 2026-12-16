@@ -1,0 +1,3 @@
+$ t04_long_run
+ERROR STOP the time of the job is over
+[exit status 1]

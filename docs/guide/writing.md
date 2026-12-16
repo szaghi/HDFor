@@ -42,7 +42,8 @@ metadata of the one before, about 150 bytes for each dataset: one after every ti
 ## What is in the file
 
 The data go to the file as they come, each dataset one piece, aligned to 8 bytes, little-endian. The metadata (names, kinds,
-shapes) stay in memory, some 150 bytes for each dataset, and are written by `close`, or `flush`, after the data, with a checksum in every block. The
+shapes) stay in memory, some 150 bytes for each dataset, and are written by `close`, or `flush`, after the data, with a checksum in every block but the
+index of a [compressed](./compression) dataset. The
 superblock, without which a file is not HDF5, comes last.
 
 Hence a rule that is easy to remember: **a file that was neither closed nor flushed is not an HDF5 file**. A program that dies while it writes leaves

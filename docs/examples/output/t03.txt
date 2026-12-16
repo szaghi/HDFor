@@ -1,0 +1,4 @@
+$ t03_groups
+step_0001: time 0.5 s, mean 313.921 K
+step_0002: time 1.0 s, mean 319.130 K
+step_0003: time 1.5 s, mean 323.128 K

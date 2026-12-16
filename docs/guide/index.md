@@ -20,8 +20,8 @@ tells what it covers, and what lies outside is an error that names itself, never
 
 ## Status
 
-HDFor is in development. Today it recognizes an HDF5 file ([quick start](./quickstart)); the reader and the writer are
-the subject of the [plan of the first version](https://github.com/szaghi/HDFor/issues/1), whose table shows the progress.
+The first version covers what the [feature map](./features) lists, and is not released yet: use the `main` branch. One file written by many
+MPI ranks comes later, with [MOTIOn](https://github.com/szaghi/MOTIOn).
 
 ## Where to go
 
@@ -29,7 +29,10 @@ the subject of the [plan of the first version](https://github.com/szaghi/HDFor/i
 |---|---|
 | build it, or add it to your project | [Installation](./installation) |
 | see it at work | [Quick start](./quickstart) |
+| learn it step by step | [Tutorial](/tutorial/) |
+| solve one problem | [Cookbook](/cookbook/) |
 | know what it covers | [Feature map](./features) |
+| choose between it and the HDF5 library | [Comparison](./comparison) |
 | help | [Contributing](./contributing) |
 
 HDFor is not a product of The HDF Group, which makes HDF5 and its library.

@@ -1,4 +1,2 @@
 $ quickstart
-pressure.h5: T
-notes.txt:   F
-missing.h5:  cannot open missing.h5
+shape 4 3, mean 101325.0

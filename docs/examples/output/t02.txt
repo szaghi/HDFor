@@ -1,0 +1,5 @@
+$ t02_read_back
+kind: R8P
+dimensions: 40 20
+shape: 40 20
+from coldest to hottest:  307.807  400.000

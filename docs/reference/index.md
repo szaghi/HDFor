@@ -1,0 +1,56 @@
+---
+title: Reference
+---
+
+# Reference
+
+Everything public comes from one module, `hdfor`. The [API pages](/api/) are generated from the sources, with every argument.
+
+| Name | What it is |
+|---|---|
+| `hdf5_file` | a file, being read or being written |
+| `hdf5_error` | the outcome of a call |
+| `is_hdf5(filename, error)` | true if a file has the signature of HDF5 |
+| `HDF5_OK`, `HDF5_ERROR_*` | the [codes](/guide/errors) |
+
+## hdf5_file
+
+`error` is always optional and last, of type `hdf5_error`. A path starts from the root; the first slash may be left out.
+
+| Method | While | What it does |
+|---|---|---|
+| `open(filename, error)` | closed | opens a file that exists, to read it |
+| `create(filename, error)` | closed | creates a file, or replaces it, to write it |
+| `close(error)` | any | closes the file; not an error if it is closed |
+| `flush(error)` | writing | makes readable what was written so far |
+| `write(path, x, attribute, compression, error)` | writing | writes a dataset, or an attribute |
+| `create_group(path, error)` | writing | creates a group and those above it |
+| `read(path, x, attribute, error)` | reading | reads into a variable of the same kind and shape |
+| `read_allocatable(path, x, attribute, error)` | reading | reads into an allocatable variable |
+| `names(path, list, error)` | reading | the names of what a group holds, sorted |
+| `attribute_names(path, list, error)` | reading | the names of the attributes of an object, sorted |
+| `dims(path, list, attribute, error)` | reading | the dimensions, the fastest first |
+| `has(path, attribute)` | reading | true if it is there |
+| `kind_of(path, attribute)` | reading | `group`, `R8P`, `R4P`, `I8P`, `I4P`, `I2P`, `I1P`, `text`, the name of what is not read, or blank |
+
+`x` is of kind `R8P`, `R4P`, `I8P`, `I4P`, `I2P` or `I1P` of [PENF](https://github.com/szaghi/PENF) and rank 0 to 7, or text.
+`compression` is a level from 0, none, to 9.
+
+## Limits
+
+| What | Limit |
+|---|---|
+| rank | 7 |
+| name of an object | 1,024 characters tested |
+| an attribute, with its name and shape | 64 kB |
+| size of a file | that of the disk; datasets above 4 GB tested |
+
+## More
+
+| Page | What it tells |
+|---|---|
+| [Feature map](/guide/features) | what is covered and what is not |
+| [The contract](/guide/contract) | the structures of the format, one by one |
+| [Errors](/guide/errors) | the codes, and damaged files |
+| [Design](/guide/design) | how the library is made |
+| [Performance](/guide/performance) | the measurements |

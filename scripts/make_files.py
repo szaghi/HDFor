@@ -216,9 +216,21 @@ def documentation_file() -> None:
         f["fields/pressure"].attrs["unit"] = np.bytes_("Pa")
 
 
+def python_file() -> None:
+    """Write what a Python user writes without thinking of Fortran, docs/examples/data/from_python.h5."""
+    with h5py.File(FILES.parents[2] / "docs" / "examples" / "data" / "from_python.h5", "w") as f:
+        f["temperature"] = np.arange(6.0).reshape(2, 3)
+        f["temperature"].attrs["unit"] = np.bytes_("K")
+        f["temperature"].attrs["note"] = "a Python string"
+        f["cells"] = np.arange(4, dtype="i4")
+        f["mask"] = np.array([True, False])
+        f["count"] = np.arange(3, dtype="u4")
+
+
 def main() -> None:
     """Write every reference file."""
     documentation_file()
+    python_file()
     FILES.mkdir(parents=True, exist_ok=True)
     old_shared_file()
     with h5py.File(FILES / "chunks_limits.h5", "w", libver=BOUNDS["superblock3"]) as f:

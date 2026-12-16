@@ -1,0 +1,6 @@
+$ t06_robust_input
+missing.h5: check the name
+plate.h5: it has no /pressure
+notes.txt: not an HDF5 file
+damaged.h5: damaged, copy it again
+plate.h5: read, the hottest point at 400.000
