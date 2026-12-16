@@ -5,6 +5,10 @@ hero:
   name: HDFor
   text: HDF5 files from modern Fortran, without the HDF5 library
   tagline: "Hierarchical Data Format in Fortran: A reader and a writer of the HDF5 file format in standard Fortran: no C, no zlib, no module file of another compiler, and files that h5dump, h5py and ParaView open."
+  image:
+    light: /logo.svg
+    dark: /logo-dark.svg
+    alt: HDFor (Hierarchical Data Format in Fortran), Ireko no sumi, four lacquer boxes nested into one corner, each half the last, the dataset as the last cell in Neon Chitose
   actions:
     - theme: brand
       text: Quick start
@@ -20,27 +24,57 @@ hero:
       link: https://github.com/szaghi/HDFor
 
 features:
-  - title: No HDF5 library
+  - icon:
+      light: /icons/standard-fortran.svg
+      dark: /icons/standard-fortran-dark.svg
+      width: 44
+      height: 44
+    title: No HDF5 library
     details: Standard Fortran 2018, compiled with your program. No C library to build for each compiler and each MPI, no hdf5.mod tied to the compiler that wrote it.
     link: /guide/installation
     linkText: Installation
-  - title: Files every HDF5 tool opens
+  - icon:
+      light: /icons/groups-datasets.svg
+      dark: /icons/groups-datasets-dark.svg
+      width: 44
+      height: 44
+    title: Files every HDF5 tool opens
     details: "What HDFor writes is read by five versions of the HDF5 library, h5py, ParaView and a reader that shares no code with them."
     link: /guide/testing
     linkText: Testing
-  - title: Older files and newer ones
+  - icon:
+      light: /icons/byte-order.svg
+      dark: /icons/byte-order-dark.svg
+      width: 44
+      height: 44
+    title: Older files and newer ones
     details: "Both layouts that the HDF5 library has written over the years, symbol tables and checksummed headers, in either byte order."
     link: /guide/contract
     linkText: The contract
-  - title: Compression in Fortran
+  - icon:
+      light: /icons/deflate.svg
+      dark: /icons/deflate-dark.svg
+      width: 44
+      height: 44
+    title: Compression in Fortran
     details: "Chunked datasets with shuffle, deflate and Fletcher-32, read and written, with no zlib."
     link: /guide/compression
     linkText: Compression
-  - title: Errors, not crashes
+  - icon:
+      light: /icons/named-errors.svg
+      dark: /icons/named-errors-dark.svg
+      width: 44
+      height: 44
+    title: Errors, not crashes
     details: "Damaged files and features outside the scope are refused by name: 20,000 files damaged on purpose, no crash."
     link: /guide/errors
     linkText: Errors
-  - title: Four compilers, two build systems
+  - icon:
+      light: /icons/compilers.svg
+      dark: /icons/compilers-dark.svg
+      width: 44
+      height: 44
+    title: Four compilers, two build systems
     details: Tested on every push with gfortran, nvfortran, ifx and LFortran; built with FoBiS or fpm. GPL v3, BSD or MIT, your choice.
     link: /guide/installation
     linkText: Installation

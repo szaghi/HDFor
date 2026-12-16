@@ -11,7 +11,15 @@ export default withMermaid({
   description: 'Hierarchical Data Format in Fortran: HDF5 files read and written in pure modern Fortran, without the HDF5 library',
   base: '/HDFor/',
   srcExclude: ['ford.md'],
-  // the Open Graph tags of each page; the image (docs/public/og.png) comes with the visual identity
+  head: [
+    ['link', { rel: 'icon', href: '/HDFor/favicon.ico', sizes: '32x32' }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/HDFor/favicon.svg' }],
+    ['link', { rel: 'apple-touch-icon', href: '/HDFor/apple-touch-icon.png' }],
+    ['meta', { name: 'theme-color', media: '(prefers-color-scheme: light)', content: '#eaebed' }],
+    ['meta', { name: 'theme-color', media: '(prefers-color-scheme: dark)', content: '#0e1116' }],
+  ],
+  // the Open Graph tags of each page; the image, docs/public/og.png, is made by scripts/og_card.py (and is also the
+  // GitHub social preview)
   transformHead({ pageData, siteData }) {
     const site = `https://szaghi.github.io${siteData.base}`
     const page = pageData.relativePath.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '.html')
@@ -22,7 +30,11 @@ export default withMermaid({
       ['meta', { property: 'og:title', content: title }],
       ['meta', { property: 'og:description', content: pageData.description || siteData.description }],
       ['meta', { property: 'og:url', content: site + page }],
-      ['meta', { name: 'twitter:card', content: 'summary' }],
+      ['meta', { property: 'og:image', content: `${site}og.png` }],
+      ['meta', { property: 'og:image:width', content: '1280' }],
+      ['meta', { property: 'og:image:height', content: '640' }],
+      ['meta', { property: 'og:image:alt', content: `${siteData.title}: ${siteData.description}` }],
+      ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
     ]
   },
 
@@ -38,6 +50,7 @@ export default withMermaid({
   },
 
   themeConfig: {
+    logo: { light: '/mark.svg', dark: '/mark-dark.svg', alt: 'HDFor' },
     siteTitle: 'HDFor',
     nav: [
       { text: 'Start',     link: '/guide/' },

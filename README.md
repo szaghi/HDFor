@@ -1,5 +1,11 @@
 <div align="center">
 
+<picture>
+  <source media="(prefers-color-scheme: dark)"  srcset="docs/public/logo-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/public/logo.svg">
+  <img src="docs/public/logo.svg" alt="HDFor, Ireko no sumi: four lacquer boxes nested into one corner, each half the last, the dataset as the last cell in Neon Chitose" width="320">
+</picture>
+
 # HDFor
 
 #### *HDF5 files from modern Fortran, without the HDF5 library*
