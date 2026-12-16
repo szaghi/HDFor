@@ -20,6 +20,7 @@ enddo
 do i = 1, size(NAMES)
    call test_damage(FILES//NAMES(i)//'.h5')
 enddo
+call test_limits
 if (failures > 0) error stop 'hdfor_test_chunks: failed'
 print '(A,I0,A)', 'hdfor_test_chunks: ok (', checks, ' checks)'
 contains
@@ -84,6 +85,40 @@ contains
    endif
    call f%close
    endsubroutine test_file
+
+   subroutine test_limits()
+   !< Read datasets that can grow up to a limit, and one with its datatype told as HDF5 1.4 did.
+   type(hdf5_file)         :: f       !< The file.
+   type(hdf5_error)        :: error   !< The error.
+   integer(I4P)            :: k(7,10) !< Integers.
+   integer(I4P)            :: five(5) !< Integers.
+   character(4)            :: t(15)   !< Texts.
+   character(4)            :: name    !< A text expected.
+   integer(I4P)            :: i, j    !< Counters.
+   logical                 :: is_right !< Everything is right.
+   character(8), parameter :: LIMITED(4) = ['array   ', 'filtered', 'pages   ', 'early   '] !< The datasets.
+
+   call f%open(FILES//'limits.h5', error)
+   call check(.not.error%failed(), 'limits opened '//trim(error%message))
+   do i = 1, size(LIMITED)
+      k = 0
+      call f%read(trim(LIMITED(i)), k, error)
+      call check(.not.error%failed() .and. all(reshape(k, [70]) == k_of([(j, j=0, 69)])), &
+                 'a dataset that can grow to a limit: '//trim(LIMITED(i))//' '//trim(error%message))
+   enddo
+   call f%read('text', t, error)
+   is_right = .not.error%failed()
+   do j = 0, 14
+      write(name, '(A,I1,I1)') 't', j / 3, mod(j, 3)
+      is_right = is_right .and. t(j+1) == name
+   enddo
+   call check(is_right, 'texts that can grow to a limit '//trim(error%message))
+   call f%close
+   call f%open('src/tests/files/shared_version1.h5', error)
+   call f%read('numbers', five, error)
+   call check(.not.error%failed() .and. all(five == k_of([(j, j=0, 4)])), 'a datatype shared in version 1 '//trim(error%message))
+   call f%close
+   endsubroutine test_limits
 
    subroutine test_group(f, group, filename)
    !< Read the datasets with the same filters.

@@ -19,6 +19,7 @@ i/2 - 3: the Fortran tests compute the same values. The shape of rank r is the f
 
 from __future__ import annotations
 
+import struct
 from pathlib import Path
 
 import h5py
@@ -157,6 +158,51 @@ def fill_chunks(f: h5py.File) -> None:
         f.create_dataset("grows", data=values("I4P", (10, 7)), chunks=(4, 3), maxshape=(None, None))
 
 
+def fill_limits(f: h5py.File) -> None:
+    """Write datasets that can grow up to a limit: the index of their chunks has room for all they can have."""
+    data = values("I4P", (10, 7))
+    f.create_dataset("array", data=data, dtype="<i4", chunks=(4, 3), maxshape=(25, 20))
+    f.create_dataset("filtered", data=data, dtype="<i4", chunks=(4, 3), maxshape=(25, 20), compression="gzip")
+    f.create_dataset("pages", data=data, dtype="<i4", chunks=(4, 3), maxshape=(40, 1000))
+    texts = np.array([[f"t{i}{j}" for j in range(3)] for i in range(5)], dtype="S4").reshape(15)
+    f.create_dataset("text", data=texts, chunks=(4,), maxshape=(50,))
+    plist = h5py.h5p.create(h5py.h5p.DATASET_CREATE)
+    plist.set_chunk((4, 3))
+    plist.set_alloc_time(h5py.h5d.ALLOC_TIME_EARLY)
+    space = h5py.h5s.create_simple((10, 7), (25, 20))
+    d = h5py.h5d.create(f.id, b"early", h5py.h5t.STD_I32LE, space, plist)
+    d.write(h5py.h5s.ALL, h5py.h5s.ALL, data)
+
+
+def old_shared_file() -> None:
+    """Write a file with a dataset whose datatype is an object, told in version 1: no library since HDF5 1.4 writes it.
+
+    h5py writes the file, then the header of the dataset is written again, at the end, with the old message.
+    """
+    path = FILES / "shared_version1.h5"
+    with h5py.File(path, "w", libver=("earliest", "v108")) as f:
+        f["kind"] = np.dtype("<i4")
+        f.create_dataset("numbers", data=values("I4P", (5,)), dtype=f["kind"])
+        kind, old = (h5py.h5o.get_info(f[n].id).addr for n in ("kind", "numbers"))
+        data = f["numbers"].id.get_offset()
+    raw = bytearray(path.read_bytes())
+    raw += bytes(-len(raw) % 8)
+    messages = [
+        (1, 0, struct.pack("<BBB5xQ", 1, 1, 0, 5)),
+        (3, 2, struct.pack("<BB6xQQ", 1, 0, 0, kind)),
+        (5, 1, struct.pack("<BBBB4x", 2, 1, 2, 0)),
+        (8, 0, struct.pack("<BBQQ6x", 3, 1, data, 20)),
+    ]
+    body = b"".join(struct.pack("<HHB3x", number, len(m), flags) + m for number, flags, m in messages)
+    new = len(raw)
+    raw += struct.pack("<BBHII4x", 1, 0, len(messages), 1, len(body)) + body
+    at = [i for i in range(0, new, 8) if raw[i : i + 8] == struct.pack("<Q", old)]
+    assert len(at) == 1, "the address of the dataset is in its group only"
+    raw[at[0] : at[0] + 8] = struct.pack("<Q", new)
+    raw[40:48] = struct.pack("<Q", len(raw))  # end of the file
+    path.write_bytes(raw)
+
+
 def documentation_file() -> None:
     """Write the file that the examples of the documentation read, docs/examples/data/flow.h5."""
     path = FILES.parents[2] / "docs" / "examples" / "data" / "flow.h5"
@@ -174,6 +220,9 @@ def main() -> None:
     """Write every reference file."""
     documentation_file()
     FILES.mkdir(parents=True, exist_ok=True)
+    old_shared_file()
+    with h5py.File(FILES / "chunks_limits.h5", "w", libver=BOUNDS["superblock3"]) as f:
+        fill_limits(f)
     for name, libver in BOUNDS.items():
         path = FILES / f"{name}.h5"
         with h5py.File(path, "w", libver=libver) as f:

@@ -99,7 +99,7 @@ def walk(group, path, out):
             out[full] = ["group", attributes(obj)]
             if full.count("/") < 12:
                 walk(obj, full, out)
-        elif hasattr(obj, "dtype"):
+        elif hasattr(obj, "dtype") and hasattr(obj, "shape"):  # a datatype that is an object has no shape
             if obj.shape is None:
                 v = ["null"]
             elif is_text(obj) or getattr(obj.dtype, "names", None):

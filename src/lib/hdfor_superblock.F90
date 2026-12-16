@@ -1,14 +1,17 @@
 !< HDFor, the superblock: where a file starts.
 module hdfor_superblock
 !< HDFor, the superblock: where a file starts (HDF5 File Format Specification 3.0, section II.A).
-use hdfor_bytes, only : byte_cursor
+use hdfor_bytes, only : byte_cursor, UNDEFINED_ADDRESS
 use hdfor_context, only : hdf5_context
 use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_FORMAT, HDF5_ERROR_SIGNATURE, HDF5_ERROR_UNSUPPORTED
+use hdfor_header, only : object_header, read_header
 use hdfor_signature, only : find_signature
 use penf, only : I4P, I8P
 implicit none
 private
 public :: read_superblock
+
+integer(I4P), parameter :: MESSAGE_CACHE_IMAGE = 24_I4P !< Message of the image of the metadata cache.
 contains
    subroutine read_superblock(context, error)
    !< Find the superblock and take from it the sizes, the base address and the root group.
@@ -17,6 +20,8 @@ contains
    type(byte_cursor)                 :: c       !< Reader of the superblock.
    integer(I8P)                      :: offset  !< Byte where it is.
    integer(I8P)                      :: base    !< Base address it declares.
+   integer(I8P)                      :: extension !< Address of the header of its extension.
+   type(object_header)               :: more    !< The extension.
    integer(I8P)                      :: skipped !< A value not used.
    integer(I4P)                      :: version !< Its version.
 
@@ -26,6 +31,7 @@ contains
       call error%set(HDF5_ERROR_SIGNATURE, 'not an HDF5 file')
       return
    endif
+   extension = UNDEFINED_ADDRESS
    context%base = offset
    context%n = context%store%bytes() - offset
    call context%peek(0_I8P, 128_I8P, c, error)
@@ -50,7 +56,8 @@ contains
       call check_sizes
       if (error%failed()) return
       base = c%get_address(context%osize)
-      call c%skip(2_I8P * context%osize) ! extension, end of the file
+      extension = c%get_address(context%osize)
+      call c%skip(1_I8P * context%osize) ! end of the file
       context%root = c%get_address(context%osize)
       if (.not.c%short) call context%verify(c, c%at, 'superblock', error)
    case default
@@ -65,6 +72,12 @@ contains
          call error%set(HDF5_ERROR_FORMAT, 'damaged file: the base address is not in the file', offset)
          return
       endif
+   endif
+   if (extension == UNDEFINED_ADDRESS) return
+   call read_header(context, extension, more, error)
+   if (error%failed()) return
+   if (more%find(MESSAGE_CACHE_IMAGE) > 0_I4P) then
+      call error%set(HDF5_ERROR_UNSUPPORTED, 'a file with an image of the metadata cache', extension)
    endif
    contains
       subroutine check_sizes()

@@ -24,6 +24,7 @@ structure carries nothing a reader needs.
 | `superblock 2` | II.A | yes | yes |
 | `superblock 3` | II.A | yes | no |
 | `B-tree K`, `driver info 0`, `file space info 0`, `file space info 1`, `shared message table 0` | IV.A.2 | ignored | no |
+| `metadata cache image` | IV.A.2 | refused by name | no |
 
 A superblock may start at byte 0, 512, 1024 and so on, doubling. Version 3 is version 2 with flags for concurrent access,
 which HDFor does not need.

@@ -114,7 +114,8 @@ contains
 
    version = c%get(1)
    kind = c%get(1)
-   if (version == 1_I8P) call c%skip(6_I8P)
+   if (version == 1_I8P) call c%skip(6_I8P + context%lsize) ! it holds an entry of a group: the place of a name comes first
+   if (version == 1_I8P) kind = 2_I8P
    if (version == 3_I8P .and. kind /= 2_I8P) then
       call error%set(HDF5_ERROR_UNSUPPORTED, 'a datatype in the heap of shared messages', c%address)
       return
@@ -254,6 +255,7 @@ contains
    integer(I4P)                     :: i      !< Counter.
 
    source%chunks%rank = source%shape%rank
+   source%chunks%most(1:source%shape%rank) = source%shape%most(1:source%shape%rank)
    if (listed /= source%shape%rank + 1_I4P .or. width < 1_I4P .or. width > 8_I4P .or. source%shape%rank < 1_I4P) then
       call error%set(HDF5_ERROR_FORMAT, 'damaged file: the chunks of a dataset', c%address)
       return
@@ -570,6 +572,8 @@ contains
       text%rank = source%chunks%rank + 1_I4P
       text%dims(1) = source%element%n
       text%dims(2:text%rank) = source%chunks%dims(1:source%chunks%rank)
+      text%most(1) = source%element%n
+      text%most(2:text%rank) = source%chunks%most(1:source%chunks%rank)
       call chunk_values_I1P(context, text, [source%element%n, source%shape%dims(1:source%shape%rank)], bytes, n, 0_I1P, error)
    elseif (source%layout == IN_MEMORY) then
       if (size(source%bytes, kind=I8P) < n) then

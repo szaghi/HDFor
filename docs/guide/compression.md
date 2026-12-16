@@ -48,8 +48,8 @@ The others, szip, LZF, nbit, scale-offset and those of plugins, are refused by n
 of the dataset.
 
 The chunks of a dataset are listed by an index, and HDF5 has several. HDFor reads that of the older formats and, of the new one, those
-of the datasets with a fixed shape. A dataset that can grow, written in the new format (`libver='latest'` in h5py), is refused;
-the same in the format that h5py and the library use unless told otherwise is read.
+of the datasets with a fixed shape or able to grow up to a limit. One that can grow without limit, written in the new format
+(`libver='latest'` in h5py), is refused; the same in the format that h5py and the library use unless told otherwise is read.
 
 ::: warning What a checksum covers
 The index of the older formats has no checksum. Fletcher-32 finds a damaged chunk, but a damaged index can make chunks

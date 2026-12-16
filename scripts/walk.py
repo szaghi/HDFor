@@ -46,6 +46,7 @@ MESSAGES = {
     0x12: "modification time",
     0x13: "B-tree K",
     0x14: "driver info",
+    0x18: "metadata cache image",
     0x15: "attribute info",
     0x16: "reference count",
     0x17: "file space info",
@@ -148,6 +149,7 @@ class Walker:
         self.problems: list[str] = []
         self.blocks: list[tuple[int, int, int, int, str]] = []
         self.seen: set[int] = set()
+        self.only_contract = False  # leave out the chunk index of a dataset whose filters HDFor refuses
         self.base = 0
         self.osize = self.lsize = 8
         self.undefined = -1
@@ -262,8 +264,7 @@ class Walker:
     def messages(self, messages: list[tuple[int, int, bytes]]) -> list[int]:
         """Walk the messages of a header; return the addresses of the headers it links."""
         links: list[int] = []
-        rank, element, filtered = 0, 0, False
-        dims: list[int] = []
+        rank, refused = 0, False
         layout = b""
         for kind, flags, body in messages:
             name = MESSAGES.get(kind, f"message {kind}")
@@ -273,15 +274,13 @@ class Walker:
             if kind in (0x0, 0x10, 0x11, 0x12, 0x16, 0xD, 0xE, 0x13):
                 self.found[name] += 1
             elif kind == 0x1:
-                dims = self.dataspace(body)
-                rank = len(dims)
+                rank = len(self.dataspace(body))
             elif kind == 0x3:
                 self.datatype(body)
-                element = int.from_bytes(body[4:8], "little")
             elif kind == 0x8:
                 layout = body
             elif kind == 0xB:
-                filtered = self.filters(body)
+                refused = self.filters(body)
             elif kind == 0xC:
                 self.attribute(body)
             elif kind == 0x4:
@@ -306,7 +305,7 @@ class Walker:
                     for message in self.dense(heap, tree, 8, 0, 8):
                         self.attribute(message)
         if layout:
-            self.layout(layout, dims, rank, element, filtered)
+            self.layout(layout, rank, refused and self.only_contract)
         return links
 
     def dataspace(self, body: bytes) -> list[int]:
@@ -342,10 +341,11 @@ class Walker:
         self.dataspace(c.take(s))
 
     def filters(self, body: bytes) -> bool:
-        """Count the filters of a pipeline."""
+        """Count the filters of a pipeline; return whether HDFor refuses one of them."""
         version, n = body[0], body[1]
         self.found[f"filters {version}"] += 1
         c = Cursor(body, 8 if version == 1 else 2)
+        refused = False
         for _ in range(n):
             number = c.u(2)
             length = c.u(2) if version == 1 or number >= 256 else 0
@@ -356,7 +356,8 @@ class Walker:
             if version == 1 and values % 2:
                 c.take(4)
             self.found[f"filter {FILTERS.get(number, number)}"] += 1
-        return n > 0
+            refused |= number > 3
+        return refused
 
     def link(self, body: bytes) -> list[int]:
         """Count a link; return the address of a hard one."""
@@ -561,7 +562,7 @@ class Walker:
 
     # raw data
 
-    def layout(self, body: bytes, dims: list[int], rank: int, element: int, filtered: bool) -> None:
+    def layout(self, body: bytes, rank: int, is_left_out: bool) -> None:
         """Count the layout of a dataset and walk its chunk index."""
         version = body[0]
         if version < 3:
@@ -573,7 +574,7 @@ class Walker:
             return
         name = ("compact", "contiguous", "chunked", "virtual")[kind]
         self.found[f"layout {version} {name}"] += 1
-        if kind != 2:
+        if kind != 2 or is_left_out:
             return
         if version < 3:
             tree, c = Cursor(body, 8).u(self.osize), None

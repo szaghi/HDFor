@@ -3,7 +3,7 @@ module hdfor_datatype
 !< HDFor, the kinds and the shapes of the data (HDF5 File Format Specification 3.0, sections IV.A.2.b and IV.A.2.d).
 !<
 !< The shape of an array is kept as Fortran sees it: the first dimension is the one that varies fastest, the last of the file.
-use hdfor_bytes, only : byte_cursor, byte_writer
+use hdfor_bytes, only : byte_cursor, byte_writer, UNDEFINED_ADDRESS
 use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_FORMAT, HDF5_ERROR_UNSUPPORTED
 use penf, only : I4P, I8P
 implicit none
@@ -30,6 +30,7 @@ type :: data_shape
    !< The shape of an array.
    integer(I4P) :: rank = 0_I4P            !< Its rank.
    integer(I8P) :: dims(RANK_MAX) = 1_I8P  !< Its dimensions, the fastest first.
+   integer(I8P) :: most(RANK_MAX) = 1_I8P  !< What they can grow to, `UNDEFINED_ADDRESS` if without limit.
    integer(I8P) :: n = 1_I8P               !< Its elements.
    logical      :: is_null = .false.       !< It has no elements and no shape.
 endtype data_shape
@@ -167,11 +168,12 @@ contains
    integer(I8P)                     :: version !< Version of the message.
    integer(I8P)                     :: rank    !< The rank.
    integer(I8P)                     :: kind    !< Scalar, simple or null.
+   integer(I8P)                     :: flags   !< Flags of the message.
    integer(I4P)                     :: i       !< Counter.
 
    version = c%get(1)
    rank = c%get(1)
-   call c%skip(1_I8P)
+   flags = c%get(1)
    kind = min(1_I8P, rank)
    if (version == 2_I8P) then
       kind = c%get(1)
@@ -191,6 +193,13 @@ contains
       shape_%dims(i) = c%get(lsize)
       if (shape_%dims(i) < 0_I8P) c%short = .true.
    enddo
+   shape_%most = shape_%dims
+   if (btest(flags, 0)) then
+      do i = shape_%rank, 1_I4P, -1_I4P
+         shape_%most(i) = c%get_address(lsize) ! all the bits set, as in an address, means without limit
+         if (shape_%most(i) /= UNDEFINED_ADDRESS .and. shape_%most(i) < shape_%dims(i)) c%short = .true.
+      enddo
+   endif
    shape_%is_null = kind == 2_I8P
    if (shape_%is_null) shape_%n = 0_I8P
    do i = 1_I4P, shape_%rank

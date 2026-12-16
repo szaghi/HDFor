@@ -28,6 +28,7 @@ type :: chunk_layout
    integer(I4P)          :: rank = 0_I4P                 !< Rank of the dataset.
    logical               :: is_text = .false.            !< The first dimension is that of the characters of a text.
    integer(I8P)          :: dims(CHUNK_RANK_MAX) = 1_I8P !< Dimensions of a chunk, the fastest first.
+   integer(I8P)          :: most(CHUNK_RANK_MAX) = 1_I8P !< Dimensions that the dataset can grow to.
    integer(I4P)          :: kind = INDEX_BTREE           !< How the chunks are listed.
    integer(I8P)          :: address = UNDEFINED_ADDRESS  !< Address of the list, or of the only chunk, or of the first.
    integer(I8P)          :: bytes = 0_I8P                !< Bytes of the only chunk, if it has filters.
@@ -42,6 +43,8 @@ type :: chunk_list
    integer(I8P), allocatable :: bytes(:)     !< Their bytes in the file.
    integer(I8P), allocatable :: mask(:)      !< Filters left out for each.
    integer(I8P), allocatable :: first(:,:)   !< Elements before each, along each dimension.
+   integer(I8P), allocatable :: slot(:)      !< Chunks before each in an index with room for all the dataset can have.
+   integer(I8P)              :: slots = 0_I8P !< Chunks that the dataset can have.
 endtype chunk_list
 contains
    subroutine list_chunks(context, layout, dims, width, list, error)
@@ -82,6 +85,8 @@ contains
    enddo
    list%mask = 0_I8P
    list%bytes = bytes
+   if (layout%kind /= INDEX_SINGLE) call number_slots
+   if (error%failed()) return
    select case(layout%kind)
    case(INDEX_SINGLE)
       list%address = layout%address
@@ -92,7 +97,7 @@ contains
       endif
    case(INDEX_IMPLICIT)
       do i = 1_I8P, total
-         list%address(i) = layout%address + (i - 1_I8P) * bytes
+         list%address(i) = layout%address + list%slot(i) * bytes
       enddo
    case default
       call list_fixed(context, layout, list, error)
@@ -111,6 +116,35 @@ contains
          left = left / grid(k)
       enddo
       endsubroutine place
+
+      subroutine number_slots()
+      !< Number the chunks as in the dataset grown to its limits: so they are in the indexes that have room for all of them.
+      integer(I8P) :: step !< Chunks between two of a dimension.
+      integer(I8P) :: most !< Chunks along a dimension.
+      integer(I4P) :: k    !< Counter.
+      integer(I8P) :: j    !< Counter.
+
+      allocate(list%slot(total))
+      list%slot = 0_I8P
+      step = 1_I8P
+      do k = 1_I4P, r
+         if (layout%most(k) < dims(k)) then ! without limit: such a dataset has another index
+            call error%set(HDF5_ERROR_FORMAT, 'damaged file: the index of the chunks is not for a dataset that can grow', &
+                           layout%address)
+            return
+         endif
+         do j = 1_I8P, total
+            list%slot(j) = list%slot(j) + list%first(k,j) / layout%dims(k) * step
+         enddo
+         most = layout%most(k) / layout%dims(k) + min(1_I8P, mod(layout%most(k), layout%dims(k)))
+         if (most > ishft(huge(1_I8P), -8) / (step * bytes)) then
+            call error%set(HDF5_ERROR_FORMAT, 'damaged file: more chunks than a file can hold', layout%address)
+            return
+         endif
+         step = step * max(1_I8P, most)
+      enddo
+      list%slots = step
+      endsubroutine number_slots
    endsubroutine list_chunks
 
    recursive subroutine list_btree(context, layout, address, level, list, error)
@@ -235,6 +269,7 @@ contains
    integer(I8P)                      :: mapped   !< Bytes that tell which pages are there.
    integer(I8P)                      :: first    !< Entries before a page.
    integer(I8P)                      :: i        !< Counter.
+   integer(I8P)                      :: next     !< Next chunk of the list: their slots grow.
    logical                           :: is_wrong !< The numbers contradict each other.
 
    n = 8_I8P + context%lsize + context%osize
@@ -249,7 +284,7 @@ contains
    count = c%get(context%lsize)
    where = c%get_address(context%osize)
    n = merge(entry_ - context%osize - 4_I8P, 8_I8P, client == 1_I8P) ! bytes of the size of a chunk
-   is_wrong = is_wrong .or. page > 31_I8P .or. count /= list%n .or. n < 1_I8P .or. n > 8_I8P .or. client > 1_I8P .or. &
+   is_wrong = is_wrong .or. page > 31_I8P .or. count /= list%slots .or. n < 1_I8P .or. n > 8_I8P .or. client > 1_I8P .or. &
               (client == 1_I8P .neqv. layout%filters%n > 0_I4P)
    if (is_wrong) then
       call error%set(HDF5_ERROR_FORMAT, 'damaged file: the array of the chunks', layout%address)
@@ -263,8 +298,8 @@ contains
       call context%load(where, head + count * entry_ + 4_I8P, c, error)
       call context%verify(c, head + count * entry_, 'array of the chunks', error)
       if (error%failed()) return
-      c%at = head
-      do i = 1_I8P, count
+      do i = 1_I8P, list%n
+         c%at = head + list%slot(i) * entry_
          call get_entry(i)
       enddo
       return
@@ -279,13 +314,20 @@ contains
       is_there(i+1) = btest(c%b(head+i/8+1), int(7_I8P - mod(i, 8_I8P), I4P))
    enddo
    where = where + head + mapped + 4_I8P
+   next = 1_I8P
    do first = 0_I8P, count - 1_I8P, page
       n = min(page, count - first) * entry_
-      if (is_there(first/page+1)) then
+      i = next
+      do while (next <= list%n)
+         if (list%slot(next) >= first + page) exit
+         next = next + 1_I8P
+      enddo
+      if (is_there(first/page+1) .and. next > i) then
          call context%load(where, n + 4_I8P, c, error)
          call context%verify(c, n, 'page of the array of the chunks', error)
          if (error%failed()) return
-         do i = first + 1_I8P, first + n / entry_
+         do i = i, next - 1_I8P
+            c%at = (list%slot(i) - first) * entry_
             call get_entry(i)
          enddo
       endif
