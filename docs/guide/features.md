@@ -13,7 +13,7 @@ the format, one by one.
 | Recognize an HDF5 file, user blocks included | done: [`is_hdf5`](./quickstart) |
 | Open files of both families, the older layout (symbol tables) and the newer one (checksummed headers), and list their groups | done: [Reading a file](./reading) |
 | Read datasets and attributes of rank 0 to 7: integers of 1, 2, 4 and 8 bytes, reals of 4 and 8 bytes, in either byte order; fixed-length text | done: [Reading a file](./reading) |
-| Write files, the metadata checksummed: datasets | planned, 3.1 |
+| Write files, the metadata checksummed: datasets of the same kinds and ranks | done: [Writing a file](./writing) |
 | Write groups, attributes, fixed-length text | planned, 3.2 |
 | Chunked datasets, shuffle, deflate, Fletcher-32 | planned, 4.1 and 4.2 |
 | Damaged files refused with an error | planned, 5.1 |

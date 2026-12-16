@@ -8,12 +8,14 @@ use hdfor_context, only : hdf5_context
 use hdfor_dataset, only : attribute_names, attribute_source, data_source, dataset_source, source_bytes, &
                           source_values_I1P, source_values_I2P, source_values_I4P, source_values_I8P, &
                           source_values_R4P, source_values_R8P
+use hdfor_datatype, only : data_shape
 use hdfor_error, only : conclude, hdf5_error, text_of, HDF5_ERROR_KIND, HDF5_ERROR_MEMORY, HDF5_ERROR_NOT_FOUND, &
                         HDF5_ERROR_RANK, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE, HDF5_ERROR_UNSUPPORTED, HDF5_OK
 use hdfor_group, only : is_group, link_names, resolve
 use hdfor_header, only : object_header, read_header, MESSAGE_LAYOUT
 use hdfor_store, only : stream_store
 use hdfor_superblock, only : read_superblock
+use hdfor_writer, only : hdf5_writer
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
 implicit none
 private
@@ -21,16 +23,21 @@ public :: hdf5_file
 
 integer(I4P), parameter :: CLOSED  = 0_I4P !< The file is not open.
 integer(I4P), parameter :: READING = 1_I4P !< The file is open to be read.
+integer(I4P), parameter :: WRITING = 2_I4P !< The file is open to be written.
 
 type :: hdf5_file
    !< An HDF5 file.
    private
    integer(I4P)       :: state = CLOSED !< What the file is open for.
    type(hdf5_context) :: context        !< The file being read.
+   type(hdf5_writer)  :: writer         !< The file being written.
    contains
       procedure, pass(self) :: attribute_names => file_attribute_names !< Return the names of the attributes of an object.
       procedure, pass(self) :: close   !< Close the file.
+      procedure, pass(self) :: create  !< Create a file, to write it.
+      procedure, pass(self) :: create_group !< Create a group, and those above it.
       procedure, pass(self) :: dims    !< Return the dimensions of a dataset or of an attribute.
+      procedure, pass(self) :: flush   !< Make what was written so far readable.
       procedure, pass(self) :: has     !< Return true if there is an object at a path.
       procedure, pass(self) :: kind_of !< Return what an object is.
       procedure, pass(self) :: names   !< Return the names of what a group holds.
@@ -131,6 +138,57 @@ type :: hdf5_file
                  read_allocatable_I1P_7D, &
                  read_allocatable_text_0D, &
                  read_allocatable_text_1D !< Read a dataset or an attribute into a variable that takes its shape.
+      generic :: write => &
+                 write_R8P_0D, &
+                 write_R8P_1D, &
+                 write_R8P_2D, &
+                 write_R8P_3D, &
+                 write_R8P_4D, &
+                 write_R8P_5D, &
+                 write_R8P_6D, &
+                 write_R8P_7D, &
+                 write_R4P_0D, &
+                 write_R4P_1D, &
+                 write_R4P_2D, &
+                 write_R4P_3D, &
+                 write_R4P_4D, &
+                 write_R4P_5D, &
+                 write_R4P_6D, &
+                 write_R4P_7D, &
+                 write_I8P_0D, &
+                 write_I8P_1D, &
+                 write_I8P_2D, &
+                 write_I8P_3D, &
+                 write_I8P_4D, &
+                 write_I8P_5D, &
+                 write_I8P_6D, &
+                 write_I8P_7D, &
+                 write_I4P_0D, &
+                 write_I4P_1D, &
+                 write_I4P_2D, &
+                 write_I4P_3D, &
+                 write_I4P_4D, &
+                 write_I4P_5D, &
+                 write_I4P_6D, &
+                 write_I4P_7D, &
+                 write_I2P_0D, &
+                 write_I2P_1D, &
+                 write_I2P_2D, &
+                 write_I2P_3D, &
+                 write_I2P_4D, &
+                 write_I2P_5D, &
+                 write_I2P_6D, &
+                 write_I2P_7D, &
+                 write_I1P_0D, &
+                 write_I1P_1D, &
+                 write_I1P_2D, &
+                 write_I1P_3D, &
+                 write_I1P_4D, &
+                 write_I1P_5D, &
+                 write_I1P_6D, &
+                 write_I1P_7D, &
+                 write_text_0D, &
+                 write_text_1D !< Write a dataset or an attribute.
       procedure, pass(self), private :: locate  !< Find an object and read its header.
       procedure, pass(self), private :: prepare !< Find the data of a dataset or of an attribute.
       procedure, pass(self), private :: read_R8P_0D !< Read, kind R8P, rank 0.
@@ -227,6 +285,56 @@ type :: hdf5_file
       procedure, pass(self), private :: read_allocatable_I1P_7D !< Read into an allocatable, kind I1P, rank 7.
       procedure, pass(self), private :: read_allocatable_text_0D !< Read into an allocatable, text, rank 0.
       procedure, pass(self), private :: read_allocatable_text_1D !< Read into an allocatable, text, rank 1.
+      procedure, pass(self), private :: write_R8P_0D !< Write, kind R8P, rank 0.
+      procedure, pass(self), private :: write_R8P_1D !< Write, kind R8P, rank 1.
+      procedure, pass(self), private :: write_R8P_2D !< Write, kind R8P, rank 2.
+      procedure, pass(self), private :: write_R8P_3D !< Write, kind R8P, rank 3.
+      procedure, pass(self), private :: write_R8P_4D !< Write, kind R8P, rank 4.
+      procedure, pass(self), private :: write_R8P_5D !< Write, kind R8P, rank 5.
+      procedure, pass(self), private :: write_R8P_6D !< Write, kind R8P, rank 6.
+      procedure, pass(self), private :: write_R8P_7D !< Write, kind R8P, rank 7.
+      procedure, pass(self), private :: write_R4P_0D !< Write, kind R4P, rank 0.
+      procedure, pass(self), private :: write_R4P_1D !< Write, kind R4P, rank 1.
+      procedure, pass(self), private :: write_R4P_2D !< Write, kind R4P, rank 2.
+      procedure, pass(self), private :: write_R4P_3D !< Write, kind R4P, rank 3.
+      procedure, pass(self), private :: write_R4P_4D !< Write, kind R4P, rank 4.
+      procedure, pass(self), private :: write_R4P_5D !< Write, kind R4P, rank 5.
+      procedure, pass(self), private :: write_R4P_6D !< Write, kind R4P, rank 6.
+      procedure, pass(self), private :: write_R4P_7D !< Write, kind R4P, rank 7.
+      procedure, pass(self), private :: write_I8P_0D !< Write, kind I8P, rank 0.
+      procedure, pass(self), private :: write_I8P_1D !< Write, kind I8P, rank 1.
+      procedure, pass(self), private :: write_I8P_2D !< Write, kind I8P, rank 2.
+      procedure, pass(self), private :: write_I8P_3D !< Write, kind I8P, rank 3.
+      procedure, pass(self), private :: write_I8P_4D !< Write, kind I8P, rank 4.
+      procedure, pass(self), private :: write_I8P_5D !< Write, kind I8P, rank 5.
+      procedure, pass(self), private :: write_I8P_6D !< Write, kind I8P, rank 6.
+      procedure, pass(self), private :: write_I8P_7D !< Write, kind I8P, rank 7.
+      procedure, pass(self), private :: write_I4P_0D !< Write, kind I4P, rank 0.
+      procedure, pass(self), private :: write_I4P_1D !< Write, kind I4P, rank 1.
+      procedure, pass(self), private :: write_I4P_2D !< Write, kind I4P, rank 2.
+      procedure, pass(self), private :: write_I4P_3D !< Write, kind I4P, rank 3.
+      procedure, pass(self), private :: write_I4P_4D !< Write, kind I4P, rank 4.
+      procedure, pass(self), private :: write_I4P_5D !< Write, kind I4P, rank 5.
+      procedure, pass(self), private :: write_I4P_6D !< Write, kind I4P, rank 6.
+      procedure, pass(self), private :: write_I4P_7D !< Write, kind I4P, rank 7.
+      procedure, pass(self), private :: write_I2P_0D !< Write, kind I2P, rank 0.
+      procedure, pass(self), private :: write_I2P_1D !< Write, kind I2P, rank 1.
+      procedure, pass(self), private :: write_I2P_2D !< Write, kind I2P, rank 2.
+      procedure, pass(self), private :: write_I2P_3D !< Write, kind I2P, rank 3.
+      procedure, pass(self), private :: write_I2P_4D !< Write, kind I2P, rank 4.
+      procedure, pass(self), private :: write_I2P_5D !< Write, kind I2P, rank 5.
+      procedure, pass(self), private :: write_I2P_6D !< Write, kind I2P, rank 6.
+      procedure, pass(self), private :: write_I2P_7D !< Write, kind I2P, rank 7.
+      procedure, pass(self), private :: write_I1P_0D !< Write, kind I1P, rank 0.
+      procedure, pass(self), private :: write_I1P_1D !< Write, kind I1P, rank 1.
+      procedure, pass(self), private :: write_I1P_2D !< Write, kind I1P, rank 2.
+      procedure, pass(self), private :: write_I1P_3D !< Write, kind I1P, rank 3.
+      procedure, pass(self), private :: write_I1P_4D !< Write, kind I1P, rank 4.
+      procedure, pass(self), private :: write_I1P_5D !< Write, kind I1P, rank 5.
+      procedure, pass(self), private :: write_I1P_6D !< Write, kind I1P, rank 6.
+      procedure, pass(self), private :: write_I1P_7D !< Write, kind I1P, rank 7.
+      procedure, pass(self), private :: write_text_0D !< Write, text, rank 0.
+      procedure, pass(self), private :: write_text_1D !< Write, text, rank 1.
 endtype hdf5_file
 contains
    subroutine open(self, filename, error)
@@ -245,13 +353,64 @@ contains
    call conclude(failure, error)
    endsubroutine open
 
+   subroutine create(self, filename, error)
+   !< Create a file, to write it. An old one of the same name is replaced.
+   class(hdf5_file), intent(inout)         :: self     !< The file.
+   character(*),     intent(in)            :: filename !< Its name.
+   type(hdf5_error), intent(out), optional :: error    !< The error.
+   type(hdf5_error)                        :: failure  !< The error, local var.
+
+   call self%close(failure)
+   allocate(stream_store :: self%writer%store)
+   call self%writer%store%create(filename, failure)
+   call self%writer%start
+   self%state = WRITING
+   if (failure%failed()) call discard(self)
+   call conclude(failure, error)
+   endsubroutine create
+
+   subroutine flush(self, error)
+   !< Make what was written so far readable, if the program does not reach `close`.
+   class(hdf5_file), intent(inout)         :: self    !< The file.
+   type(hdf5_error), intent(out), optional :: error   !< The error.
+   type(hdf5_error)                        :: failure !< The error, local var.
+
+   call check_writing(self, failure)
+   call self%writer%finish(failure)
+   call conclude(failure, error)
+   endsubroutine flush
+
+   subroutine check_writing(self, error)
+   !< Check that the file is open to be written.
+   class(hdf5_file), intent(in)    :: self  !< The file.
+   type(hdf5_error), intent(inout) :: error !< The error.
+
+   if (self%state /= WRITING) call error%set(HDF5_ERROR_STATE, 'the file is not open to be written')
+   endsubroutine check_writing
+
+   subroutine create_group(self, path, error)
+   !< Create a group, and those above it. It is not an error if it exists.
+   class(hdf5_file), intent(inout)         :: self    !< The file.
+   character(*),     intent(in)            :: path    !< Path of the group.
+   type(hdf5_error), intent(out), optional :: error   !< The error.
+   type(hdf5_error)                        :: failure !< The error, local var.
+
+   call check_writing(self, failure)
+   if (.not.failure%failed()) call self%writer%add_group(path, failure)
+   call conclude(failure, error)
+   endsubroutine create_group
+
    subroutine close(self, error)
-   !< Close the file. It is not an error if it is closed.
+   !< Close the file. It is not an error if it is closed. The metadata of a file being written are written here.
    class(hdf5_file), intent(inout)         :: self    !< The file.
    type(hdf5_error), intent(out), optional :: error   !< The error.
    type(hdf5_error)                        :: failure !< The error, local var.
 
    if (self%state == READING) call self%context%store%close(failure)
+   if (self%state == WRITING) then
+      call self%writer%finish(failure)
+      call self%writer%store%close(failure)
+   endif
    call discard(self)
    call conclude(failure, error)
    endsubroutine close
@@ -266,6 +425,11 @@ contains
       call self%context%store%close(ignored)
       deallocate(self%context%store)
    endif
+   if (allocated(self%writer%store)) then
+      call self%writer%store%close(ignored)
+      deallocate(self%writer%store)
+   endif
+   if (allocated(self%writer%nodes)) deallocate(self%writer%nodes)
    self%state = CLOSED
    endsubroutine discard
 
@@ -342,6 +506,11 @@ contains
    type(data_source)                       :: source    !< Data of the attribute.
    type(hdf5_error)                        :: failure   !< The error, local var.
 
+   if (self%state == WRITING .and. .not.present(attribute)) then
+      has = self%writer%find(path) > 0_I4P
+      call conclude(failure, error)
+      return
+   endif
    call self%locate(path, header, failure)
    if (present(attribute)) call attribute_source(self%context, header, attribute, source, failure)
    has = .not.failure%failed()
@@ -669,4 +838,108 @@ contains
 #define READ_ALLOCATABLE_6D read_allocatable_I1P_6D
 #define READ_ALLOCATABLE_7D read_allocatable_I1P_7D
 #include "hdfor_file_read.INC"
+
+   subroutine write_text_0D(self, path, x, error, attribute)
+   !< Write a text.
+   class(hdf5_file), intent(inout)         :: self      !< The file.
+   character(*),     intent(in)            :: path      !< Path of the object.
+   character(*),     intent(in)            :: x         !< The text.
+   type(hdf5_error), intent(out), optional :: error     !< The error.
+   character(*),     intent(in),  optional :: attribute !< Name of the attribute to write in its place.
+   type(hdf5_error)                        :: failure   !< The error, local var.
+
+   call check_writing(self, failure)
+   call self%writer%write_text(path, shape_of([integer(I8P) ::]), [x], failure, attribute)
+   call conclude(failure, error)
+   endsubroutine write_text_0D
+
+   subroutine write_text_1D(self, path, x, error, attribute)
+   !< Write an array of text.
+   class(hdf5_file), intent(inout)         :: self      !< The file.
+   character(*),     intent(in)            :: path      !< Path of the object.
+   character(*),     intent(in)            :: x(:)      !< The texts.
+   type(hdf5_error), intent(out), optional :: error     !< The error.
+   character(*),     intent(in),  optional :: attribute !< Name of the attribute to write in its place.
+   type(hdf5_error)                        :: failure   !< The error, local var.
+
+   call check_writing(self, failure)
+   call self%writer%write_text(path, shape_of(shape(x, kind=I8P)), x, failure, attribute)
+   call conclude(failure, error)
+   endsubroutine write_text_1D
+
+   pure function shape_of(dims) result(shape_)
+   !< Return the shape of given dimensions.
+   integer(I8P), intent(in) :: dims(:) !< The dimensions.
+   type(data_shape)         :: shape_  !< The shape.
+
+   shape_%rank = size(dims, kind=I4P)
+   shape_%dims(1:shape_%rank) = dims
+   shape_%n = product(dims)
+   endfunction shape_of
+#define VARTYPE real(R8P)
+#define WRITER_WRITE write_R8P
+#define WRITE_0D write_R8P_0D
+#define WRITE_1D write_R8P_1D
+#define WRITE_2D write_R8P_2D
+#define WRITE_3D write_R8P_3D
+#define WRITE_4D write_R8P_4D
+#define WRITE_5D write_R8P_5D
+#define WRITE_6D write_R8P_6D
+#define WRITE_7D write_R8P_7D
+#include "hdfor_file_write.INC"
+#define VARTYPE real(R4P)
+#define WRITER_WRITE write_R4P
+#define WRITE_0D write_R4P_0D
+#define WRITE_1D write_R4P_1D
+#define WRITE_2D write_R4P_2D
+#define WRITE_3D write_R4P_3D
+#define WRITE_4D write_R4P_4D
+#define WRITE_5D write_R4P_5D
+#define WRITE_6D write_R4P_6D
+#define WRITE_7D write_R4P_7D
+#include "hdfor_file_write.INC"
+#define VARTYPE integer(I8P)
+#define WRITER_WRITE write_I8P
+#define WRITE_0D write_I8P_0D
+#define WRITE_1D write_I8P_1D
+#define WRITE_2D write_I8P_2D
+#define WRITE_3D write_I8P_3D
+#define WRITE_4D write_I8P_4D
+#define WRITE_5D write_I8P_5D
+#define WRITE_6D write_I8P_6D
+#define WRITE_7D write_I8P_7D
+#include "hdfor_file_write.INC"
+#define VARTYPE integer(I4P)
+#define WRITER_WRITE write_I4P
+#define WRITE_0D write_I4P_0D
+#define WRITE_1D write_I4P_1D
+#define WRITE_2D write_I4P_2D
+#define WRITE_3D write_I4P_3D
+#define WRITE_4D write_I4P_4D
+#define WRITE_5D write_I4P_5D
+#define WRITE_6D write_I4P_6D
+#define WRITE_7D write_I4P_7D
+#include "hdfor_file_write.INC"
+#define VARTYPE integer(I2P)
+#define WRITER_WRITE write_I2P
+#define WRITE_0D write_I2P_0D
+#define WRITE_1D write_I2P_1D
+#define WRITE_2D write_I2P_2D
+#define WRITE_3D write_I2P_3D
+#define WRITE_4D write_I2P_4D
+#define WRITE_5D write_I2P_5D
+#define WRITE_6D write_I2P_6D
+#define WRITE_7D write_I2P_7D
+#include "hdfor_file_write.INC"
+#define VARTYPE integer(I1P)
+#define WRITER_WRITE write_I1P
+#define WRITE_0D write_I1P_0D
+#define WRITE_1D write_I1P_1D
+#define WRITE_2D write_I1P_2D
+#define WRITE_3D write_I1P_3D
+#define WRITE_4D write_I1P_4D
+#define WRITE_5D write_I1P_5D
+#define WRITE_6D write_I1P_6D
+#define WRITE_7D write_I1P_7D
+#include "hdfor_file_write.INC"
 endmodule hdfor_file

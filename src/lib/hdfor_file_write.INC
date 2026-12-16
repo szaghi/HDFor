@@ -1,0 +1,123 @@
+
+   ! HDFor, the writes of a file, for one kind (VARTYPE, WRITER_WRITE) and each rank
+   subroutine WRITE_0D(self, path, x, error, attribute)
+   !< Write a dataset, or an attribute, rank 0.
+   class(hdf5_file), intent(inout)         :: self      !< The file.
+   character(*),     intent(in)            :: path      !< Path of the object.
+   VARTYPE,          intent(in)            :: x         !< Its value.
+   type(hdf5_error), intent(out), optional :: error     !< The error.
+   character(*),     intent(in),  optional :: attribute !< Name of the attribute to write in its place.
+   type(hdf5_error)                        :: failure   !< The error, local var.
+
+   call check_writing(self, failure)
+   call self%writer%WRITER_WRITE(path, shape_of([integer(I8P) ::]), [x], 1_I8P, failure, attribute)
+   call conclude(failure, error)
+   endsubroutine WRITE_0D
+
+   subroutine WRITE_1D(self, path, x, error, attribute)
+   !< Write a dataset, or an attribute, rank 1.
+   class(hdf5_file),    intent(inout)         :: self      !< The file.
+   character(*),        intent(in)            :: path      !< Path of the object.
+   VARTYPE, contiguous, intent(in)            :: x(:) !< Its values.
+   type(hdf5_error),    intent(out), optional :: error     !< The error.
+   character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
+   type(hdf5_error)                           :: failure   !< The error, local var.
+
+   call check_writing(self, failure)
+   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute)
+   call conclude(failure, error)
+   endsubroutine WRITE_1D
+
+   subroutine WRITE_2D(self, path, x, error, attribute)
+   !< Write a dataset, or an attribute, rank 2.
+   class(hdf5_file),    intent(inout)         :: self      !< The file.
+   character(*),        intent(in)            :: path      !< Path of the object.
+   VARTYPE, contiguous, intent(in)            :: x(:,:) !< Its values.
+   type(hdf5_error),    intent(out), optional :: error     !< The error.
+   character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
+   type(hdf5_error)                           :: failure   !< The error, local var.
+
+   call check_writing(self, failure)
+   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute)
+   call conclude(failure, error)
+   endsubroutine WRITE_2D
+
+   subroutine WRITE_3D(self, path, x, error, attribute)
+   !< Write a dataset, or an attribute, rank 3.
+   class(hdf5_file),    intent(inout)         :: self      !< The file.
+   character(*),        intent(in)            :: path      !< Path of the object.
+   VARTYPE, contiguous, intent(in)            :: x(:,:,:) !< Its values.
+   type(hdf5_error),    intent(out), optional :: error     !< The error.
+   character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
+   type(hdf5_error)                           :: failure   !< The error, local var.
+
+   call check_writing(self, failure)
+   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute)
+   call conclude(failure, error)
+   endsubroutine WRITE_3D
+
+   subroutine WRITE_4D(self, path, x, error, attribute)
+   !< Write a dataset, or an attribute, rank 4.
+   class(hdf5_file),    intent(inout)         :: self      !< The file.
+   character(*),        intent(in)            :: path      !< Path of the object.
+   VARTYPE, contiguous, intent(in)            :: x(:,:,:,:) !< Its values.
+   type(hdf5_error),    intent(out), optional :: error     !< The error.
+   character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
+   type(hdf5_error)                           :: failure   !< The error, local var.
+
+   call check_writing(self, failure)
+   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute)
+   call conclude(failure, error)
+   endsubroutine WRITE_4D
+
+   subroutine WRITE_5D(self, path, x, error, attribute)
+   !< Write a dataset, or an attribute, rank 5.
+   class(hdf5_file),    intent(inout)         :: self      !< The file.
+   character(*),        intent(in)            :: path      !< Path of the object.
+   VARTYPE, contiguous, intent(in)            :: x(:,:,:,:,:) !< Its values.
+   type(hdf5_error),    intent(out), optional :: error     !< The error.
+   character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
+   type(hdf5_error)                           :: failure   !< The error, local var.
+
+   call check_writing(self, failure)
+   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute)
+   call conclude(failure, error)
+   endsubroutine WRITE_5D
+
+   subroutine WRITE_6D(self, path, x, error, attribute)
+   !< Write a dataset, or an attribute, rank 6.
+   class(hdf5_file),    intent(inout)         :: self      !< The file.
+   character(*),        intent(in)            :: path      !< Path of the object.
+   VARTYPE, contiguous, intent(in)            :: x(:,:,:,:,:,:) !< Its values.
+   type(hdf5_error),    intent(out), optional :: error     !< The error.
+   character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
+   type(hdf5_error)                           :: failure   !< The error, local var.
+
+   call check_writing(self, failure)
+   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute)
+   call conclude(failure, error)
+   endsubroutine WRITE_6D
+
+   subroutine WRITE_7D(self, path, x, error, attribute)
+   !< Write a dataset, or an attribute, rank 7.
+   class(hdf5_file),    intent(inout)         :: self      !< The file.
+   character(*),        intent(in)            :: path      !< Path of the object.
+   VARTYPE, contiguous, intent(in)            :: x(:,:,:,:,:,:,:) !< Its values.
+   type(hdf5_error),    intent(out), optional :: error     !< The error.
+   character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
+   type(hdf5_error)                           :: failure   !< The error, local var.
+
+   call check_writing(self, failure)
+   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute)
+   call conclude(failure, error)
+   endsubroutine WRITE_7D
+#undef VARTYPE
+#undef WRITER_WRITE
+#undef WRITE_0D
+#undef WRITE_1D
+#undef WRITE_2D
+#undef WRITE_3D
+#undef WRITE_4D
+#undef WRITE_5D
+#undef WRITE_6D
+#undef WRITE_7D

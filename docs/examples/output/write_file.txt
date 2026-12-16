@@ -1,0 +1,2 @@
+$ write_file
+shape 4 3, equal: T

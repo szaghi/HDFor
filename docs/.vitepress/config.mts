@@ -59,6 +59,7 @@ export default withMermaid({
           { text: 'Quick start',  link: '/guide/quickstart' },
         ] },
         { text: 'Guide', items: [
+          { text: 'Writing a file', link: '/guide/writing' },
           { text: 'Reading a file', link: '/guide/reading' },
         ] },
         { text: 'Reference', items: [

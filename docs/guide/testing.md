@@ -49,6 +49,14 @@ from 5 to 5,000 datasets, gave these answers:
 
 The library reads past the end of the field, and what it finds there decides. No test of HDFor rests on it alone.
 
+The files that the tests write go through the same readers, and so does what a killed program leaves:
+
+```bash
+fobis build --mode tests-gnu && bash scripts/judge_written.sh
+bash scripts/check_killed.sh
+bash scripts/check_large.sh        # datasets above 4 GB; it takes 9 GB of memory
+```
+
 ## Walking a file
 
 `scripts/walk.py` follows a file from the superblock to the last heap block with Python's standard library alone, checks

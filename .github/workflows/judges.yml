@@ -29,3 +29,16 @@ jobs:
           python3 scripts/judge.py --expect-refused=pyfive src/tests/files/bad/wrong_heap_id.h5
       - name: The structures of the good files, against the contract
         run: python3 scripts/walk.py --contract docs/guide/contract.md src/tests/files/*.h5
+
+  # the files HDFor writes, in an image of fortran-toolchains that has FoBiS, a compiler and Python's venv
+  written:
+    runs-on: ubuntu-24.04
+    container: ghcr.io/szaghi/fortran-toolchains:lfortran-0.69-lite
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tests
+        run: |
+          fobis fetch
+          fobis build --mode tests-lfortran
+      - name: The files they write
+        run: bash scripts/judge_written.sh

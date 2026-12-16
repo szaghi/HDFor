@@ -14,6 +14,8 @@ use hdfor_heap, only : fractal_heap, heap_object, open_heap, open_names
 use penf, only : I1P, I4P, I8P
 implicit none
 private
+public :: first_name
+public :: is_before
 public :: is_group
 public :: link_names
 public :: resolve
