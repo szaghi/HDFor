@@ -15,7 +15,7 @@ HDFor beside the [HDF5 library](https://github.com/HDFGroup/hdf5) with its Fortr
 | Kinds | integers of 1, 2, 4, 8 bytes, reals of 4 and 8, fixed-length text | all, and user-defined, compound, variable-length, references |
 | Conversion between kinds | no, an error | yes |
 | Part of a dataset | [boxes with steps](./reading#parts-of-a-dataset), through a handle | yes, hyperslabs and points |
-| Change a file | no, written once | yes |
+| Change a file | [adding to it](./writing#changing-a-file): groups, datasets, attributes of what is added; the rest [planned](https://github.com/szaghi/HDFor/issues/4) | yes |
 | Datasets that grow | read, every index of their chunks; [written](./writing#datasets-that-grow) along their last dimension | yes, along any |
 | Filters | shuffle, deflate, Fletcher-32 | the same, szip, nbit, scale-offset, plugins |
 | A run killed while it writes | whole up to the last `flush`, or refused | can be left unreadable, unless flushed or in SWMR mode |

@@ -48,6 +48,7 @@ type :: hdf5_context
    integer(I8P)                       :: base = 0_I8P  !< Byte of the file where the addresses start.
    integer(I8P)                       :: n = 0_I8P     !< Bytes of the file after the base.
    integer(I8P)                       :: root = UNDEFINED_ADDRESS !< Address of the root group's header.
+   integer(I8P)                       :: extension = UNDEFINED_ADDRESS !< Address of the superblock's extension, if any.
    integer(I4P)                       :: osize = 8_I4P !< Bytes of an address.
    integer(I4P)                       :: lsize = 8_I4P !< Bytes of a length.
    type(metadata_block), allocatable  :: blocks(:)     !< The blocks in memory.

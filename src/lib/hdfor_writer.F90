@@ -87,6 +87,13 @@ type :: writer_node
    logical                   :: is_written = .false.  !< Its data are written.
    logical                   :: is_boxed = .false.    !< Some of its data are written by boxes.
    logical                   :: grows = .false.       !< It can grow: its last dimension, while the file is open.
+   ! an object of a file opened to change it: there before, rewritten only if it changes
+   logical                   :: is_kept = .false.     !< It is in the file: its header is at `address`.
+   logical                   :: is_changed = .false.  !< It is in the file and changes: it gets a new header.
+   logical                   :: is_loaded = .false.   !< Its header was read: its messages, and the links of a group.
+   integer(I4P)              :: link_kind = 0_I4P     !< 0, a hard link to it; 1, a soft link, to `link_path`.
+   character(:), allocatable :: link_path             !< The path of a soft link.
+   type(byte_writer)         :: kept                  !< Its messages that go as they are into its new header.
    integer(I4P)              :: owner = 0_I4P         !< The rank that writes its data.
    integer(I8P)              :: data = UNDEFINED_ADDRESS !< Address of its data, if they are in one piece.
    integer(I4P)              :: level = 0_I4P         !< Level of compression; 0, in one piece.
@@ -103,6 +110,8 @@ type :: hdf5_writer
    integer(I4P), allocatable      :: table(:)    !< Hash table of the nodes, by parent and name.
    logical                        :: is_broken = .false. !< A declaration was refused, or a write failed while writing.
    logical                        :: is_abandoned = .false. !< The program gave the file up, on this rank.
+   integer(I8P)                   :: extension = UNDEFINED_ADDRESS !< The extension of the superblock of a file changed.
+   logical                        :: is_adopting = .false. !< Objects there before are being added to the tree.
    integer(I8P)                   :: mark = 0_I8P !< Hash of what was declared so far: groups, datasets, attributes.
    contains
       procedure, pass(self) :: add_group   !< Add a group, and those above it.
@@ -112,6 +121,10 @@ type :: hdf5_writer
       procedure, pass(self) :: find        !< Find an object.
       procedure, pass(self) :: finish      !< Write the metadata and the superblock.
       procedure, pass(self) :: start       !< Start an empty file.
+      procedure, pass(self) :: start_from  !< Start from a file that exists, to change it.
+      procedure, pass(self) :: adopt       !< Add to the tree an object there before.
+      procedure, pass(self) :: keep        !< Keep the messages of an object there before, for its new header.
+      procedure, pass(self) :: mark_changed !< Mark an object there before, and those above it, as changed.
       procedure, pass(self), private :: add_attribute !< Add an attribute to an object.
       procedure, pass(self), private :: add_dataset   !< Add a dataset.
       procedure, pass(self), private :: check_declared !< Check a write into a declared dataset.
@@ -124,7 +137,7 @@ type :: hdf5_writer
       procedure, pass(self), private :: put_chunk     !< Write a chunk.
       procedure, pass(self), private :: start_chunks  !< Add a dataset in chunks.
       procedure, pass(self), private :: add_node      !< Add an object to a group.
-      procedure, pass(self), private :: child         !< Find an object of a group.
+      procedure, pass(self)          :: child         !< Find an object of a group.
       procedure, pass(self), private :: slot_of       !< Return the place of an object in the table.
       procedure, pass(self) :: write_I1P => writer_write_I1P !< Write a dataset or an attribute, kind I1P.
       procedure, pass(self) :: write_I2P => writer_write_I2P !< Write a dataset or an attribute, kind I2P.
@@ -158,6 +171,70 @@ contains
    self%is_broken = .false.
    self%mark = 0_I8P
    endsubroutine start
+
+   subroutine start_from(self, root, end_, extension)
+   !< Start from a file that exists: its root group is there, and what is written goes after its end.
+   class(hdf5_writer), intent(inout) :: self      !< The file.
+   integer(I8P),       intent(in)    :: root      !< Address of the header of its root group.
+   integer(I8P),       intent(in)    :: end_      !< Its bytes.
+   integer(I8P),       intent(in)    :: extension !< Address of the extension of its superblock.
+
+   call self%start
+   self%nodes(1)%is_kept = .true.
+   self%nodes(1)%address = root
+   self%n = end_
+   self%extension = extension
+   endsubroutine start_from
+
+   subroutine adopt(self, parent, name, kind, address, path, i, error)
+   !< Add to the tree a link of a group there before: a hard one to an object, or a soft one to a path. Nothing changes.
+   class(hdf5_writer), intent(inout) :: self    !< The file.
+   integer(I4P),       intent(in)    :: parent  !< The group.
+   character(*),       intent(in)    :: name    !< Name of the link.
+   integer(I4P),       intent(in)    :: kind    !< 0, hard; 1, soft.
+   integer(I8P),       intent(in)    :: address !< Address of the object, if hard.
+   character(*),       intent(in)    :: path    !< The path, if soft.
+   integer(I4P),       intent(out)   :: i       !< The object.
+   type(hdf5_error),   intent(inout) :: error   !< The error.
+
+   self%is_adopting = .true.
+   call self%add_node(parent, name, i, error)
+   self%is_adopting = .false.
+   if (error%failed()) return
+   associate(node => self%nodes(i))
+      node%is_group = .false. ! until its header is read
+      node%is_kept = .true.
+      node%address = address
+      node%link_kind = kind
+      node%link_path = path
+      node%attribute_names = achar(0)
+   endassociate
+   endsubroutine adopt
+
+   subroutine keep(self, i, messages, is_group)
+   !< Keep the messages of an object there before, those that its new header has as they are, and what it is.
+   class(hdf5_writer), intent(inout) :: self     !< The file.
+   integer(I4P),       intent(in)    :: i        !< The object.
+   type(byte_writer),  intent(in)    :: messages !< The messages, each with its head as in a header of version 2.
+   logical,            intent(in)    :: is_group !< It is a group.
+
+   self%nodes(i)%kept = messages
+   self%nodes(i)%is_group = is_group
+   self%nodes(i)%is_loaded = .true.
+   endsubroutine keep
+
+   subroutine mark_changed(self, i)
+   !< Mark an object there before as changed, and the groups above it: their headers say where it is, and it moves.
+   class(hdf5_writer), intent(inout) :: self !< The file.
+   integer(I4P),       intent(in)    :: i    !< The object.
+   integer(I4P)                      :: j    !< Counter.
+
+   j = i
+   do while (j > 0_I4P)
+      if (self%nodes(j)%is_kept) self%nodes(j)%is_changed = .true.
+      j = self%nodes(j)%parent
+   enddo
+   endsubroutine mark_changed
 
    function slot_of(self, parent, name) result(slot)
    !< Return where an object is in the table, or where it would go.
@@ -240,6 +317,7 @@ contains
    endif
    self%nodes(parent)%last = i
    self%nodes(parent)%links = self%nodes(parent)%links + 1_I4P
+   if (.not.self%is_adopting) call self%mark_changed(parent) ! a group there before gets a link: it changes
    endsubroutine add_node
 
    function find(self, path) result(i)
@@ -556,7 +634,7 @@ contains
       level = level + 1_I4P
    enddo
    call self%store%write_I1P(base, w%b, w%n, error)
-   self%n = base + w%n
+   if (w%n > 0_I8P) self%n = base + w%n ! nothing written: the end of the file stays where it is
    call put_layout(address(1))
    contains
       subroutine put_layout(root)
@@ -624,6 +702,13 @@ contains
    integer(I4P)                      :: i        !< The object.
 
    i = self%find(path)
+   if (i > 0_I4P) then
+      if (self%nodes(i)%is_kept) then
+         call error%set(HDF5_ERROR_STATE, 'the attributes of '//trim(path)//', there before, are not changed yet '// &
+                        '(szaghi/HDFor#4, 2.4)')
+         return
+      endif
+   endif
    if (i == 0_I4P) then
       call error%set(HDF5_ERROR_NOT_FOUND, 'no object '//trim(path))
       return
@@ -1093,15 +1178,18 @@ contains
    if (error%failed()) return
    base = (self%n + 7_I8P) / 8_I8P * 8_I8P
    do i = self%nodes_number, 1_I4P, -1_I4P ! what a group holds comes before it
+      if (self%nodes(i)%is_kept .and. .not.self%nodes(i)%is_changed) cycle ! there before, as it was: it stays where it is
       if (self%nodes(i)%is_group) then
          call put_group(self, i, w, base, error)
+      elseif (self%nodes(i)%is_kept) then
+         call put_header(self%nodes(i), self%nodes(i)%kept, w, base)
       else
          call put_dataset(self%nodes(i), w, base)
       endif
       if (error%failed()) exit
    enddo
-   if (.not.error%failed()) call self%store%write_I1P(base, w%b, w%n, error)
-   self%n = base + w%n
+   if (.not.error%failed() .and. w%n > 0_I8P) call self%store%write_I1P(base, w%b, w%n, error) ! none if nothing changed
+   if (w%n > 0_I8P) self%n = base + w%n ! nothing written: the end of the file stays where it is
    ! the superblock must never be there without what it leads to: every rank knows that the metadata are written, then that
    ! they reached the file, before it is written; a rank that stopped alone would leave the others waiting in the sync
    call self%store%agree(error%failed(), error)
@@ -1115,7 +1203,7 @@ contains
    call s%put(8_I8P, 1)                  ! bytes of a length
    call s%put(0_I8P, 1)
    call s%put(0_I8P, 8)                  ! base address
-   call s%put(UNDEFINED_ADDRESS, 8)      ! no extension
+   call s%put(self%extension, 8)         ! the extension of a file changed, kept; none in a new one
    call s%put(self%n, 8)                 ! end of the file
    call s%put(self%nodes(1)%address, 8)  ! root group
    call s%put(lookup3(s%b, s%n), 4)
@@ -1244,6 +1332,7 @@ contains
          j = self%nodes(j)%next
       enddo
    endif
+   if (self%nodes(i)%kept%n > 0_I8P) call m%put_bytes(self%nodes(i)%kept%b, self%nodes(i)%kept%n) ! there before
    call put_header(self%nodes(i), m, w, base)
    endsubroutine put_group
 
@@ -1259,11 +1348,21 @@ contains
    utf8 = character_set(node%name)
    wide = merge(1_I8P, 0_I8P, n > 255_I8P)
    call w%put(1_I8P, 1)                  ! version
-   call w%put(wide + 16_I8P * utf8, 1)   ! a hard link
+   if (node%link_kind == 1_I4P) then     ! a soft link, there before
+      call w%put(wide + 8_I8P + 16_I8P * utf8, 1)
+      call w%put(1_I8P, 1)
+   else
+      call w%put(wide + 16_I8P * utf8, 1) ! a hard link
+   endif
    if (utf8 == 1_I8P) call w%put(utf8, 1)
    call w%put(n, int(1_I8P + wide, I4P))
    call w%put_text(node%name)
-   call w%put(node%address, 8)
+   if (node%link_kind == 1_I4P) then
+      call w%put(len(node%link_path, kind=I8P), 2)
+      call w%put_text(node%link_path)
+   else
+      call w%put(node%address, 8)
+   endif
    endsubroutine put_link
 
    pure function character_set(name) result(code)
@@ -1309,6 +1408,7 @@ contains
       order(i) = int(i, I4P)
       hash(i) = hash_of_name(self%nodes(j)%name)
       size_ = size_ + 14_I8P + len(self%nodes(j)%name)
+      if (self%nodes(j)%link_kind == 1_I4P) size_ = size_ + 3_I8P + len(self%nodes(j)%link_path)
       j = self%nodes(j)%next
    enddo
    i = 4096_I8P

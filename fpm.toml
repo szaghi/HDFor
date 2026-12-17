@@ -62,6 +62,11 @@ source-dir = "src/tests"
 main = "hdfor_test_write_tree.F90"
 
 [[test]]
+name = "hdfor_test_change"
+source-dir = "src/tests"
+main = "hdfor_test_change.F90"
+
+[[test]]
 name = "hdfor_test_chunks"
 source-dir = "src/tests"
 main = "hdfor_test_chunks.F90"

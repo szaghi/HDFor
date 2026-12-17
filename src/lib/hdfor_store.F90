@@ -7,7 +7,7 @@ module hdfor_store
 !< same type and nothing above it changes.
 !<
 !< The numbers are read and written as they are in memory: the order of the bytes is the caller's business.
-use hdfor_error, only : hdf5_error, HDF5_ERROR_IO, HDF5_ERROR_OPEN
+use hdfor_error, only : hdf5_error, HDF5_ERROR_IO, HDF5_ERROR_OPEN, HDF5_ERROR_UNSUPPORTED
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
 implicit none
 private
@@ -42,6 +42,7 @@ type, abstract :: byte_store
       procedure, pass(self) :: agree         => store_agree         !< Fail on every rank if one has failed.
       procedure, pass(self) :: total_I8P     => store_total_I8P     !< Return the sums of numbers over the ranks.
       procedure, pass(self) :: flush_at_close => store_flush_at_close !< Flush, when the store is closed right after.
+      procedure, pass(self) :: change        => store_change        !< Open a store that exists, to read and change it.
 endtype byte_store
 
 type, extends(byte_store) :: stream_store
@@ -55,6 +56,7 @@ type, extends(byte_store) :: stream_store
       procedure, pass(self) :: close     => stream_close     !< Close the file.
       procedure, pass(self) :: flush     => stream_flush     !< Hand every byte written to the system.
       procedure, pass(self) :: create    => stream_create    !< Create an empty file, replacing an old one.
+      procedure, pass(self) :: change    => stream_change    !< Open a file that exists, to read and change it.
       procedure, pass(self) :: open      => stream_open      !< Open a file that exists, to read it.
       procedure, pass(self) :: bytes     => stream_bytes     !< Return the size of the file, bytes.
       procedure, pass(self) :: read_I1P  => stream_read_I1P  !< Read numbers, kind I1P.
@@ -155,6 +157,16 @@ contains
    if (failed .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'a write has failed: the file is not finished')
    endsubroutine store_agree
 
+   subroutine store_change(self, filename, error)
+   !< Open a store that exists, to read it and to write in it: a store that cannot says so.
+   class(byte_store), intent(inout) :: self     !< The store.
+   character(*),      intent(in)    :: filename !< Name of the file.
+   type(hdf5_error),  intent(inout) :: error    !< The error.
+
+   call error%set(HDF5_ERROR_UNSUPPORTED, 'this store does not open a file to change it: '//trim(filename))
+   self%writer = self%writer ! nothing to do with the store: it stays as it is
+   endsubroutine store_change
+
    subroutine store_flush_at_close(self, error)
    !< Hand the bytes written so far to the system, when the store is closed right after: `flush`, unless a store skips what its
    !< `close` does anyway (MPI-IO: no `MPI_File_sync` before `MPI_File_close`, as the MPI-IO driver of the HDF5 library).
@@ -172,6 +184,26 @@ contains
 
    total = x
    endfunction store_total_I8P
+
+   subroutine stream_change(self, filename, error)
+   !< Open a file that exists, to read it and to write in it: what is written goes after what is there, but for the superblock.
+   class(stream_store), intent(inout) :: self     !< The store.
+   character(*),        intent(in)    :: filename !< Name of the file.
+   type(hdf5_error),    intent(inout) :: error    !< The error.
+   integer(I4P)                       :: iostat   !< Status of the statement.
+
+   if (self%is_open) call self%close(error)
+   open(newunit=self%unit, file=filename, access='stream', form='unformatted', status='old', action='readwrite', &
+        iostat=iostat)
+   if (iostat /= 0_I4P) then
+      call error%set(HDF5_ERROR_OPEN, 'cannot open '//trim(filename)//' to change it')
+      return
+   endif
+   self%is_open = .true.
+   self%filename = filename
+   inquire(unit=self%unit, size=self%n)
+   if (self%n < 0_I8P) self%n = 0_I8P
+   endsubroutine stream_change
 
    subroutine stream_open(self, filename, error)
    !< Open a file that exists, to read it.

@@ -15,6 +15,9 @@ use penf, only : I1P, I4P, I8P
 implicit none
 private
 public :: first_name
+public :: group_link
+public :: group_links
+public :: LINK_HARD, LINK_SOFT
 public :: is_before
 public :: is_group
 public :: link_names
@@ -507,6 +510,112 @@ contains
    call unpack_names(list, names)
    call sort_names(names)
    endsubroutine link_names
+
+   subroutine group_links(context, header, links, error)
+   !< Return the links of a group, as they are stored: hard ones with their address, soft ones with their path.
+   type(hdf5_context),        intent(inout)      :: context      !< The file.
+   type(object_header),       intent(in), target :: header       !< Header of the group.
+   type(group_link), allocatable, intent(out)    :: links(:)     !< The links, in the order of the storage.
+   type(group_link), allocatable                 :: grown(:)     !< More room for them.
+   integer(I8P)                                  :: found        !< Links found.
+   type(hdf5_error),          intent(inout)      :: error        !< The error.
+   type(group_link)                              :: link         !< A link.
+   type(byte_cursor)                             :: c            !< Reader of a message.
+   type(byte_cursor)                             :: texts        !< Reader of the names of a local heap.
+   type(fractal_heap)                            :: heap         !< The heap.
+   type(btree2_tree)                             :: tree         !< The B-tree.
+   integer(I1P), allocatable                     :: records(:,:) !< Its records.
+   integer(I8P), allocatable                     :: nodes(:)     !< Nodes of symbols.
+   integer(I8P)                                  :: nodes_number !< Their number.
+   integer(I8P)                                  :: heap_address !< Address of the heap.
+   integer(I8P)                                  :: tree_address !< Address of the B-tree.
+   integer(I8P)                                  :: used         !< Symbols of a node.
+   integer(I8P)                                  :: i, j         !< Counters.
+   integer(I4P)                                  :: m            !< Counter.
+
+   found = 0_I8P
+   m = header%find(MESSAGE_SYMBOL_TABLE)
+   if (m > 0_I4P) then
+      call header%cursor(m, c)
+      tree_address = c%get_address(context%osize)
+      heap_address = c%get_address(context%osize)
+      call open_names(context, heap_address, texts, error)
+      if (error%failed()) return
+      nodes_number = 0_I8P
+      call btree1_leaves(context, tree_address, 0_I4P, int(context%lsize, I8P), -1_I4P, nodes, nodes_number, error)
+      if (error%failed()) return
+      do i = 1_I8P, nodes_number
+         call open_symbols(context, nodes(i), c, used, error)
+         if (error%failed()) return
+         do j = 1_I8P, used
+            call decode_symbol(context, c, texts, link)
+            call add_link
+         enddo
+         if (c%short .or. texts%short) call error%set(HDF5_ERROR_FORMAT, 'damaged file: the symbols at address '// &
+                                                      text_of(nodes(i)), nodes(i))
+         if (error%failed()) return
+      enddo
+   else
+      call link_info(context, header, heap_address, tree_address, error)
+      if (error%failed()) return
+      if (heap_address /= UNDEFINED_ADDRESS) then
+         call open_heap(context, heap_address, heap, error)
+         call check_id_size(heap, error)
+         call btree2_open(context, tree_address, 5_I4P, LINK_RECORD, tree, error)
+         call btree2_all(context, tree, records, error)
+         if (error%failed()) return
+         do i = 1_I8P, size(records, dim=2, kind=I8P)
+            call heap_link(context, heap, records(5:,i), link, error)
+            if (error%failed()) return
+            call add_link
+         enddo
+      else
+         do m = 1_I4P, header%messages_number
+            if (header%messages(m)%kind /= MESSAGE_LINK) cycle
+            call header%cursor(m, c)
+            call decode_link(context, c, link, error)
+            if (error%failed()) return
+            call add_link
+         enddo
+      endif
+   endif
+   if (.not.allocated(links)) allocate(links(0))
+   if (size(links, kind=I8P) > found) then ! to the links found: a copy, not links = links(1:found), that nvfortran 26.9 spoils
+      allocate(grown(found))
+      do i = 1_I8P, found
+         grown(i)%kind = links(i)%kind
+         grown(i)%address = links(i)%address
+         grown(i)%name = links(i)%name
+         grown(i)%path = links(i)%path
+      enddo
+      call move_alloc(from=grown, to=links)
+   endif
+   contains
+      subroutine add_link()
+      !< Keep a link.
+      integer(I8P) :: k !< Counter.
+
+      if (.not.allocated(links)) then
+         allocate(links(64))
+         found = 0_I8P
+      endif
+      if (found == size(links, kind=I8P)) then
+         allocate(grown(2_I8P*found))
+         do k = 1_I8P, found ! component by component: the texts have their own lengths
+            grown(k)%kind = links(k)%kind
+            grown(k)%address = links(k)%address
+            grown(k)%name = links(k)%name
+            grown(k)%path = links(k)%path
+         enddo
+         call move_alloc(from=grown, to=links)
+      endif
+      found = found + 1_I8P
+      links(found)%kind = link%kind
+      links(found)%address = link%address
+      links(found)%name = link%name
+      links(found)%path = link%path
+      endsubroutine add_link
+   endsubroutine group_links
 
    subroutine add_name(list, name)
    !< Append a name to a list.

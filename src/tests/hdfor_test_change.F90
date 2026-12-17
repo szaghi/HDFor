@@ -1,0 +1,196 @@
+!< HDFor test: files that exist, opened to be changed.
+program hdfor_test_change
+!< HDFor test: files that exist, opened to be changed.
+!<
+!< Ten files, five written by the HDF5 library (the reference files of scripts/make_files.py: superblocks 0, 2 and 3, groups as
+!< symbol tables, compact and dense, soft links, chunks) and five written by HDFor (a tree, a dense group, compressed data, a
+!< dataset that grows, text and attributes), each copied, then opened with `action='readwrite'` and changed: a group and a dataset
+!< with an attribute added at the root, a dataset added in a group there before, a flush, one more dataset; then read back. The
+!< copies before the change stay beside them (`hdfor_original_*.h5`), for scripts/check_change.py, which checks with h5py that
+!< every object there before is unchanged. With HDFOR_TEST_OUTPUT the files go to that directory and stay there.
+use hdfor
+use penf, only : I4P, I8P, R8P
+implicit none
+character(*), parameter   :: REFERENCE = 'src/tests/files/' !< The reference files of the library.
+character(512)            :: argument     !< Value of an environment variable.
+character(:), allocatable :: output       !< Directory of the files.
+logical                   :: is_kept      !< The files stay.
+integer(I4P)              :: checks = 0   !< Checks done.
+integer(I4P)              :: failures = 0 !< Checks failed.
+
+call get_environment_variable('HDFOR_TEST_OUTPUT', argument)
+output = './'
+is_kept = argument /= ''
+if (is_kept) output = trim(argument)//'/'
+call from_library('superblock0', '/links')
+call from_library('superblock2', '/groups/n1000')
+call from_library('superblock3', '/links')
+call from_library('chunks_superblock0', '/plain')
+call from_library('chunks_limits', '/')
+call from_hdfor('tree', '/tree/a')
+call from_hdfor('dense', '/many')
+call from_hdfor('compressed', '/')
+call from_hdfor('grows', '/')
+call from_hdfor('text', '/')
+call test_errors
+if (.not.is_kept) call clean
+if (failures > 0) error stop 'hdfor_test_change: failed'
+print '(A,I0,A)', 'hdfor_test_change: ok (', checks, ' checks)'
+contains
+   subroutine check(passed, what)
+   !< Count a check, and tell which one failed.
+   logical,      intent(in) :: passed !< The check passed.
+   character(*), intent(in) :: what   !< What was checked.
+
+   checks = checks + 1_I4P
+   if (.not.passed) then
+      failures = failures + 1_I4P
+      print '(A)', 'FAILED: '//what
+   endif
+   endsubroutine check
+
+   subroutine copy(from, to)
+   !< Copy a file.
+   character(*), intent(in) :: from   !< The file.
+   character(*), intent(in) :: to     !< The copy.
+   integer(I4P)             :: status !< Exit status of the copy.
+
+   call execute_command_line('cp '//from//' '//to, exitstat=status)
+   call check(status == 0_I4P, 'copied: '//from)
+   endsubroutine copy
+
+   subroutine from_library(label, group)
+   !< A reference file of the library, copied twice, one copy changed.
+   character(*), intent(in) :: label !< Its name, without .h5.
+   character(*), intent(in) :: group !< A group there before, where a dataset is added.
+
+   call copy(REFERENCE//label//'.h5', output//'hdfor_original_'//label//'.h5')
+   call copy(REFERENCE//label//'.h5', output//'hdfor_changed_'//label//'.h5')
+   call change(output//'hdfor_changed_'//label//'.h5', group)
+   endsubroutine from_library
+
+   subroutine from_hdfor(label, group)
+   !< A file written by HDFor, copied, one copy changed.
+   character(*), intent(in) :: label !< What it holds.
+   character(*), intent(in) :: group !< A group there before, where a dataset is added.
+   type(hdf5_file)          :: f     !< The file.
+   type(hdf5_dataset)       :: d     !< A dataset.
+   type(hdf5_error)         :: error !< The error.
+   character(16)            :: name  !< A name.
+   integer(I4P)             :: i     !< Counter.
+
+   call f%create(output//'hdfor_original_'//label//'.h5', error)
+   select case(label)
+   case('tree')
+      call f%write('/tree/a/x', [(real(i, R8P), i=1, 20)], error)
+      call f%create_group('/tree/b', error)
+      call f%write('/top', 7_I4P, error)
+   case('dense')
+      do i = 1_I4P, 100_I4P
+         write(name, '(A,I3.3)') '/many/d', i
+         call f%write(trim(name), i, error)
+      enddo
+   case('compressed')
+      call f%write('/packed', [(real(i, R8P) * 0.5_R8P, i=1, 5000)], error, compression=6_I4P)
+   case('grows')
+      call f%declare('/series', 0._R8P, [3_I8P, 0_I8P], error, max_dims=[3_I8P, HDF5_UNLIMITED])
+      d = f%dataset('/series', error)
+      do i = 1_I4P, 10_I4P
+         call f%append(d, [1._R8P, 2._R8P, 3._R8P] * real(i, R8P), error)
+      enddo
+   case('text')
+      call f%write('/words', [character(8) :: 'one', 'two', 'three'], error)
+      call f%write('/words', 'a note', error, attribute='note')
+      call f%write('/words', [1._R8P, 2._R8P], error, attribute='range')
+   endselect
+   call f%close(error)
+   call check(.not.error%failed(), 'written: '//label//' '//trim(error%message))
+   call copy(output//'hdfor_original_'//label//'.h5', output//'hdfor_changed_'//label//'.h5')
+   call change(output//'hdfor_changed_'//label//'.h5', group)
+   endsubroutine from_hdfor
+
+   subroutine change(filename, group)
+   !< Change a file: a group and a dataset with an attribute at the root, a dataset in a group there before, a flush, one more
+   !< dataset; then read it back.
+   character(*), intent(in)  :: filename  !< The file.
+   character(*), intent(in)  :: group     !< A group there before.
+   type(hdf5_file)           :: f         !< The file.
+   type(hdf5_error)          :: error     !< The error.
+   character(:), allocatable :: names(:), names_after(:) !< What the group holds, before and after.
+   character(:), allocatable :: in_group  !< Path of the dataset added in the group.
+   real(R8P)                 :: x(10)     !< A dataset read back.
+   integer(I4P)              :: k(3)      !< Another.
+   integer(I4P)              :: one       !< Another.
+   character(8)              :: unit      !< An attribute read back.
+   logical                   :: is_right  !< Every change is done.
+   integer(I4P)              :: i         !< Counter.
+
+   in_group = trim(group)//'/added'
+   if (group == '/') in_group = '/added_here'
+   call f%open(filename, error)
+   call f%names(group, names, error)
+   call f%close(error)
+   call f%open(filename, error, action='readwrite')
+   is_right = .not.error%failed()
+   call f%create_group('/added/deep', error)
+   is_right = is_right .and. .not.error%failed()
+   call f%write('/added/deep/x', [(1.5_R8P * real(i, R8P), i=1, 10)], error)
+   is_right = is_right .and. .not.error%failed()
+   call f%write('/added/deep/x', 'm', error, attribute='unit')
+   is_right = is_right .and. .not.error%failed()
+   call f%write(in_group, [1_I4P, 2_I4P, 3_I4P], error)
+   is_right = is_right .and. .not.error%failed()
+   call f%flush(error)
+   is_right = is_right .and. .not.error%failed()
+   call f%write('/added/after_flush', 42_I4P, error)
+   is_right = is_right .and. .not.error%failed()
+   call f%close(error)
+   call check(is_right .and. .not.error%failed(), filename//': changed '//trim(error%message))
+   call f%open(filename, error)
+   call f%read('/added/deep/x', x, error)
+   is_right = .not.error%failed() .and. all(x == [(1.5_R8P * real(i, R8P), i=1, 10)])
+   call f%read('/added/deep/x', unit, error, attribute='unit')
+   is_right = is_right .and. .not.error%failed() .and. unit == 'm'
+   call f%read(in_group, k, error)
+   is_right = is_right .and. .not.error%failed() .and. all(k == [1_I4P, 2_I4P, 3_I4P])
+   call f%read('/added/after_flush', one, error)
+   is_right = is_right .and. .not.error%failed() .and. one == 42_I4P
+   call f%names(group, names_after, error)
+   is_right = is_right .and. .not.error%failed() .and. size(names_after) == size(names) + merge(2, 1, group == '/')
+   call f%close(error)
+   call check(is_right, filename//': read back '//trim(error%message))
+   endsubroutine change
+
+   subroutine clean
+   !< Delete the files, as nobody asked to keep them.
+   character(*), parameter :: LABELS(10) = [character(18) :: 'superblock0', 'superblock2', 'superblock3', &
+                                            'chunks_superblock0', 'chunks_limits', 'tree', 'dense', 'compressed', 'grows', &
+                                            'text']                     !< The files.
+   integer(I4P)            :: i, unit, ios                              !< Counter, unit, status.
+
+   do i = 1_I4P, size(LABELS)
+      open(newunit=unit, file=output//'hdfor_original_'//trim(LABELS(i))//'.h5', status='old', iostat=ios)
+      if (ios == 0_I4P) close(unit, status='delete')
+      open(newunit=unit, file=output//'hdfor_changed_'//trim(LABELS(i))//'.h5', status='old', iostat=ios)
+      if (ios == 0_I4P) close(unit, status='delete')
+   enddo
+   endsubroutine clean
+
+   subroutine test_errors
+   !< What is refused.
+   type(hdf5_file)  :: f     !< The file.
+   type(hdf5_error) :: error !< The error.
+
+   call f%open(output//'hdfor_not_here.h5', error, action='readwrite')
+   call check(error%code == HDF5_ERROR_OPEN, 'a file that is not there: '//trim(error%message))
+   call f%open(output//'hdfor_changed_tree.h5', error, action='change')
+   call check(error%code == HDF5_ERROR_ARGUMENT, 'an action unknown: '//trim(error%message))
+   call f%open(output//'hdfor_changed_tree.h5', error, action='readwrite')
+   call f%write('/top', 1_I4P, error)
+   call check(error%code == HDF5_ERROR_EXISTS, 'a dataset there before, written again: '//trim(error%message))
+   call f%write('/tree/a/x', 'no', error, attribute='note')
+   call check(error%code == HDF5_ERROR_STATE, 'an attribute of an object there before, not yet: '//trim(error%message))
+   call f%close(error)
+   call check(.not.error%failed(), 'closed after refusals: '//trim(error%message))
+   endsubroutine test_errors
+endprogram hdfor_test_change

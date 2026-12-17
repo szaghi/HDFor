@@ -18,6 +18,8 @@ the format, one by one.
 | Read datasets in chunks, with shuffle, deflate and Fletcher-32 | done: [Compression](./compression) |
 | Read datasets that grow without limit, in every format: their chunks listed by a version 1 B-tree, an extensible array or a version 2 B-tree | done: [The contract](./contract) |
 | Write datasets that grow along their last dimension, a step at a time, flushed as they grow | done: [Writing a file](./writing#datasets-that-grow) |
+| Open a file that exists to add groups, datasets and attributes, in files of the library or of HDFor, of both families | done: [Writing a file](./writing#changing-a-file) |
+| Change the attributes of what a file has, grow its datasets | [planned](https://github.com/szaghi/HDFor/issues/4) |
 | Write them | done: [Compression](./compression#writing) |
 | Damaged files refused with an error | done: [Errors](./errors#damaged-files) |
 | One file written by the ranks of an MPI program, each dataset by one rank, compressed or not | done: [Parallel files](./parallel) |
@@ -28,4 +30,4 @@ the format, one by one.
 
 - The API of the C library (`h5dopen_f` and its family).
 - Variable-length data, compound types, references, virtual and external datasets, szip. HDFor reports them by name.
-- Changing a file that exists: HDFor writes a file once.
+- Changing what a file has: HDFor adds to a file, it does not delete nor rewrite what is there.

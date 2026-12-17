@@ -101,6 +101,23 @@ the owner's array is written.
 The datasets that grow are written as the HDF5 library of every version reads them (layout 3, chunks listed by a version 1
 B-tree); HDFor reads also those of the newer format, listed by an extensible array or a version 2 B-tree.
 
+## Changing a file
+
+A file that exists, written by HDFor or by the HDF5 library, is opened with `action='readwrite'` to add to it: groups, datasets,
+attributes of what is added, anywhere in its tree.
+
+```fortran
+call f%open('run.h5', error, action='readwrite')
+call f%write('/results/step_200/pressure', p, error)
+call f%close(error)
+```
+
+Nothing there before is written over: what is added goes after the end of the file, and so do the new headers of the groups
+that get a link, their other messages and links copied, and of the groups above them; the superblock, last, leads to them. A
+program killed while it changes a file leaves it as it was at the last `flush` or `close`, or after. The space of the headers
+replaced is not used again. A group with an external link, and a file with a user block, are not changed; the attributes of
+what is there before, and its datasets that grow, come with the next steps of the [plan](https://github.com/szaghi/HDFor/issues/4).
+
 ## What is in the file
 
 The data go to the file as they come, each dataset one piece, aligned to 8 bytes, little-endian. The metadata (names, kinds,

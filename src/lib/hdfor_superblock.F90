@@ -57,6 +57,7 @@ contains
       if (error%failed()) return
       base = c%get_address(context%osize)
       extension = c%get_address(context%osize)
+      context%extension = extension
       call c%skip(1_I8P * context%osize) ! end of the file
       context%root = c%get_address(context%osize)
       if (.not.c%short) call context%verify(c, c%at, 'superblock', error)

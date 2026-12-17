@@ -36,6 +36,7 @@ type :: header_message
    !< A message.
    integer(I4P) :: kind = 0_I4P            !< What it is.
    logical      :: is_shared = .false.     !< It is kept elsewhere: the bytes tell where.
+   integer(I4P) :: flags = 0_I4P           !< Its flags, as the file has them.
    integer(I8P) :: at = 0_I8P              !< Bytes before it in the header's.
    integer(I8P) :: n = 0_I8P               !< Its bytes.
    integer(I8P) :: address = 0_I8P         !< Its address in the file.
@@ -99,6 +100,7 @@ contains
    associate(message => header%messages(header%messages_number))
       message%kind = kind
       message%is_shared = btest(flags, 1)
+      message%flags = int(flags, I4P)
       message%at = header%bytes%n
       message%n = n
       message%address = c%address + c%at

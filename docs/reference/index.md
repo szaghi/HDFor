@@ -20,7 +20,7 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 
 | Method | While | What it does |
 |---|---|---|
-| `open(filename, error)` | closed | opens a file that exists, to read it |
+| `open(filename, error, action)` | closed | opens a file that exists, to read it; with `action='readwrite'`, to add to it ([Changing a file](/guide/writing#changing-a-file)) |
 | `create(filename, error, store)` | closed | creates a file, or replaces it, to write it; with `store=mpi_store(comm)`, by every rank of `comm` ([Parallel files](/guide/parallel)) |
 | `close(error)` | any | closes the file; not an error if it is closed |
 | `flush(error)` | writing | makes readable what was written so far |

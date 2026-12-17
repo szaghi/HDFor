@@ -13,7 +13,7 @@
    integer(I4P),     intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    type(hdf5_error)                        :: failure   !< The error, local var.
 
-   call check_writing(self, failure)
+   call check_writing(self, failure, path, attribute)
    call self%writer%WRITER_WRITE(path, shape_of([integer(I8P) ::]), [x], 1_I8P, failure, attribute, compression)
    call conclude(failure, error)
    endsubroutine WRITE_0D
@@ -28,7 +28,7 @@
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    type(hdf5_error)                           :: failure   !< The error, local var.
 
-   call check_writing(self, failure)
+   call check_writing(self, failure, path, attribute)
    call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute, compression)
    call conclude(failure, error)
    endsubroutine WRITE_1D
@@ -43,7 +43,7 @@
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    type(hdf5_error)                           :: failure   !< The error, local var.
 
-   call check_writing(self, failure)
+   call check_writing(self, failure, path, attribute)
    call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute, compression)
    call conclude(failure, error)
    endsubroutine WRITE_2D
@@ -58,7 +58,7 @@
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    type(hdf5_error)                           :: failure   !< The error, local var.
 
-   call check_writing(self, failure)
+   call check_writing(self, failure, path, attribute)
    call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute, compression)
    call conclude(failure, error)
    endsubroutine WRITE_3D
@@ -73,7 +73,7 @@
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    type(hdf5_error)                           :: failure   !< The error, local var.
 
-   call check_writing(self, failure)
+   call check_writing(self, failure, path, attribute)
    call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute, compression)
    call conclude(failure, error)
    endsubroutine WRITE_4D
@@ -88,7 +88,7 @@
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    type(hdf5_error)                           :: failure   !< The error, local var.
 
-   call check_writing(self, failure)
+   call check_writing(self, failure, path, attribute)
    call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute, compression)
    call conclude(failure, error)
    endsubroutine WRITE_5D
@@ -103,7 +103,7 @@
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    type(hdf5_error)                           :: failure   !< The error, local var.
 
-   call check_writing(self, failure)
+   call check_writing(self, failure, path, attribute)
    call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute, compression)
    call conclude(failure, error)
    endsubroutine WRITE_6D
@@ -118,7 +118,7 @@
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    type(hdf5_error)                           :: failure   !< The error, local var.
 
-   call check_writing(self, failure)
+   call check_writing(self, failure, path, attribute)
    call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute, compression)
    call conclude(failure, error)
    endsubroutine WRITE_7D

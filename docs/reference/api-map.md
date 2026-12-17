@@ -10,7 +10,7 @@ checks that each has exactly one row here:
 python3 scripts/check_api_map.py --hdf5 /path/to/hdf5 --vtkfortran /path/to/VTKFortran
 ```
 
-642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **121** have a call today, **183** come with a step, **338** have none.
+642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **122** have a call today, **182** come with a step, **338** have none.
 
 ## How HDFor's calls are shaped
 
@@ -203,7 +203,7 @@ Every call returns its error in an optional `type(hdf5_error)` argument: a code,
 | `h5fflush_async_f` | `f%flush(error)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5fmount_f` | — | none | a union of files at run time; external links (4.4) put it in the file, where every reader sees it |
 | `h5funmount_f` | — | none | a union of files at run time; external links (4.4) put it in the file, where every reader sees it |
-| `h5fopen_f` | `f%open(name, error)` | today | to change it: `action='readwrite'` (2.4) |
+| `h5fopen_f` | `f%open(name, error[, action=])` | today | `action='readwrite'` to add to it |
 | `h5fopen_async_f` | `f%open(name, error)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5freopen_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
 | `h5freopen_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
@@ -756,7 +756,7 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 | `H5Fclose` | `f%close(error)` | today |  |
 | `H5Fcreate` | `f%create(name, error[, store])` | today |  |
 | `H5Fflush` | `f%flush(error)` | today |  |
-| `H5Fopen` | `f%open(name, error, action='readwrite')` | step 2.4 | reading today; VTKFortran appends steps |
+| `H5Fopen` | `f%open(name, error, action='readwrite')` | today | VTKFortran appends steps: growing datasets there before come in 2.4 |
 | `H5Gclose` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
 | `H5Gcreate2` | `f%create_group(path)` | today |  |
 | `H5Gopen2` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |

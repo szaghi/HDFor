@@ -13,8 +13,10 @@ use hdfor_datatype, only : data_shape, element_type
 use hdfor_error, only : conclude, hdf5_error, text_of, HDF5_ERROR_ARGUMENT, HDF5_ERROR_KIND, HDF5_ERROR_MEMORY, &
                         HDF5_ERROR_NOT_FOUND, &
                         HDF5_ERROR_RANK, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE, HDF5_ERROR_UNSUPPORTED, HDF5_OK
-use hdfor_group, only : is_group, link_names, resolve
-use hdfor_header, only : object_header, read_header, MESSAGE_LAYOUT
+use hdfor_bytes, only : byte_writer, UNDEFINED_ADDRESS
+use hdfor_group, only : group_link, group_links, is_group, link_names, resolve, LINK_HARD, LINK_SOFT
+use hdfor_header, only : object_header, read_header, MESSAGE_CONTINUATION, MESSAGE_GROUP_INFO, MESSAGE_LAYOUT, &
+                         MESSAGE_LINK, MESSAGE_LINK_INFO, MESSAGE_SYMBOL_TABLE
 use hdfor_selection, only : box_of, data_box
 use hdfor_store, only : byte_store, stream_store
 use hdfor_superblock, only : read_superblock
@@ -50,6 +52,7 @@ type :: hdf5_file
    private
    integer(I4P)       :: state = CLOSED !< What the file is open for.
    integer(I8P)       :: serial = 0_I8P !< Serial number of the file, as it is open now.
+   logical            :: is_changing = .false. !< The file was there before: it is open to be changed.
    type(hdf5_context) :: context        !< The file being read.
    type(hdf5_writer)  :: writer         !< The file being written.
    contains
@@ -651,18 +654,48 @@ type :: hdf5_file
       procedure, pass(self), private :: append_I1P_7D !< Append, kind I1P, rank 7.
 endtype hdf5_file
 contains
-   subroutine open(self, filename, error)
-   !< Open a file that exists, to read it.
+   subroutine open(self, filename, error, action)
+   !< Open a file that exists, to read it; with `action='readwrite'`, to change it: what is written goes after what is there,
+   !< the objects there before that change get new headers there too, and the superblock, last, leads to them. A file killed
+   !< while it changes is as it was at the last `flush` or `close`, or after.
    class(hdf5_file), intent(inout)         :: self     !< The file.
    character(*),     intent(in)            :: filename !< Its name.
    type(hdf5_error), intent(out), optional :: error    !< The error.
+   character(*),     intent(in),  optional :: action   !< 'read', by default, or 'readwrite'.
    type(hdf5_error)                        :: failure  !< The error, local var.
+   logical                                 :: is_changing !< The file is opened to be changed.
 
    call self%close(failure)
+   is_changing = .false.
+   if (present(action)) then
+      select case(action)
+      case('read')
+      case('readwrite')
+         is_changing = .true.
+      case default
+         call failure%set(HDF5_ERROR_ARGUMENT, 'action '//action//': read or readwrite')
+         call conclude(failure, error)
+         return
+      endselect
+   endif
    allocate(stream_store :: self%context%store)
-   call self%context%store%open(filename, failure)
+   if (is_changing) then
+      call self%context%store%change(filename, failure)
+   else
+      call self%context%store%open(filename, failure)
+   endif
    if (.not.failure%failed()) call read_superblock(self%context, failure)
    self%state = READING
+   if (is_changing .and. .not.failure%failed()) then
+      if (self%context%base /= 0_I8P) then
+         call failure%set(HDF5_ERROR_UNSUPPORTED, filename//' has a user block: it is not changed')
+      else
+         call move_alloc(from=self%context%store, to=self%writer%store) ! one store: the reader borrows it when it reads
+         call self%writer%start_from(self%context%root, self%writer%store%bytes(), self%context%extension)
+         self%is_changing = .true.
+         self%state = WRITING
+      endif
+   endif
    opened = opened + 1_I8P
    self%serial = opened
    if (failure%failed()) call discard(self)
@@ -711,7 +744,7 @@ contains
    type(element_type)                      :: element     !< What an element is.
    integer(I4P)                            :: owner_      !< The rank that writes its data, local var.
 
-   call check_writing(self, failure)
+   call check_writing(self, failure, path)
    if (.not.failure%failed()) then
       select type(mold)
       type is(real(R8P))
@@ -854,13 +887,106 @@ contains
    call conclude(failure, error)
    endsubroutine abandon
 
-   subroutine check_writing(self, error)
-   !< Check that the file is open to be written.
-   class(hdf5_file), intent(in)    :: self  !< The file.
-   type(hdf5_error), intent(inout) :: error !< The error.
+   subroutine check_writing(self, error, path, attribute)
+   !< Check that the file is open to be written. In a file changed, read the groups there before along a path, so that what is
+   !< written there finds them, and the object itself if an attribute of it is written.
+   class(hdf5_file), intent(inout)        :: self      !< The file.
+   type(hdf5_error), intent(inout)        :: error     !< The error.
+   character(*),     intent(in), optional :: path      !< Path of what is written.
+   character(*),     intent(in), optional :: attribute !< Name of the attribute written in its place.
 
-   if (self%state /= WRITING) call error%set(HDF5_ERROR_STATE, 'the file is not open to be written')
+   if (self%state /= WRITING) then
+      call error%set(HDF5_ERROR_STATE, 'the file is not open to be written')
+      return
+   endif
+   if (self%is_changing .and. present(path)) call adopt_path(self, path, present(attribute), error)
    endsubroutine check_writing
+
+   subroutine adopt_path(self, path, is_whole, error)
+   !< Read the groups there before along a path, and the object at its end if `is_whole`.
+   class(hdf5_file), intent(inout) :: self     !< The file.
+   character(*),     intent(in)    :: path     !< The path.
+   logical,          intent(in)    :: is_whole !< The object at the end is read too.
+   type(hdf5_error), intent(inout) :: error    !< The error.
+   integer(I4P)                    :: i, j     !< Objects along the path.
+   integer(I4P)                    :: first    !< First character of a name.
+   integer(I4P)                    :: last     !< Its last one.
+
+   i = 1_I4P
+   call load(self, i, error)
+   first = 1_I4P
+   do while (.not.error%failed())
+      do while (first <= len(path))
+         if (path(first:first) /= '/') exit
+         first = first + 1_I4P
+      enddo
+      if (first > len_trim(path)) return
+      last = index(path(first:), '/') - 1_I4P
+      if (last < 0_I4P) then
+         last = len_trim(path)
+      else
+         last = first + last - 1_I4P
+      endif
+      j = self%writer%child(i, path(first:last))
+      if (j == 0_I4P) return ! new from here on
+      if (last >= len_trim(path) .and. .not.is_whole) return
+      call load(self, j, error)
+      if (.not.self%writer%nodes(j)%is_group) return ! the writer says what is wrong
+      i = j
+      first = last + 2_I4P
+   enddo
+   endsubroutine adopt_path
+
+   subroutine load(self, i, error)
+   !< Read the header of an object there before: its messages kept for its new header, and the links of a group as its objects.
+   class(hdf5_file), intent(inout)  :: self     !< The file.
+   integer(I4P),     intent(in)     :: i        !< The object.
+   type(hdf5_error), intent(inout)  :: error    !< The error.
+   type(object_header), target      :: header   !< Its header.
+   type(group_link), allocatable    :: links(:) !< Its links, if it is a group.
+   type(byte_writer)                :: kept     !< The messages kept.
+   integer(I4P)                     :: j, k     !< Counters.
+   logical                          :: is_group_ !< It is a group.
+
+   if (error%failed()) return
+   if (.not.self%writer%nodes(i)%is_kept .or. self%writer%nodes(i)%is_loaded) return
+   if (self%writer%nodes(i)%link_kind /= 0_I4P) return ! a soft link: nothing to read
+   call move_alloc(from=self%writer%store, to=self%context%store)
+   call read_header(self%context, self%writer%nodes(i)%address, header, error)
+   is_group_ = .false.
+   if (.not.error%failed()) then
+      is_group_ = is_group(header)
+      if (is_group_) call group_links(self%context, header, links, error)
+   endif
+   call move_alloc(from=self%context%store, to=self%writer%store)
+   if (error%failed()) return
+   if (is_group_) then
+      do j = 1_I4P, size(links, kind=I4P)
+         select case(links(j)%kind)
+         case(LINK_HARD)
+            call self%writer%adopt(i, links(j)%name, 0_I4P, links(j)%address, '', k, error)
+         case(LINK_SOFT)
+            call self%writer%adopt(i, links(j)%name, 1_I4P, UNDEFINED_ADDRESS, links(j)%path, k, error)
+         case default
+            call error%set(HDF5_ERROR_UNSUPPORTED, 'a group with an external link: it is not changed ('// &
+                           links(j)%name//')')
+         endselect
+         if (error%failed()) return
+      enddo
+   endif
+   do j = 1_I4P, header%messages_number
+      associate(m => header%messages(j))
+         if (m%kind == 0_I4P .or. m%kind == MESSAGE_CONTINUATION) cycle ! the new header has its own blocks
+         if (is_group_ .and. (m%kind == MESSAGE_LINK .or. m%kind == MESSAGE_LINK_INFO .or. &
+             m%kind == MESSAGE_GROUP_INFO .or. m%kind == MESSAGE_SYMBOL_TABLE)) cycle ! the links are written again
+         call kept%put(int(m%kind, I8P), 1)
+         call kept%put(m%n, 2)
+         call kept%put(int(m%flags, I8P), 1)
+         if (m%n > 0_I8P) call kept%put_bytes(header%bytes%b(m%at+1:m%at+m%n), m%n)
+      endassociate
+   enddo
+   call self%writer%keep(i, kept, is_group_)
+   endsubroutine load
 
    subroutine create_group(self, path, error)
    !< Create a group, and those above it. It is not an error if it exists.
@@ -869,7 +995,7 @@ contains
    type(hdf5_error), intent(out), optional :: error   !< The error.
    type(hdf5_error)                        :: failure !< The error, local var.
 
-   call check_writing(self, failure)
+   call check_writing(self, failure, path)
    if (.not.failure%failed()) call self%writer%add_group(path, failure)
    call conclude(failure, error)
    endsubroutine create_group
@@ -896,6 +1022,7 @@ contains
 
    call self%context%forget
    self%serial = 0_I8P
+   self%is_changing = .false.
    if (allocated(self%context%store)) then
       call self%context%store%close(ignored)
       deallocate(self%context%store)
@@ -1324,7 +1451,7 @@ contains
    integer(I4P),     intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    type(hdf5_error)                        :: failure   !< The error, local var.
 
-   call check_writing(self, failure)
+   call check_writing(self, failure, path, attribute)
    call self%writer%write_text(path, shape_of([integer(I8P) ::]), [x], failure, attribute, compression)
    call conclude(failure, error)
    endsubroutine write_text_0D
@@ -1339,7 +1466,7 @@ contains
    integer(I4P),     intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    type(hdf5_error)                        :: failure   !< The error, local var.
 
-   call check_writing(self, failure)
+   call check_writing(self, failure, path, attribute)
    call self%writer%write_text(path, shape_of(shape(x, kind=I8P)), x, failure, attribute, compression)
    call conclude(failure, error)
    endsubroutine write_text_1D
