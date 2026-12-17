@@ -738,7 +738,7 @@ contains
    call conclude(failure, error)
    endsubroutine create
 
-   subroutine declare(self, path, mold, dims, error, owner, compression, max_dims)
+   subroutine declare(self, path, mold, dims, error, owner, compression, max_dims, unsigned)
    !< Add a dataset whose data are written later by `write`, by the rank `owner` (0 by default). Its kind is that of `mold`, its
    !< dimensions `dims`, the fastest first. In a file written by several ranks every rank declares every dataset, in the same
    !< order and with the same arguments; then the owner alone writes the data, when it likes, and no copy of them is kept.
@@ -752,6 +752,7 @@ contains
    integer(I4P),     intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    integer(I8P),     intent(in),  optional :: max_dims(:) !< What the dimensions can grow to: the last one only, up to it or,
                                                           !< `HDF5_UNLIMITED`, without limit; the others as `dims`.
+   logical,          intent(in),  optional :: unsigned    !< Integers written unsigned, their bits as they are (VTKHDF).
    type(hdf5_error)                        :: failure     !< The error, local var.
    type(element_type)                      :: element     !< What an element is.
    integer(I4P)                            :: owner_      !< The rank that writes its data, local var.
@@ -788,6 +789,9 @@ contains
          call failure%set(HDF5_ERROR_KIND, trim(path)//': a dataset is declared with a number of the kinds R8P, R4P, '// &
                           'I8P, I4P, I2P or I1P, or with a text')
       endselect
+      if (present(unsigned)) element%is_unsigned = unsigned
+      if (element%is_unsigned .and. element%name(1:1) /= 'I') call failure%set(HDF5_ERROR_ARGUMENT, &
+         'unsigned applies to integers, not to '//trim(element%name)//': '//trim(path))
    endif
    if (.not.failure%failed()) then
       owner_ = 0_I4P

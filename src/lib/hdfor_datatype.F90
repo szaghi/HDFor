@@ -24,6 +24,7 @@ type :: element_type
    integer(I8P)  :: n = 0_I8P         !< Its bytes.
    logical       :: is_known = .false. !< HDFor reads it.
    logical       :: is_big = .false.  !< The higher byte comes first.
+   logical       :: is_unsigned = .false. !< An integer written unsigned: the bits of a signed kind, as they are.
 endtype element_type
 
 type :: data_shape
@@ -128,7 +129,7 @@ contains
    select case(element%name(1:1))
    case('I')
       call w%put(16_I8P, 1)                       ! version 1, class 0
-      call w%put(8_I8P, 3)                        ! signed
+      call w%put(merge(0_I8P, 8_I8P, element%is_unsigned), 3) ! unsigned, or signed
       call w%put(element%n, 4)
       call w%put(0_I8P, 2)                        ! first bit
       call w%put(8_I8P * element%n, 2)            ! bits

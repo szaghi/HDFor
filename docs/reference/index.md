@@ -24,10 +24,10 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | `create(filename, error, store, track_order)` | closed | creates a file, or replaces it, to write it; with `store=mpi_store(comm)`, by every rank of `comm` ([Parallel files](/guide/parallel)); with `track_order=.true.`, its groups keep the order of creation ([The order of creation](/guide/writing#the-order-of-creation)) |
 | `close(error)` | any | closes the file; not an error if it is closed |
 | `flush(error)` | writing | makes readable what was written so far |
-| `write(path, x, attribute, compression, error)` | writing | writes a dataset, or an attribute |
+| `write(path, x, attribute, compression, error, unsigned)` | writing | writes a dataset, or an attribute; integers unsigned with `unsigned=.true.` ([Unsigned integers](/guide/writing#unsigned-integers)) |
 | `create_group(path, error)` | writing | creates a group and those above it |
 | `abandon(error)` | writing | gives the file up: the next `flush` or `close` fails, on every rank, and the file has no superblock ([Parallel files](/guide/parallel#errors)) |
-| `declare(path, mold, dims, error, owner, compression, max_dims)` | writing | adds a dataset of the kind of `mold` (a number, or a text whose length is that of the texts) whose data `write` puts later; with `max_dims` (the last dimension up to it, or `HDF5_UNLIMITED`) it grows; see [Declaring a dataset](/guide/writing#declaring-a-dataset-before-its-data) |
+| `declare(path, mold, dims, error, owner, compression, max_dims, unsigned)` | writing | adds a dataset of the kind of `mold` (a number, or a text whose length is that of the texts) whose data `write` puts later; with `max_dims` (the last dimension up to it, or `HDF5_UNLIMITED`) it grows; see [Declaring a dataset](/guide/writing#declaring-a-dataset-before-its-data) |
 | `dataset(path, error)` | reading, writing | the handle of a dataset, `type(hdf5_dataset)`: its parts are read or written through it; in a file being written, a dataset declared ([Parts of a dataset](/guide/writing#parts-of-a-dataset)) |
 | `write(d, x, error, start, count, stride)` | writing | writes a box of a declared dataset through its handle `d` |
 | `append(d, x, error)` | writing | appends to a dataset that grows: a slice, or as many as the last dimension of `x` ([Datasets that grow](/guide/writing#datasets-that-grow)) |

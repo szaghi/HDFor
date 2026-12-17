@@ -10,7 +10,7 @@ checks that each has exactly one row here:
 python3 scripts/check_api_map.py --hdf5 /path/to/hdf5 --vtkfortran /path/to/VTKFortran
 ```
 
-642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **142** have a call today, **162** come with a step, **338** have none.
+642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **146** have a call today, **158** come with a step, **338** have none.
 
 ## How HDFor's calls are shaped
 
@@ -788,10 +788,10 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 | `H5T_NATIVE_INT32_g` | the kind of `x` | today | R8P, R4P, I2P, I4P, I8P, I1P |
 | `H5T_NATIVE_INT64_g` | the kind of `x` | today | R8P, R4P, I2P, I4P, I8P, I1P |
 | `H5T_NATIVE_INT8_g` | the kind of `x` | today | R8P, R4P, I2P, I4P, I8P, I1P |
-| `H5T_NATIVE_UINT16_g` | `f%write(path, i, unsigned=.true.)` | step 2.6 | the bits of a signed kind written as unsigned (VTKHDF's types); reading unsigned by D6 is 3.1 |
-| `H5T_NATIVE_UINT32_g` | `f%write(path, i, unsigned=.true.)` | step 2.6 | the bits of a signed kind written as unsigned (VTKHDF's types); reading unsigned by D6 is 3.1 |
-| `H5T_NATIVE_UINT64_g` | `f%write(path, i, unsigned=.true.)` | step 2.6 | the bits of a signed kind written as unsigned (VTKHDF's types); reading unsigned by D6 is 3.1 |
-| `H5T_NATIVE_UINT8_g` | `f%write(path, i, unsigned=.true.)` | step 2.6 | the bits of a signed kind written as unsigned (VTKHDF's types); reading unsigned by D6 is 3.1 |
+| `H5T_NATIVE_UINT16_g` | `f%write(path, i, unsigned=.true.)` | today | the bits of a signed kind written as unsigned (VTKHDF's types); reading unsigned by D6 is 3.1 |
+| `H5T_NATIVE_UINT32_g` | `f%write(path, i, unsigned=.true.)` | today | the bits of a signed kind written as unsigned (VTKHDF's types); reading unsigned by D6 is 3.1 |
+| `H5T_NATIVE_UINT64_g` | `f%write(path, i, unsigned=.true.)` | today | the bits of a signed kind written as unsigned (VTKHDF's types); reading unsigned by D6 is 3.1 |
+| `H5T_NATIVE_UINT8_g` | `f%write(path, i, unsigned=.true.)` | today | the bits of a signed kind written as unsigned (VTKHDF's types); reading unsigned by D6 is 3.1 |
 | `H5Tclose` | — | none | the kind of the Fortran argument is the type; `f%kind_of(path)` says what an object holds |
 | `H5Tconvert` | `f%read(path, x[, convert=.true.])` | today | widening silently, narrowing with `convert`, overflow an error (D5) |
 | `H5Tcopy` | — | none | the kind of the Fortran argument is the type; `f%kind_of(path)` says what an object holds |

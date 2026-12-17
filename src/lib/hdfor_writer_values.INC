@@ -1,6 +1,6 @@
 
    ! HDFor, the writes of a file, for one kind (VARTYPE, KIND_NAME)
-   subroutine WRITER_WRITE(self, path, shape_, x, n, error, attribute, compression)
+   subroutine WRITER_WRITE(self, path, shape_, x, n, error, attribute, compression, unsigned)
    !< Write a dataset, or an attribute, little-endian.
    class(hdf5_writer), intent(inout)        :: self      !< The file.
    character(*),       intent(in)           :: path      !< Path of the object.
@@ -10,6 +10,7 @@
    type(hdf5_error),   intent(inout)        :: error     !< The error.
    character(*),       intent(in), optional :: attribute !< Name of the attribute.
    integer(I4P),       intent(in), optional :: compression !< Level of compression, 0 (none) to 9.
+   logical,            intent(in), optional :: unsigned  !< An integer written unsigned, its bits as they are.
    type(chunk_plan)                         :: plan      !< How the dataset is divided.
    type(data_box)                           :: whole     !< The whole of a dataset that grows, as a box.
    integer(I1P), allocatable                :: packed(:) !< A chunk as it goes to the file.
@@ -27,6 +28,11 @@
    if (error%failed()) return
    element%name = KIND_NAME
    element%n = storage_size(x, kind=I8P) / 8_I8P
+   if (present(unsigned)) element%is_unsigned = unsigned
+   if (element%is_unsigned .and. KIND_NAME(1:1) /= 'I') then
+      call error%set(HDF5_ERROR_ARGUMENT, 'unsigned applies to integers, not to '//KIND_NAME//': '//trim(path))
+      return
+   endif
    if (present(attribute)) then
       if (n > MESSAGE_MAX) then ! refused before its bytes are copied
          call error%set(HDF5_ERROR_ARGUMENT, 'the attribute '//trim(attribute)//' takes more than '// &

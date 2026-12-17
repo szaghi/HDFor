@@ -33,6 +33,16 @@ takes any kind and rank; with its name and shape it must fit in 64 kB, and a lar
 
 <<< @/examples/output/write_groups.txt{text}
 
+## Unsigned integers
+
+Fortran has no unsigned integers, formats such as VTKHDF want them. With `unsigned=.true.` an integer of 1, 2, 4 or 8 bytes is
+written unsigned, its bits as they are: `-1_I1P` is 255 for every reader, `-huge(1_I4P) - 1` is 2147483648. It applies to
+`write` (datasets and attributes) and `declare`; a real is refused. HDFor does not read unsigned integers yet.
+
+```fortran
+call f%write('/cells/types', types, error, unsigned=.true.)   ! integer(I1P) :: types(:), uint8 in the file
+```
+
 ## A program that may not reach the end
 
 `flush` writes the metadata of what was written so far, and the superblock. From then on the file is a good one, even if the program is

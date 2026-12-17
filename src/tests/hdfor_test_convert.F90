@@ -5,7 +5,8 @@ program hdfor_test_convert
 !< The 36 pairs of the six kinds: each read without `convert` if it widens (the value cannot change), refused otherwise
 !< with HDF5_ERROR_KIND; each read with `convert=.true.`, the values equal. Values that do not fit refused either way:
 !< integers too large, reals too large, NaN into an integer; reals into integers toward zero. Whole datasets, arrays that
-!< take the shape, attributes, parts through a handle.
+!< take the shape, attributes, parts through a handle. Integers written unsigned (`unsigned=.true.`), their bits as they
+!< are: with HDFOR_TEST_OUTPUT the file stays in that directory, for scripts/check_kinds.py (h5py reads uint8 to uint64).
 use hdfor
 use, intrinsic :: ieee_arithmetic, only : ieee_is_nan, ieee_quiet_nan, ieee_value, ieee_positive_inf
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
@@ -37,6 +38,7 @@ call read_limits
 call read_others
 call f%close(error)
 call read_library
+call write_unsigned
 call delete(FILENAME)
 if (failures > 0) error stop 'hdfor_test_convert: failed'
 print '(A,I0,A)', 'hdfor_test_convert: ok (', checks, ' checks)'
@@ -249,6 +251,43 @@ contains
    if (allocated(own) .and. allocated(as8)) call check(all(real(own, R8P) == as8), 'the library: the same values')
    call g%close(error)
    endsubroutine read_library
+
+   subroutine write_unsigned()
+   !< Integers of 1 to 8 bytes written unsigned: datasets, an attribute, a dataset declared, one compressed; reals refused.
+   type(hdf5_file)           :: g        !< The file.
+   character(512)            :: argument !< Value of HDFOR_TEST_OUTPUT.
+   character(:), allocatable :: name     !< The file.
+   integer(I4P)              :: x4(2)    !< A variable, kind I4P.
+   integer(I4P)              :: k        !< Counter.
+
+   call get_environment_variable('HDFOR_TEST_OUTPUT', argument)
+   name = 'hdfor_written_unsigned.h5'
+   if (argument /= '') name = trim(argument)//'/'//name
+   call g%create(name, error)
+   call g%write('/u8', [0_I1P, 127_I1P, -127_I1P - 1_I1P, -1_I1P], error, unsigned=.true.)
+   call g%write('/u16', [0_I2P, huge(1_I2P), -huge(1_I2P) - 1_I2P, -1_I2P], error, unsigned=.true.)
+   call g%write('/u32', [0_I4P, huge(1_I4P), -huge(1_I4P) - 1_I4P, -1_I4P], error, unsigned=.true.)
+   call g%write('/u64', [0_I8P, huge(1_I8P), -huge(1_I8P) - 1_I8P, -1_I8P], error, unsigned=.true.)
+   call g%write('/u8', [-1_I4P, -2_I4P], error, attribute='u32', unsigned=.true.)
+   call g%write('/u8_scalar', -1_I1P, error, unsigned=.true.)
+   call g%write('/u16_packed', [(int(-k, I2P), k=1, 1000)], error, compression=6_I4P, unsigned=.true.)
+   call g%declare('/u32_declared', 0_I4P, [3_I8P], error, unsigned=.true.)
+   call g%write('/u32_declared', [-1_I4P, 0_I4P, 1_I4P], error)
+   call g%write('/signed', [-1_I4P], error)
+   call check(.not.error%failed(), 'unsigned written '//trim(error%message))
+   call g%write('/real', [1._R8P], error, unsigned=.true.)
+   call check(error%code == HDF5_ERROR_ARGUMENT, 'unsigned reals refused: '//trim(error%message))
+   call g%declare('/real_declared', 1._R4P, [2_I8P], error, unsigned=.true.)
+   call check(error%code == HDF5_ERROR_ARGUMENT, 'unsigned reals refused when declared: '//trim(error%message))
+   call g%close(error)
+   call check(.not.error%failed(), 'closed '//trim(error%message))
+   call g%open(name, error)
+   call check(g%kind_of('/u32') == 'unsigned' .and. g%kind_of('/signed') == 'I4P', 'unsigned told apart: '//g%kind_of('/u32'))
+   call g%read('/u32', x4, error)
+   call check(error%code == HDF5_ERROR_UNSUPPORTED, 'unsigned not read yet (D6, 3.1): '//trim(error%message))
+   call g%close(error)
+   if (argument == '') call delete(name)
+   endsubroutine write_unsigned
 
    subroutine delete(name)
    !< Delete a file.
