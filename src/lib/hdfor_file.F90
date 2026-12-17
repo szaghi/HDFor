@@ -8,12 +8,12 @@ use hdfor_context, only : hdf5_context
 use hdfor_dataset, only : attribute_names, attribute_source, data_source, dataset_source, source_bytes, &
                           source_values_I1P, source_values_I2P, source_values_I4P, source_values_I8P, &
                           source_values_R4P, source_values_R8P
-use hdfor_datatype, only : data_shape
+use hdfor_datatype, only : data_shape, element_type
 use hdfor_error, only : conclude, hdf5_error, text_of, HDF5_ERROR_KIND, HDF5_ERROR_MEMORY, HDF5_ERROR_NOT_FOUND, &
                         HDF5_ERROR_RANK, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE, HDF5_ERROR_UNSUPPORTED, HDF5_OK
 use hdfor_group, only : is_group, link_names, resolve
 use hdfor_header, only : object_header, read_header, MESSAGE_LAYOUT
-use hdfor_store, only : stream_store
+use hdfor_store, only : byte_store, stream_store
 use hdfor_superblock, only : read_superblock
 use hdfor_writer, only : hdf5_writer
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
@@ -36,6 +36,7 @@ type :: hdf5_file
       procedure, pass(self) :: close   !< Close the file.
       procedure, pass(self) :: create  !< Create a file, to write it.
       procedure, pass(self) :: create_group !< Create a group, and those above it.
+      procedure, pass(self) :: declare !< Add a dataset whose data are written later, by one rank.
       procedure, pass(self) :: dims    !< Return the dimensions of a dataset or of an attribute.
       procedure, pass(self) :: flush   !< Make what was written so far readable.
       procedure, pass(self) :: has     !< Return true if there is an object at a path.
@@ -353,21 +354,77 @@ contains
    call conclude(failure, error)
    endsubroutine open
 
-   subroutine create(self, filename, error)
-   !< Create a file, to write it. An old one of the same name is replaced.
-   class(hdf5_file), intent(inout)         :: self     !< The file.
-   character(*),     intent(in)            :: filename !< Its name.
-   type(hdf5_error), intent(out), optional :: error    !< The error.
-   type(hdf5_error)                        :: failure  !< The error, local var.
+   subroutine create(self, filename, error, store)
+   !< Create a file, to write it. An old one of the same name is replaced. A file written by several ranks is created with the
+   !< store of its ranks (`hdfor_mpi`), by every rank.
+   class(hdf5_file),  intent(inout)         :: self     !< The file.
+   character(*),      intent(in)            :: filename !< Its name.
+   type(hdf5_error),  intent(out), optional :: error    !< The error.
+   class(byte_store), intent(in),  optional :: store    !< Where the bytes go; a file of the system by default.
+   type(hdf5_error)                         :: failure  !< The error, local var.
 
    call self%close(failure)
-   allocate(stream_store :: self%writer%store)
+   if (present(store)) then
+      allocate(self%writer%store, source=store)
+   else
+      allocate(stream_store :: self%writer%store)
+   endif
    call self%writer%store%create(filename, failure)
    call self%writer%start
    self%state = WRITING
    if (failure%failed()) call discard(self)
    call conclude(failure, error)
    endsubroutine create
+
+   subroutine declare(self, path, mold, dims, error, owner, compression)
+   !< Add a dataset whose data are written later by `write`, by the rank `owner` (0 by default). Its kind is that of `mold`, its
+   !< dimensions `dims`, the fastest first. In a file written by several ranks every rank declares every dataset, in the same
+   !< order and with the same arguments; then the owner alone writes the data, when it likes, and no copy of them is kept.
+   !< A dataset declared compressed keeps its chunks, compressed, on its owner until `flush` or `close`.
+   class(hdf5_file), intent(inout)         :: self        !< The file.
+   character(*),     intent(in)            :: path        !< Path of the dataset.
+   class(*),         intent(in)            :: mold        !< A number of the kind of its elements.
+   integer(I8P),     intent(in)            :: dims(:)     !< Its dimensions, the fastest first; none for a single number.
+   type(hdf5_error), intent(out), optional :: error       !< The error.
+   integer(I4P),     intent(in),  optional :: owner       !< The rank that writes its data, 0 by default.
+   integer(I4P),     intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
+   type(hdf5_error)                        :: failure     !< The error, local var.
+   type(element_type)                      :: element     !< What an element is.
+   integer(I4P)                            :: owner_      !< The rank that writes its data, local var.
+
+   call check_writing(self, failure)
+   if (.not.failure%failed()) then
+      select type(mold)
+      type is(real(R8P))
+         element%name = 'R8P'
+         element%n = 8_I8P
+      type is(real(R4P))
+         element%name = 'R4P'
+         element%n = 4_I8P
+      type is(integer(I8P))
+         element%name = 'I8P'
+         element%n = 8_I8P
+      type is(integer(I4P))
+         element%name = 'I4P'
+         element%n = 4_I8P
+      type is(integer(I2P))
+         element%name = 'I2P'
+         element%n = 2_I8P
+      type is(integer(I1P))
+         element%name = 'I1P'
+         element%n = 1_I8P
+      class default
+         call failure%set(HDF5_ERROR_KIND, trim(path)//': a dataset is declared with a number of the kinds R8P, R4P, '// &
+                          'I8P, I4P, I2P or I1P')
+      endselect
+   endif
+   if (.not.failure%failed()) then
+      owner_ = 0_I4P
+      if (present(owner)) owner_ = owner
+      call self%writer%declare(path, element, shape_of(dims), owner_, failure, compression)
+   endif
+   call conclude(failure, error)
+   endsubroutine declare
 
    subroutine flush(self, error)
    !< Make what was written so far readable, if the program does not reach `close`.
@@ -376,7 +433,7 @@ contains
    type(hdf5_error)                        :: failure !< The error, local var.
 
    call check_writing(self, failure)
-   call self%writer%finish(failure)
+   call self%writer%commit(failure)
    call conclude(failure, error)
    endsubroutine flush
 
@@ -408,7 +465,7 @@ contains
 
    if (self%state == READING) call self%context%store%close(failure)
    if (self%state == WRITING) then
-      call self%writer%finish(failure)
+      call self%writer%commit(failure)
       call self%writer%store%close(failure)
    endif
    call discard(self)

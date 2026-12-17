@@ -39,6 +39,23 @@ takes any kind and rank; with its name and shape it must fit in 64 kB, and a lar
 killed: it holds exactly what was there at the last `flush`. The program goes on writing after it, and each `flush` leaves behind the
 metadata of the one before, about 150 bytes for each dataset: one after every time step is fine, one after every dataset is not.
 
+## Declaring a dataset before its data
+
+`declare` adds a dataset whose data come later: its kind is that of a number given as a model, its dimensions those given, the
+fastest first. `write` then puts the data in the place kept for them.
+
+```fortran
+call f%declare('/pressure', 0._R8P, [nx, ny, nz], error)
+! ... the data are computed ...
+call f%write('/pressure', p, error)
+```
+
+The data must have the kind and the shape declared, and are written once. A dataset declared with `compression=` keeps its
+chunks, compressed, until `flush` or `close`; it must be written by then. A dataset declared and never written reads as zeros.
+
+It is how the ranks of an MPI program write one file together: every rank declares every dataset, in the same
+order and with the same arguments, and the rank named by `owner=` writes its data.
+
 ## What is in the file
 
 The data go to the file as they come, each dataset one piece, aligned to 8 bytes, little-endian. The metadata (names, kinds,

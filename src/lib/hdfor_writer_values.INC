@@ -41,6 +41,50 @@
       call self%add_attribute(path, attribute, element, shape_, bytes, error)
       return
    endif
+   node = self%find(path)
+   if (node > 0_I4P) then
+      if (self%nodes(node)%is_declared) then ! its place is known: the data go there, or wait compressed
+         call self%check_declared(node, path, element, shape_, error, compression)
+         if (error%failed()) then
+            self%is_broken = .true.
+            return
+         endif
+         if (self%nodes(node)%level > 0_I4P) then
+            plan = self%nodes(node)%plan
+            allocate(y(plan%elements), bytes(plan%elements*element%n), packed(plan%elements*element%n+4))
+            do c = 1_I8P, plan%n
+               call chunk_place(plan, shape_%dims, c, first, held)
+               y(1:held) = x(first+1:first+held)
+               y(held+1:) = 0
+               if (.not.is_host_little()) call swap_bytes(y, plan%elements)
+               do i = 1_I8P, plan%elements
+                  bytes((i-1)*element%n+1:i*element%n) = transfer(y(i:i), bytes(1:0), int(element%n, I4P))
+               enddo
+               call self%hold_chunk(node, c, bytes, packed)
+            enddo
+         elseif (n > 0_I8P) then
+            call self%store%select_writer(self%store%rank())
+            if (is_host_little()) then
+               call self%store%STORE_WRITE(self%nodes(node)%data, x, n, error)
+            else
+               allocate(y(n))
+               y = x
+               call swap_bytes(y, n)
+               call self%store%STORE_WRITE(self%nodes(node)%data, y, n, error)
+            endif
+            call self%store%select_writer(0_I4P)
+         endif
+         self%nodes(node)%is_written = .not.error%failed()
+         if (error%failed()) self%is_broken = .true.
+         return
+      endif
+   endif
+   if (self%store%ranks() > 1_I4P) then
+      call error%set(HDF5_ERROR_STATE, 'declare '//trim(path)//' on every rank before its data are written: '// &
+                     'the file is written by several ranks')
+      self%is_broken = .true.
+      return
+   endif
    if (is_chunked(shape_, compression)) then
       call self%start_chunks(path, element, shape_, compression, node, plan, error)
       if (error%failed()) return

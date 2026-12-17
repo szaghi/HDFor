@@ -25,6 +25,7 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | `flush(error)` | writing | makes readable what was written so far |
 | `write(path, x, attribute, compression, error)` | writing | writes a dataset, or an attribute |
 | `create_group(path, error)` | writing | creates a group and those above it |
+| `declare(path, mold, dims, error, owner, compression)` | writing | adds a dataset of the kind of `mold` whose data `write` puts later; see [Declaring a dataset](/guide/writing#declaring-a-dataset-before-its-data) |
 | `read(path, x, attribute, error)` | reading | reads into a variable of the same kind and shape |
 | `read_allocatable(path, x, attribute, error)` | reading | reads into an allocatable variable |
 | `names(path, list, error)` | reading | the names of what a group holds, sorted |

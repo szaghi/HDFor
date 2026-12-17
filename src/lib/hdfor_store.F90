@@ -16,6 +16,7 @@ public :: stream_store
 
 type, abstract :: byte_store
    !< The bytes of a file.
+   integer(I4P) :: writer = 0_I4P !< The rank whose writes reach the store; those of the others are dropped.
    contains
       procedure(close_interface),  pass(self), deferred :: close      !< Close the store.
       procedure(close_interface),  pass(self), deferred :: flush      !< Hand every byte written to the system.
@@ -34,6 +35,12 @@ type, abstract :: byte_store
       procedure(write_I8P_interface), pass(self), deferred :: write_I8P !< Write numbers, kind I8P.
       procedure(write_R4P_interface), pass(self), deferred :: write_R4P !< Write numbers, kind R4P.
       procedure(write_R8P_interface), pass(self), deferred :: write_R8P !< Write numbers, kind R8P.
+      ! the ranks that write one file together; one rank, with these defaults
+      procedure, pass(self) :: rank          => store_rank          !< Return the rank of this process, from 0.
+      procedure, pass(self) :: ranks         => store_ranks         !< Return the ranks that write the store.
+      procedure, pass(self) :: select_writer => store_select_writer !< Choose the rank whose writes reach the store.
+      procedure, pass(self) :: agree         => store_agree         !< Fail on every rank if one has failed.
+      procedure, pass(self) :: total_I8P     => store_total_I8P     !< Return the sums of numbers over the ranks.
 endtype byte_store
 
 type, extends(byte_store) :: stream_store
@@ -113,6 +120,49 @@ endinterface
 
 integer(I8P), parameter :: PIECE = 1073741824_I8P !< Most bytes of one Fortran read or write: no compiler is asked for more.
 contains
+   ! the ranks: a store of one process
+   pure function store_rank(self) result(rank)
+   !< Return the rank of this process, from 0.
+   class(byte_store), intent(in) :: self !< The store.
+   integer(I4P)                  :: rank !< Its rank.
+
+   rank = 0_I4P
+   endfunction store_rank
+
+   pure function store_ranks(self) result(ranks)
+   !< Return the ranks that write the store.
+   class(byte_store), intent(in) :: self  !< The store.
+   integer(I4P)                  :: ranks !< The ranks.
+
+   ranks = 1_I4P
+   endfunction store_ranks
+
+   subroutine store_select_writer(self, rank)
+   !< Choose the rank whose writes reach the store; the writes of the others are dropped. One process writes them all.
+   class(byte_store), intent(inout) :: self !< The store.
+   integer(I4P),      intent(in)    :: rank !< The rank that writes.
+
+   self%writer = rank
+   endsubroutine store_select_writer
+
+   subroutine store_agree(self, failed, error)
+   !< Fail on every rank if one has failed; `error` keeps the error of a rank that has its own. Every rank calls it.
+   class(byte_store), intent(inout) :: self   !< The store.
+   logical,           intent(in)    :: failed !< This rank has failed.
+   type(hdf5_error),  intent(inout) :: error  !< The error.
+
+   if (failed .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'a write has failed: the file is not finished')
+   endsubroutine store_agree
+
+   function store_total_I8P(self, x) result(total)
+   !< Return the sums of numbers over the ranks: each rank gives its own, zeros where it has none. Every rank calls it.
+   class(byte_store), intent(inout) :: self     !< The store.
+   integer(I8P),      intent(in)    :: x(:)     !< The numbers of this rank.
+   integer(I8P)                     :: total(size(x)) !< Their sums.
+
+   total = x
+   endfunction store_total_I8P
+
    subroutine stream_open(self, filename, error)
    !< Open a file that exists, to read it.
    class(stream_store), intent(inout) :: self     !< The store.
