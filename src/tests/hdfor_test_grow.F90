@@ -1,0 +1,174 @@
+!< HDFor test: datasets that grow.
+program hdfor_test_grow
+!< HDFor test: datasets that grow.
+!<
+!< The reference file `src/tests/files/chunks_grow.h5` (scripts/make_files.py grow) holds datasets that can grow without limit,
+!< in the newer format: an extensible array lists the chunks of those that grow one way, a version 2 B-tree those that grow more
+!< ways. Every kind, without and with filters, holes, a dataset grown one row at a time, the array with its coordinates swizzled,
+!< paged, and a B-tree two levels deep: each is read whole and by boxes, and compared with the values that wrote it. The file is
+!< read from the root of the repository.
+use hdfor
+use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
+implicit none
+character(*), parameter :: REFERENCE = 'src/tests/files/chunks_grow.h5' !< The reference file.
+integer(I4P)            :: checks = 0   !< Checks done.
+integer(I4P)            :: failures = 0 !< Checks failed.
+
+call test_read(REFERENCE)
+if (failures > 0) error stop 'hdfor_test_grow: failed'
+print '(A,I0,A)', 'hdfor_test_grow: ok (', checks, ' checks)'
+contains
+   subroutine check(passed, what)
+   !< Count a check, and tell which one failed.
+   logical,      intent(in) :: passed !< The check passed.
+   character(*), intent(in) :: what   !< What was checked.
+
+   checks = checks + 1_I4P
+   if (.not.passed) then
+      failures = failures + 1_I4P
+      print '(A)', 'FAILED: '//what
+   endif
+   endsubroutine check
+
+   pure function integers(list) result(v)
+   !< The integer of the reference files at each place, from 0: mod(7 i + 3, 100) - 50.
+   integer(I8P), intent(in) :: list(:)       !< Places.
+   integer(I8P)             :: v(size(list)) !< Values.
+   v = mod(7_I8P * list + 3_I8P, 100_I8P) - 50_I8P
+   endfunction integers
+
+   pure function values_R8P(list) result(x)
+   !< Values of kind R8P: i/2 - 3.
+   integer(I8P), intent(in) :: list(:)       !< Places.
+   real(R8P)                :: x(size(list)) !< Values.
+   x = real(list, R8P) / 2._R8P - 3._R8P
+   endfunction values_R8P
+
+   pure function values_R4P(list) result(x)
+   !< Values of kind R4P.
+   integer(I8P), intent(in) :: list(:)       !< Places.
+   real(R4P)                :: x(size(list)) !< Values.
+   x = real(list, R4P) / 2._R4P - 3._R4P
+   endfunction values_R4P
+
+   pure function values_I8P(list) result(x)
+   !< Values of kind I8P.
+   integer(I8P), intent(in) :: list(:)       !< Places.
+   integer(I8P)             :: x(size(list)) !< Values.
+   x = integers(list)
+   endfunction values_I8P
+
+   pure function values_I4P(list) result(x)
+   !< Values of kind I4P.
+   integer(I8P), intent(in) :: list(:)       !< Places.
+   integer(I4P)             :: x(size(list)) !< Values.
+   x = int(integers(list), I4P)
+   endfunction values_I4P
+
+   pure function values_I2P(list) result(x)
+   !< Values of kind I2P.
+   integer(I8P), intent(in) :: list(:)       !< Places.
+   integer(I2P)             :: x(size(list)) !< Values.
+   x = int(integers(list), I2P)
+   endfunction values_I2P
+
+   pure function values_I1P(list) result(x)
+   !< Values of kind I1P.
+   integer(I8P), intent(in) :: list(:)       !< Places.
+   integer(I1P)             :: x(size(list)) !< Values.
+   x = int(integers(list), I1P)
+   endfunction values_I1P
+
+   subroutine test_read(filename)
+   !< Read every dataset of the reference file.
+   character(*), intent(in)  :: filename  !< The file.
+   type(hdf5_file)           :: f         !< The file.
+   type(hdf5_error)          :: error     !< The error.
+   character(*), parameter   :: INDEXES(2) = ['earray', 'btree2'] !< The indexes.
+   character(*), parameter   :: FILTERS(3) = ['plain  ', 'deflate', 'all    '] !< The filters.
+   character(:), allocatable :: group     !< A group.
+   integer(I4P), allocatable :: k2(:,:)   !< A dataset of rank 2.
+   integer(I4P)              :: expected(7,10) !< Its values.
+   real(R8P), allocatable    :: r3(:,:,:) !< A dataset of rank 3.
+   integer(I1P), allocatable :: k1(:)     !< A dataset of rank 1.
+   integer(I1P), allocatable :: d2(:,:)   !< A large dataset of rank 2.
+   integer(I1P)              :: box(5)    !< A box of the paged array.
+   type(hdf5_dataset)        :: d         !< A dataset.
+   integer(I8P)              :: i, j      !< Counters.
+   integer(I4P)              :: n, m      !< Counters.
+
+   call f%open(filename, error)
+   call check(.not.error%failed(), 'open '//filename//' '//trim(error%message))
+   do n = 1, size(INDEXES)
+      do m = 1, size(FILTERS)
+         group = '/'//INDEXES(n)//'/'//trim(FILTERS(m))//'/'
+         call read_kind_R8P(f, group//'R8P_2')
+         call read_kind_R4P(f, group//'R4P_2')
+         call read_kind_I8P(f, group//'I8P_2')
+         call read_kind_I4P(f, group//'I4P_2')
+         call read_kind_I2P(f, group//'I2P_2')
+         call read_kind_I1P(f, group//'I1P_2')
+         call read_kind_I4P(f, group//'grown')
+         if (INDEXES(n) == 'earray') call read_kind_I4P(f, group//'swizzled')
+         call f%read_allocatable(group//'R8P_3', r3, error)
+         call check(.not.error%failed() .and. all(shape(r3) == [6, 4, 5]) .and. &
+                    all(reshape(r3, [120]) == values_R8P([(i, i=0_I8P, 119_I8P)])), group//'R8P_3 '//trim(error%message))
+         call f%read_allocatable(group//'holes', k2, error)
+         expected = -7_I4P
+         do i = 5_I8P, 8_I8P
+            do j = 4_I8P, 6_I8P
+               expected(j:j,i) = values_I4P([(i - 5_I8P) * 3_I8P + j - 4_I8P])
+            enddo
+         enddo
+         call check(.not.error%failed() .and. all(k2 == expected), group//'holes '//trim(error%message))
+      enddo
+   enddo
+   ! the array of 140,000 chunks of one element, the last 6,000 never written: its data blocks are paged
+   call f%read_allocatable('/earray/plain/long', k1, error)
+   call check(.not.error%failed() .and. size(k1) == 140000 .and. &
+              all(k1(1:134000) == values_I1P([(i, i=0_I8P, 133999_I8P)])) .and. all(k1(134001:) == -7_I1P), &
+              '/earray/plain/long '//trim(error%message))
+   d = f%dataset('/earray/plain/long', error)
+   call f%read(d, box, error, start=[133998_I8P])
+   call check(.not.error%failed() .and. all(box == [values_I1P([133997_I8P, 133998_I8P, 133999_I8P]), -7_I1P, -7_I1P]), &
+              '/earray/plain/long, a box across the last page written '//trim(error%message))
+   call f%read_allocatable('/earray/deflate/long', k1, error)
+   call check(.not.error%failed() .and. size(k1) == 20000 .and. all(k1 == values_I1P([(i, i=0_I8P, 19999_I8P)])), &
+              '/earray/deflate/long '//trim(error%message))
+   ! a B-tree of 22,500 chunks, two levels deep
+   call f%read_allocatable('/btree2/plain/deep', d2, error)
+   call check(.not.error%failed() .and. all(shape(d2) == [300, 300]) .and. &
+              all(reshape(d2, [90000]) == values_I1P([(i, i=0_I8P, 89999_I8P)])), '/btree2/plain/deep '//trim(error%message))
+   call f%close(error)
+   endsubroutine test_read
+#define KIND_NAME 'R8P'
+#define VARTYPE real(R8P)
+#define READ_KIND read_kind_R8P
+#define VALUES_OF values_R8P
+#include "hdfor_test_grow_kind.INC"
+#define KIND_NAME 'R4P'
+#define VARTYPE real(R4P)
+#define READ_KIND read_kind_R4P
+#define VALUES_OF values_R4P
+#include "hdfor_test_grow_kind.INC"
+#define KIND_NAME 'I8P'
+#define VARTYPE integer(I8P)
+#define READ_KIND read_kind_I8P
+#define VALUES_OF values_I8P
+#include "hdfor_test_grow_kind.INC"
+#define KIND_NAME 'I4P'
+#define VARTYPE integer(I4P)
+#define READ_KIND read_kind_I4P
+#define VALUES_OF values_I4P
+#include "hdfor_test_grow_kind.INC"
+#define KIND_NAME 'I2P'
+#define VARTYPE integer(I2P)
+#define READ_KIND read_kind_I2P
+#define VALUES_OF values_I2P
+#include "hdfor_test_grow_kind.INC"
+#define KIND_NAME 'I1P'
+#define VARTYPE integer(I1P)
+#define READ_KIND read_kind_I1P
+#define VALUES_OF values_I1P
+#include "hdfor_test_grow_kind.INC"
+endprogram hdfor_test_grow

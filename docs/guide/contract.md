@@ -95,7 +95,7 @@ A written attribute lives in the header of its object: 64 kB at most, its name a
 | `layout 1 chunked`, `layout 2 chunked`, `layout 3 chunked`, `v1 B-tree chunks` | IV.A.2.i, III.A.1 | yes | version 3 |
 | `layout 4 chunked`, `chunks by single chunk`, `chunks by implicit` | IV.A.2.i, VII.A, VII.B | yes | no |
 | `chunks by fixed array`, `fixed array 0`, `fixed array pages` | VII.C | yes | no |
-| `chunks by extensible array`, `chunks by v2 B-tree` | VII.D, VII.E | refused | no |
+| `chunks by extensible array`, `chunks by v2 B-tree` | VII.D, VII.E | yes: the array's super blocks and paged data blocks, the B-tree at any depth; with and without filters | no |
 | `layout 4 virtual`, `layout 5`, `external files 1` | IV.A.2.h, IV.A.2.i | refused | no |
 | `fill value 1`, `fill value 2`, `fill value 3`, `fill value old` | IV.A.2.e, IV.A.2.f | yes | version 3, none defined |
 

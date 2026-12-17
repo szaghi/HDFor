@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Write the reference HDF5 files of the tests, src/tests/files/*.h5, and that of the documentation, with h5py.
 
-Usage: build/judges/h5py-3.16/bin/python scripts/make_files.py        (the environment is made by scripts/judge.py)
+Usage: build/judges/h5py-3.16/bin/python scripts/make_files.py [grow]   (the environment is made by scripts/judge.py;
+       grow: only chunks_grow.h5)
 
 One file for each bound of the file format (h5py's libver): superblocks 0, 2 and 3. All hold the same objects:
 
@@ -227,6 +228,53 @@ def python_file() -> None:
         f["count"] = np.arange(3, dtype="u4")
 
 
+def fill_grow(f: h5py.File) -> None:
+    """Write datasets that can grow without limit, in the newer format: an extensible array lists the chunks of those
+    that grow one way, a version 2 B-tree those that grow more ways. Every kind, without and with filters; the array
+    with its unlimited dimension the slowest and not (its coordinates swizzled); enough chunks for the array's super
+    blocks and its paged data blocks, and for a B-tree two levels deep; holes; a dataset grown one row at a time."""
+    filters = {
+        "plain": {},
+        "deflate": {"compression": "gzip", "compression_opts": 4},
+        "all": {"shuffle": True, "compression": "gzip", "compression_opts": 9, "fletcher32": True},
+    }
+    for index, maxshape in (("earray", (None, 7)), ("btree2", (None, None))):
+        for name, options in filters.items():
+            g = f.create_group(f"{index}/{name}")
+            for kind in KINDS:
+                g.create_dataset(f"{kind}_2", data=values(kind, (10, 7)), dtype="<" + KINDS[kind], chunks=(4, 3),
+                                 maxshape=maxshape, **options)
+            g.create_dataset("R8P_3", data=values("R8P", (5, 4, 6)), chunks=(2, 3, 4), maxshape=(None,) + (
+                (4, 6) if index == "earray" else (None, None)), **options)
+            d = g.create_dataset("holes", shape=(10, 7), dtype="<i4", chunks=(4, 3), maxshape=maxshape, fillvalue=-7,
+                                 **options)
+            d[4:8, 3:6] = values("I4P", (4, 3))
+            d = g.create_dataset("grown", shape=(0, 7), dtype="<i4", chunks=(4, 3), maxshape=(None, 7 if index ==
+                                 "earray" else None), **options)
+            data = values("I4P", (10, 7))
+            for row in range(10):  # one row at a time, as a time series
+                d.resize((row + 1, 7))
+                d[row, :] = data[row, :]
+    for name, options in filters.items():
+        g = f[f"earray/{name}"]
+        g.create_dataset("swizzled", data=values("I4P", (10, 7)), dtype="<i4", chunks=(4, 3), maxshape=(10, None),
+                         **options)
+    n = 140000  # past 131056 chunks of one element the data blocks of the array are paged
+    d = f["earray/plain"].create_dataset("long", shape=(n,), dtype="<i1", chunks=(1,), maxshape=(None,), fillvalue=-7)
+    d[: n - 6000] = values("I1P", (n - 6000,))  # the last pages are never written
+    d = f["earray/deflate"].create_dataset("long", shape=(20000,), dtype="<i1", chunks=(1,), maxshape=(None,),
+                                           compression="gzip")
+    d[:] = values("I1P", (20000,))
+    d = f["btree2/plain"].create_dataset("deep", shape=(300, 300), dtype="<i1", chunks=(2, 2), maxshape=(None, None))
+    d[:] = values("I1P", (300, 300))
+
+
+def grow_file() -> None:
+    """Write the reference file of the datasets that grow, alone: the other files stay as they are."""
+    with h5py.File(FILES / "chunks_grow.h5", "w", libver=BOUNDS["superblock3"]) as f:
+        fill_grow(f)
+
+
 def main() -> None:
     """Write every reference file."""
     documentation_file()
@@ -235,6 +283,7 @@ def main() -> None:
     old_shared_file()
     with h5py.File(FILES / "chunks_limits.h5", "w", libver=BOUNDS["superblock3"]) as f:
         fill_limits(f)
+    grow_file()
     for name, libver in BOUNDS.items():
         path = FILES / f"{name}.h5"
         with h5py.File(path, "w", libver=libver) as f:
@@ -247,4 +296,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+
+    grow_file() if sys.argv[1:] == ["grow"] else main()

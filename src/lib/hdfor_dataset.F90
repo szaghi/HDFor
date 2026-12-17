@@ -8,7 +8,8 @@ use hdfor_btree, only : btree2_all, btree2_open, btree2_tree, btree2_with_hash
 use hdfor_bytes, only : byte_cursor, is_host_little, swap_bytes, UNDEFINED_ADDRESS
 use hdfor_chunk, only : chunk_layout, chunk_values_I1P, chunk_values_I2P, chunk_values_I4P, chunk_values_I8P, &
                         chunk_values_R4P, chunk_values_R8P, chunk_box_I1P, chunk_box_I2P, chunk_box_I4P, chunk_box_I8P, &
-                        chunk_box_R4P, chunk_box_R8P, INDEX_BTREE, INDEX_FIXED, INDEX_IMPLICIT, INDEX_SINGLE
+                        chunk_box_R4P, chunk_box_R8P, INDEX_BTREE, INDEX_BTREE2, INDEX_EARRAY, INDEX_FIXED, &
+                        INDEX_IMPLICIT, INDEX_SINGLE
 use hdfor_context, only : hdf5_context
 use hdfor_datatype, only : data_shape, decode_shape, decode_type, element_type
 use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_FORMAT, HDF5_ERROR_MEMORY, HDF5_ERROR_NOT_FOUND, &
@@ -314,10 +315,11 @@ contains
       continue
    case(INDEX_FIXED)
       call c%skip(1_I8P) ! entries of a page: the array says it again
-   case(4_I4P)
-      call error%set(HDF5_ERROR_UNSUPPORTED, 'a dataset that can grow, with its chunks in an extensible array', c%address)
-   case(5_I4P)
-      call error%set(HDF5_ERROR_UNSUPPORTED, 'a dataset that can grow, with its chunks in a version 2 B-tree', c%address)
+   case(INDEX_EARRAY)
+      call c%skip(5_I8P) ! bits of the elements, elements of the index block, of the smallest blocks, of a page: the array
+                         ! says them again
+   case(INDEX_BTREE2)
+      call c%skip(6_I8P) ! bytes of a node, percents to split and to merge: the B-tree says them again
    case default
       call error%set(HDF5_ERROR_FORMAT, 'damaged file: the chunks of a dataset', c%address)
    endselect

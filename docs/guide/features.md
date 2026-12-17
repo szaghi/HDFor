@@ -16,6 +16,7 @@ the format, one by one.
 | Write groups, attributes, fixed-length text; make a file readable while it is written | done: [Writing a file](./writing) |
 | Declare a dataset, write its data later | done: [Writing a file](./writing#declaring-a-dataset-before-its-data) |
 | Read datasets in chunks, with shuffle, deflate and Fletcher-32 | done: [Compression](./compression) |
+| Read datasets that grow without limit, in every format: their chunks listed by a version 1 B-tree, an extensible array or a version 2 B-tree | done: [The contract](./contract) |
 | Write them | done: [Compression](./compression#writing) |
 | Damaged files refused with an error | done: [Errors](./errors#damaged-files) |
 | One file written by the ranks of an MPI program, each dataset by one rank, compressed or not | done: [Parallel files](./parallel) |

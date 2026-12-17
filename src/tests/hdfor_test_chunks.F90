@@ -74,10 +74,12 @@ contains
    call check(error%code == HDF5_ERROR_UNSUPPORTED .and. index(error%message, 'scaleoffset') > 0, &
               'another filter: '//trim(error%message))
    if (is_new) then
-      call f%read('/refused/grows_one_way', k, error)
-      call check(error%code == HDF5_ERROR_UNSUPPORTED, 'an extensible array: '//trim(error%message))
+      call f%read('/refused/grows_one_way', k, error) ! read since szaghi/HDFor#4 2.3 (hdfor_test_grow has the rest)
+      call check(.not.error%failed() .and. all(reshape(k, [70]) == k_of([(g, g=0, 69)])), &
+                 filename//' an extensible array '//trim(error%message))
       call f%read('/refused/grows_both_ways', k, error)
-      call check(error%code == HDF5_ERROR_UNSUPPORTED, 'a version 2 B-tree: '//trim(error%message))
+      call check(.not.error%failed() .and. all(reshape(k, [70]) == k_of([(g, g=0, 69)])), &
+                 filename//' a version 2 B-tree '//trim(error%message))
    else
       call f%read('/grows', k, error)
       call check(.not.error%failed() .and. all(reshape(k, [70]) == k_of([(g, g=0, 69)])), &
