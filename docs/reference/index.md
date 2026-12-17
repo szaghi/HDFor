@@ -27,6 +27,9 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | `write(path, x, attribute, compression, error)` | writing | writes a dataset, or an attribute |
 | `create_group(path, error)` | writing | creates a group and those above it |
 | `declare(path, mold, dims, error, owner, compression)` | writing | adds a dataset of the kind of `mold` whose data `write` puts later; see [Declaring a dataset](/guide/writing#declaring-a-dataset-before-its-data) |
+| `dataset(path, error)` | reading, writing | the handle of a dataset, `type(hdf5_dataset)`: its parts are read or written through it; in a file being written, a dataset declared ([Parts of a dataset](/guide/writing#parts-of-a-dataset)) |
+| `write(d, x, error, start, count, stride)` | writing | writes a box of a declared dataset through its handle `d` |
+| `read(d, x, error, start, count, stride)` | reading | reads a box of a dataset through its handle `d` ([Parts of a dataset](/guide/reading#parts-of-a-dataset)) |
 | `read(path, x, attribute, error)` | reading | reads into a variable of the same kind and shape |
 | `read_allocatable(path, x, attribute, error)` | reading | reads into an allocatable variable |
 | `names(path, list, error)` | reading | the names of what a group holds, sorted |
@@ -37,6 +40,9 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 
 `x` is of kind `R8P`, `R4P`, `I8P`, `I4P`, `I2P` or `I1P` of [PENF](https://github.com/szaghi/PENF) and rank 0 to 7, or text.
 `compression` is a level from 0, none, to 9.
+A box is `start` (from 1, 1 by default), `count` (the shape of `x` by default, with 1 in the dimensions `x` has not) and
+`stride` (1 by default), one entry for each dimension of the dataset, of kind `I8P`. A handle is a value with nothing to close;
+it serves the file it came from while that file stays open.
 
 ## Limits
 

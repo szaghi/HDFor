@@ -50,11 +50,23 @@ call f%declare('/pressure', 0._R8P, [nx, ny, nz], error)
 call f%write('/pressure', p, error)
 ```
 
-The data must have the kind and the shape declared, and are written once. A dataset declared with `compression=` keeps its
+The data must have the kind and the shape declared, and are written once, whole or [by parts](#parts-of-a-dataset). A dataset declared with `compression=` keeps its
 chunks, compressed, until `flush` or `close`; it must be written by then. A dataset declared and never written reads as zeros.
 
 It is how the ranks of an MPI program write [one file together](./parallel): every rank declares every dataset, in the same
 order and with the same arguments, and the rank named by `owner=` writes its data.
+
+## Parts of a dataset
+
+A declared dataset can be written by parts: its handle, from `dataset`, takes boxes. A box starts at `start`, from 1, and has
+the shape of the array unless `count` says otherwise; `stride` takes every second, third... element of a dimension.
+
+<<< @/examples/snippets/c_slabs-write.F90{fortran}
+
+The boxes may come in any order and leave holes, which read as zeros. In one piece, each box goes to its place in the file at
+once. Compressed, its elements wait in their chunk until the chunk is complete, then the chunk is compressed and is final: a
+box that reaches it again is an error. At `flush` or `close`, the chunks still incomplete are completed with zeros. A
+dataset written by parts is not written whole as well.
 
 ## What is in the file
 

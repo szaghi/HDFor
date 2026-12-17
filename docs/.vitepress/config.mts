@@ -92,6 +92,7 @@ export default withMermaid({
           { text: 'Read what Python wrote',      link: '/cookbook/from-python' },
           { text: 'Open a field in ParaView',    link: '/cookbook/paraview' },
           { text: 'Replace hdf5.mod',            link: '/cookbook/from-hdf5-mod' },
+          { text: 'A field by parts',            link: '/cookbook/slabs' },
         ] },
         { text: 'Reference', items: [
           { text: 'Every call',   link: '/reference/' },

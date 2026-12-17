@@ -9,11 +9,13 @@ use hdfor_bytes, only : byte_cursor, UNDEFINED_ADDRESS
 use hdfor_context, only : hdf5_context
 use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_FORMAT, HDF5_ERROR_MEMORY
 use hdfor_filter, only : filter_pipeline, undo_filters
+use hdfor_selection, only : data_box
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
 implicit none
 private
 public :: chunk_layout
 public :: chunk_values_I1P, chunk_values_I2P, chunk_values_I4P, chunk_values_I8P, chunk_values_R4P, chunk_values_R8P
+public :: chunk_box_I1P, chunk_box_I2P, chunk_box_I4P, chunk_box_I8P, chunk_box_R4P, chunk_box_R8P
 public :: CHUNK_RANK_MAX
 public :: INDEX_BTREE, INDEX_FIXED, INDEX_IMPLICIT, INDEX_SINGLE
 
@@ -393,4 +395,22 @@ contains
 #define VARTYPE real(R8P)
 #define CHUNK_VALUES chunk_values_R8P
 #include "hdfor_chunk_values.INC"
+#define VARTYPE integer(I1P)
+#define CHUNK_BOX chunk_box_I1P
+#include "hdfor_chunk_box.INC"
+#define VARTYPE integer(I2P)
+#define CHUNK_BOX chunk_box_I2P
+#include "hdfor_chunk_box.INC"
+#define VARTYPE integer(I4P)
+#define CHUNK_BOX chunk_box_I4P
+#include "hdfor_chunk_box.INC"
+#define VARTYPE integer(I8P)
+#define CHUNK_BOX chunk_box_I8P
+#include "hdfor_chunk_box.INC"
+#define VARTYPE real(R4P)
+#define CHUNK_BOX chunk_box_R4P
+#include "hdfor_chunk_box.INC"
+#define VARTYPE real(R8P)
+#define CHUNK_BOX chunk_box_R8P
+#include "hdfor_chunk_box.INC"
 endmodule hdfor_chunk

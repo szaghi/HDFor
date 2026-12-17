@@ -1,0 +1,4 @@
+$ c_slabs
+corner:   301.1   301.2   301.3   302.1   302.2   302.3
+row 200, every hundredth point:   500.1   510.1   520.1   530.1   540.1   550.1
+a box beyond the dataset in its dimension 2, of 400 elements

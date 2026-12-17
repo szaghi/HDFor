@@ -7,28 +7,45 @@ module hdfor_file
 use hdfor_context, only : hdf5_context
 use hdfor_dataset, only : attribute_names, attribute_source, data_source, dataset_source, source_bytes, &
                           source_values_I1P, source_values_I2P, source_values_I4P, source_values_I8P, &
-                          source_values_R4P, source_values_R8P
+                          source_values_R4P, source_values_R8P, box_values_I1P, box_values_I2P, box_values_I4P, &
+                          box_values_I8P, box_values_R4P, box_values_R8P
 use hdfor_datatype, only : data_shape, element_type
 use hdfor_error, only : conclude, hdf5_error, text_of, HDF5_ERROR_KIND, HDF5_ERROR_MEMORY, HDF5_ERROR_NOT_FOUND, &
                         HDF5_ERROR_RANK, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE, HDF5_ERROR_UNSUPPORTED, HDF5_OK
 use hdfor_group, only : is_group, link_names, resolve
 use hdfor_header, only : object_header, read_header, MESSAGE_LAYOUT
+use hdfor_selection, only : box_of, data_box
 use hdfor_store, only : byte_store, stream_store
 use hdfor_superblock, only : read_superblock
 use hdfor_writer, only : hdf5_writer
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
 implicit none
 private
+public :: hdf5_dataset
 public :: hdf5_file
 
 integer(I4P), parameter :: CLOSED  = 0_I4P !< The file is not open.
 integer(I4P), parameter :: READING = 1_I4P !< The file is open to be read.
 integer(I4P), parameter :: WRITING = 2_I4P !< The file is open to be written.
 
+integer(I8P) :: opened = 0_I8P !< Files opened or created so far: the serial number of the last one.
+
+type :: hdf5_dataset
+   !< A dataset of an open file, found once: its parts are read or written through it, with no search of its path. It is a value,
+   !< with nothing to close; it serves the file it came from while that file stays open.
+   private
+   character(:), allocatable :: path           !< Its path.
+   integer(I8P)              :: serial = 0_I8P !< Serial number of the file it came from, as it was open then.
+   integer(I4P)              :: state = 0_I4P  !< What that file was open for.
+   type(data_source)         :: source         !< Its data, in a file being read.
+   integer(I4P)              :: node = 0_I4P   !< The dataset, in a file being written.
+endtype hdf5_dataset
+
 type :: hdf5_file
    !< An HDF5 file.
    private
    integer(I4P)       :: state = CLOSED !< What the file is open for.
+   integer(I8P)       :: serial = 0_I8P !< Serial number of the file, as it is open now.
    type(hdf5_context) :: context        !< The file being read.
    type(hdf5_writer)  :: writer         !< The file being written.
    contains
@@ -36,6 +53,7 @@ type :: hdf5_file
       procedure, pass(self) :: close   !< Close the file.
       procedure, pass(self) :: create  !< Create a file, to write it.
       procedure, pass(self) :: create_group !< Create a group, and those above it.
+      procedure, pass(self) :: dataset !< Return the handle of a dataset, to read or write its parts.
       procedure, pass(self) :: declare !< Add a dataset whose data are written later, by one rank.
       procedure, pass(self) :: dims    !< Return the dimensions of a dataset or of an attribute.
       procedure, pass(self) :: flush   !< Make what was written so far readable.
@@ -44,6 +62,54 @@ type :: hdf5_file
       procedure, pass(self) :: names   !< Return the names of what a group holds.
       procedure, pass(self) :: open    !< Open a file that exists, to read it.
       generic :: read => &
+                 read_box_R8P_0D, &
+                 read_box_R8P_1D, &
+                 read_box_R8P_2D, &
+                 read_box_R8P_3D, &
+                 read_box_R8P_4D, &
+                 read_box_R8P_5D, &
+                 read_box_R8P_6D, &
+                 read_box_R8P_7D, &
+                 read_box_R4P_0D, &
+                 read_box_R4P_1D, &
+                 read_box_R4P_2D, &
+                 read_box_R4P_3D, &
+                 read_box_R4P_4D, &
+                 read_box_R4P_5D, &
+                 read_box_R4P_6D, &
+                 read_box_R4P_7D, &
+                 read_box_I8P_0D, &
+                 read_box_I8P_1D, &
+                 read_box_I8P_2D, &
+                 read_box_I8P_3D, &
+                 read_box_I8P_4D, &
+                 read_box_I8P_5D, &
+                 read_box_I8P_6D, &
+                 read_box_I8P_7D, &
+                 read_box_I4P_0D, &
+                 read_box_I4P_1D, &
+                 read_box_I4P_2D, &
+                 read_box_I4P_3D, &
+                 read_box_I4P_4D, &
+                 read_box_I4P_5D, &
+                 read_box_I4P_6D, &
+                 read_box_I4P_7D, &
+                 read_box_I2P_0D, &
+                 read_box_I2P_1D, &
+                 read_box_I2P_2D, &
+                 read_box_I2P_3D, &
+                 read_box_I2P_4D, &
+                 read_box_I2P_5D, &
+                 read_box_I2P_6D, &
+                 read_box_I2P_7D, &
+                 read_box_I1P_0D, &
+                 read_box_I1P_1D, &
+                 read_box_I1P_2D, &
+                 read_box_I1P_3D, &
+                 read_box_I1P_4D, &
+                 read_box_I1P_5D, &
+                 read_box_I1P_6D, &
+                 read_box_I1P_7D, &
                  read_R8P_0D, &
                  read_R8P_1D, &
                  read_R8P_2D, &
@@ -140,6 +206,54 @@ type :: hdf5_file
                  read_allocatable_text_0D, &
                  read_allocatable_text_1D !< Read a dataset or an attribute into a variable that takes its shape.
       generic :: write => &
+                 write_box_R8P_0D, &
+                 write_box_R8P_1D, &
+                 write_box_R8P_2D, &
+                 write_box_R8P_3D, &
+                 write_box_R8P_4D, &
+                 write_box_R8P_5D, &
+                 write_box_R8P_6D, &
+                 write_box_R8P_7D, &
+                 write_box_R4P_0D, &
+                 write_box_R4P_1D, &
+                 write_box_R4P_2D, &
+                 write_box_R4P_3D, &
+                 write_box_R4P_4D, &
+                 write_box_R4P_5D, &
+                 write_box_R4P_6D, &
+                 write_box_R4P_7D, &
+                 write_box_I8P_0D, &
+                 write_box_I8P_1D, &
+                 write_box_I8P_2D, &
+                 write_box_I8P_3D, &
+                 write_box_I8P_4D, &
+                 write_box_I8P_5D, &
+                 write_box_I8P_6D, &
+                 write_box_I8P_7D, &
+                 write_box_I4P_0D, &
+                 write_box_I4P_1D, &
+                 write_box_I4P_2D, &
+                 write_box_I4P_3D, &
+                 write_box_I4P_4D, &
+                 write_box_I4P_5D, &
+                 write_box_I4P_6D, &
+                 write_box_I4P_7D, &
+                 write_box_I2P_0D, &
+                 write_box_I2P_1D, &
+                 write_box_I2P_2D, &
+                 write_box_I2P_3D, &
+                 write_box_I2P_4D, &
+                 write_box_I2P_5D, &
+                 write_box_I2P_6D, &
+                 write_box_I2P_7D, &
+                 write_box_I1P_0D, &
+                 write_box_I1P_1D, &
+                 write_box_I1P_2D, &
+                 write_box_I1P_3D, &
+                 write_box_I1P_4D, &
+                 write_box_I1P_5D, &
+                 write_box_I1P_6D, &
+                 write_box_I1P_7D, &
                  write_R8P_0D, &
                  write_R8P_1D, &
                  write_R8P_2D, &
@@ -336,6 +450,102 @@ type :: hdf5_file
       procedure, pass(self), private :: write_I1P_7D !< Write, kind I1P, rank 7.
       procedure, pass(self), private :: write_text_0D !< Write, text, rank 0.
       procedure, pass(self), private :: write_text_1D !< Write, text, rank 1.
+      procedure, pass(self), private :: read_box_R8P_0D !< Read a box, kind R8P, rank 0.
+      procedure, pass(self), private :: write_box_R8P_0D !< Write a box, kind R8P, rank 0.
+      procedure, pass(self), private :: read_box_R8P_1D !< Read a box, kind R8P, rank 1.
+      procedure, pass(self), private :: write_box_R8P_1D !< Write a box, kind R8P, rank 1.
+      procedure, pass(self), private :: read_box_R8P_2D !< Read a box, kind R8P, rank 2.
+      procedure, pass(self), private :: write_box_R8P_2D !< Write a box, kind R8P, rank 2.
+      procedure, pass(self), private :: read_box_R8P_3D !< Read a box, kind R8P, rank 3.
+      procedure, pass(self), private :: write_box_R8P_3D !< Write a box, kind R8P, rank 3.
+      procedure, pass(self), private :: read_box_R8P_4D !< Read a box, kind R8P, rank 4.
+      procedure, pass(self), private :: write_box_R8P_4D !< Write a box, kind R8P, rank 4.
+      procedure, pass(self), private :: read_box_R8P_5D !< Read a box, kind R8P, rank 5.
+      procedure, pass(self), private :: write_box_R8P_5D !< Write a box, kind R8P, rank 5.
+      procedure, pass(self), private :: read_box_R8P_6D !< Read a box, kind R8P, rank 6.
+      procedure, pass(self), private :: write_box_R8P_6D !< Write a box, kind R8P, rank 6.
+      procedure, pass(self), private :: read_box_R8P_7D !< Read a box, kind R8P, rank 7.
+      procedure, pass(self), private :: write_box_R8P_7D !< Write a box, kind R8P, rank 7.
+      procedure, pass(self), private :: read_box_R4P_0D !< Read a box, kind R4P, rank 0.
+      procedure, pass(self), private :: write_box_R4P_0D !< Write a box, kind R4P, rank 0.
+      procedure, pass(self), private :: read_box_R4P_1D !< Read a box, kind R4P, rank 1.
+      procedure, pass(self), private :: write_box_R4P_1D !< Write a box, kind R4P, rank 1.
+      procedure, pass(self), private :: read_box_R4P_2D !< Read a box, kind R4P, rank 2.
+      procedure, pass(self), private :: write_box_R4P_2D !< Write a box, kind R4P, rank 2.
+      procedure, pass(self), private :: read_box_R4P_3D !< Read a box, kind R4P, rank 3.
+      procedure, pass(self), private :: write_box_R4P_3D !< Write a box, kind R4P, rank 3.
+      procedure, pass(self), private :: read_box_R4P_4D !< Read a box, kind R4P, rank 4.
+      procedure, pass(self), private :: write_box_R4P_4D !< Write a box, kind R4P, rank 4.
+      procedure, pass(self), private :: read_box_R4P_5D !< Read a box, kind R4P, rank 5.
+      procedure, pass(self), private :: write_box_R4P_5D !< Write a box, kind R4P, rank 5.
+      procedure, pass(self), private :: read_box_R4P_6D !< Read a box, kind R4P, rank 6.
+      procedure, pass(self), private :: write_box_R4P_6D !< Write a box, kind R4P, rank 6.
+      procedure, pass(self), private :: read_box_R4P_7D !< Read a box, kind R4P, rank 7.
+      procedure, pass(self), private :: write_box_R4P_7D !< Write a box, kind R4P, rank 7.
+      procedure, pass(self), private :: read_box_I8P_0D !< Read a box, kind I8P, rank 0.
+      procedure, pass(self), private :: write_box_I8P_0D !< Write a box, kind I8P, rank 0.
+      procedure, pass(self), private :: read_box_I8P_1D !< Read a box, kind I8P, rank 1.
+      procedure, pass(self), private :: write_box_I8P_1D !< Write a box, kind I8P, rank 1.
+      procedure, pass(self), private :: read_box_I8P_2D !< Read a box, kind I8P, rank 2.
+      procedure, pass(self), private :: write_box_I8P_2D !< Write a box, kind I8P, rank 2.
+      procedure, pass(self), private :: read_box_I8P_3D !< Read a box, kind I8P, rank 3.
+      procedure, pass(self), private :: write_box_I8P_3D !< Write a box, kind I8P, rank 3.
+      procedure, pass(self), private :: read_box_I8P_4D !< Read a box, kind I8P, rank 4.
+      procedure, pass(self), private :: write_box_I8P_4D !< Write a box, kind I8P, rank 4.
+      procedure, pass(self), private :: read_box_I8P_5D !< Read a box, kind I8P, rank 5.
+      procedure, pass(self), private :: write_box_I8P_5D !< Write a box, kind I8P, rank 5.
+      procedure, pass(self), private :: read_box_I8P_6D !< Read a box, kind I8P, rank 6.
+      procedure, pass(self), private :: write_box_I8P_6D !< Write a box, kind I8P, rank 6.
+      procedure, pass(self), private :: read_box_I8P_7D !< Read a box, kind I8P, rank 7.
+      procedure, pass(self), private :: write_box_I8P_7D !< Write a box, kind I8P, rank 7.
+      procedure, pass(self), private :: read_box_I4P_0D !< Read a box, kind I4P, rank 0.
+      procedure, pass(self), private :: write_box_I4P_0D !< Write a box, kind I4P, rank 0.
+      procedure, pass(self), private :: read_box_I4P_1D !< Read a box, kind I4P, rank 1.
+      procedure, pass(self), private :: write_box_I4P_1D !< Write a box, kind I4P, rank 1.
+      procedure, pass(self), private :: read_box_I4P_2D !< Read a box, kind I4P, rank 2.
+      procedure, pass(self), private :: write_box_I4P_2D !< Write a box, kind I4P, rank 2.
+      procedure, pass(self), private :: read_box_I4P_3D !< Read a box, kind I4P, rank 3.
+      procedure, pass(self), private :: write_box_I4P_3D !< Write a box, kind I4P, rank 3.
+      procedure, pass(self), private :: read_box_I4P_4D !< Read a box, kind I4P, rank 4.
+      procedure, pass(self), private :: write_box_I4P_4D !< Write a box, kind I4P, rank 4.
+      procedure, pass(self), private :: read_box_I4P_5D !< Read a box, kind I4P, rank 5.
+      procedure, pass(self), private :: write_box_I4P_5D !< Write a box, kind I4P, rank 5.
+      procedure, pass(self), private :: read_box_I4P_6D !< Read a box, kind I4P, rank 6.
+      procedure, pass(self), private :: write_box_I4P_6D !< Write a box, kind I4P, rank 6.
+      procedure, pass(self), private :: read_box_I4P_7D !< Read a box, kind I4P, rank 7.
+      procedure, pass(self), private :: write_box_I4P_7D !< Write a box, kind I4P, rank 7.
+      procedure, pass(self), private :: read_box_I2P_0D !< Read a box, kind I2P, rank 0.
+      procedure, pass(self), private :: write_box_I2P_0D !< Write a box, kind I2P, rank 0.
+      procedure, pass(self), private :: read_box_I2P_1D !< Read a box, kind I2P, rank 1.
+      procedure, pass(self), private :: write_box_I2P_1D !< Write a box, kind I2P, rank 1.
+      procedure, pass(self), private :: read_box_I2P_2D !< Read a box, kind I2P, rank 2.
+      procedure, pass(self), private :: write_box_I2P_2D !< Write a box, kind I2P, rank 2.
+      procedure, pass(self), private :: read_box_I2P_3D !< Read a box, kind I2P, rank 3.
+      procedure, pass(self), private :: write_box_I2P_3D !< Write a box, kind I2P, rank 3.
+      procedure, pass(self), private :: read_box_I2P_4D !< Read a box, kind I2P, rank 4.
+      procedure, pass(self), private :: write_box_I2P_4D !< Write a box, kind I2P, rank 4.
+      procedure, pass(self), private :: read_box_I2P_5D !< Read a box, kind I2P, rank 5.
+      procedure, pass(self), private :: write_box_I2P_5D !< Write a box, kind I2P, rank 5.
+      procedure, pass(self), private :: read_box_I2P_6D !< Read a box, kind I2P, rank 6.
+      procedure, pass(self), private :: write_box_I2P_6D !< Write a box, kind I2P, rank 6.
+      procedure, pass(self), private :: read_box_I2P_7D !< Read a box, kind I2P, rank 7.
+      procedure, pass(self), private :: write_box_I2P_7D !< Write a box, kind I2P, rank 7.
+      procedure, pass(self), private :: read_box_I1P_0D !< Read a box, kind I1P, rank 0.
+      procedure, pass(self), private :: write_box_I1P_0D !< Write a box, kind I1P, rank 0.
+      procedure, pass(self), private :: read_box_I1P_1D !< Read a box, kind I1P, rank 1.
+      procedure, pass(self), private :: write_box_I1P_1D !< Write a box, kind I1P, rank 1.
+      procedure, pass(self), private :: read_box_I1P_2D !< Read a box, kind I1P, rank 2.
+      procedure, pass(self), private :: write_box_I1P_2D !< Write a box, kind I1P, rank 2.
+      procedure, pass(self), private :: read_box_I1P_3D !< Read a box, kind I1P, rank 3.
+      procedure, pass(self), private :: write_box_I1P_3D !< Write a box, kind I1P, rank 3.
+      procedure, pass(self), private :: read_box_I1P_4D !< Read a box, kind I1P, rank 4.
+      procedure, pass(self), private :: write_box_I1P_4D !< Write a box, kind I1P, rank 4.
+      procedure, pass(self), private :: read_box_I1P_5D !< Read a box, kind I1P, rank 5.
+      procedure, pass(self), private :: write_box_I1P_5D !< Write a box, kind I1P, rank 5.
+      procedure, pass(self), private :: read_box_I1P_6D !< Read a box, kind I1P, rank 6.
+      procedure, pass(self), private :: write_box_I1P_6D !< Write a box, kind I1P, rank 6.
+      procedure, pass(self), private :: read_box_I1P_7D !< Read a box, kind I1P, rank 7.
+      procedure, pass(self), private :: write_box_I1P_7D !< Write a box, kind I1P, rank 7.
 endtype hdf5_file
 contains
    subroutine open(self, filename, error)
@@ -350,6 +560,8 @@ contains
    call self%context%store%open(filename, failure)
    if (.not.failure%failed()) call read_superblock(self%context, failure)
    self%state = READING
+   opened = opened + 1_I8P
+   self%serial = opened
    if (failure%failed()) call discard(self)
    call conclude(failure, error)
    endsubroutine open
@@ -372,6 +584,8 @@ contains
    call self%writer%store%create(filename, failure)
    call self%writer%start
    self%state = WRITING
+   opened = opened + 1_I8P
+   self%serial = opened
    if (failure%failed()) call discard(self)
    call conclude(failure, error)
    endsubroutine create
@@ -437,6 +651,68 @@ contains
    call conclude(failure, error)
    endsubroutine flush
 
+   function dataset(self, path, error) result(d)
+   !< Return the handle of a dataset: its parts are then read, or written, through it. In a file being written, the dataset is one
+   !< declared, and its parts are written by the rank that owns it.
+   class(hdf5_file),   intent(inout)         :: self    !< The file.
+   character(*),       intent(in)            :: path    !< Path of the dataset.
+   type(hdf5_error),   intent(out), optional :: error   !< The error.
+   type(hdf5_dataset)                        :: d       !< Its handle.
+   type(object_header), target               :: header  !< Header of the dataset.
+   type(hdf5_error)                          :: failure !< The error, local var.
+
+   d%path = trim(path)
+   if (self%state == READING) then
+      call self%locate(path, header, failure)
+      if (.not.failure%failed()) call dataset_source(self%context, header, d%source, failure)
+      if (failure%failed()) then
+         if (index(failure%message, trim(path)) == 0) failure%message = trim(failure%message)//' ('//trim(path)//')'
+      elseif (d%source%shape%is_null) then
+         call failure%set(HDF5_ERROR_SHAPE, trim(path)//' has no data')
+      endif
+   elseif (self%state == WRITING) then
+      d%node = self%writer%find(path)
+      if (d%node == 0_I4P) then
+         call failure%set(HDF5_ERROR_NOT_FOUND, 'no dataset '//trim(path))
+      elseif (self%writer%nodes(d%node)%is_group) then
+         call failure%set(HDF5_ERROR_NOT_FOUND, 'not a dataset: '//trim(path))
+      endif
+   else
+      call failure%set(HDF5_ERROR_STATE, 'the file is not open')
+   endif
+   if (.not.failure%failed()) then
+      d%serial = self%serial
+      d%state = self%state
+   endif
+   call conclude(failure, error)
+   endfunction dataset
+
+   subroutine check_handle(self, d, state, kind_, error)
+   !< Check that a handle serves this file as it is open now, for reading or for writing, and the kind of its dataset.
+   class(hdf5_file),   intent(in)    :: self  !< The file.
+   type(hdf5_dataset), intent(in)    :: d     !< The handle.
+   integer(I4P),       intent(in)    :: state !< What the file must be open for.
+   character(*),       intent(in)    :: kind_ !< Kind of the array.
+   type(hdf5_error),   intent(inout) :: error !< The error.
+
+   if (self%state /= state) then
+      call error%set(HDF5_ERROR_STATE, 'the file is not open to be '//trim(merge('read   ', 'written', state == READING)))
+   elseif (d%serial == 0_I8P .or. d%serial /= self%serial .or. d%state /= self%state) then
+      if (allocated(d%path)) then
+         call error%set(HDF5_ERROR_STATE, 'the handle of '//d%path//' does not serve this file as it is open now')
+      else
+         call error%set(HDF5_ERROR_STATE, 'a handle that serves no file: make it with dataset')
+      endif
+   elseif (state == READING) then
+      if (.not.d%source%element%is_known) then
+         call error%set(HDF5_ERROR_UNSUPPORTED, d%path//' is of a kind that HDFor does not read: '// &
+                        trim(d%source%element%name)//' of '//text_of(d%source%element%n)//' bytes')
+      elseif (d%source%element%name /= kind_) then
+         call error%set(HDF5_ERROR_KIND, d%path//' is '//trim(d%source%element%name)//', not '//kind_)
+      endif
+   endif
+   endsubroutine check_handle
+
    subroutine check_writing(self, error)
    !< Check that the file is open to be written.
    class(hdf5_file), intent(in)    :: self  !< The file.
@@ -478,6 +754,7 @@ contains
    type(hdf5_error)                :: ignored !< An error that nobody needs: the file is given up.
 
    call self%context%forget
+   self%serial = 0_I8P
    if (allocated(self%context%store)) then
       call self%context%store%close(ignored)
       deallocate(self%context%store)
@@ -1001,4 +1278,130 @@ contains
 #define WRITE_6D write_I1P_6D
 #define WRITE_7D write_I1P_7D
 #include "hdfor_file_write.INC"
+#define KIND_NAME "R8P"
+#define VARTYPE real(R8P)
+#define BOX_VALUES box_values_R8P
+#define WRITER_BOX box_R8P
+#define READ_BOX_0D read_box_R8P_0D
+#define WRITE_BOX_0D write_box_R8P_0D
+#define READ_BOX_1D read_box_R8P_1D
+#define WRITE_BOX_1D write_box_R8P_1D
+#define READ_BOX_2D read_box_R8P_2D
+#define WRITE_BOX_2D write_box_R8P_2D
+#define READ_BOX_3D read_box_R8P_3D
+#define WRITE_BOX_3D write_box_R8P_3D
+#define READ_BOX_4D read_box_R8P_4D
+#define WRITE_BOX_4D write_box_R8P_4D
+#define READ_BOX_5D read_box_R8P_5D
+#define WRITE_BOX_5D write_box_R8P_5D
+#define READ_BOX_6D read_box_R8P_6D
+#define WRITE_BOX_6D write_box_R8P_6D
+#define READ_BOX_7D read_box_R8P_7D
+#define WRITE_BOX_7D write_box_R8P_7D
+#include "hdfor_file_box.INC"
+#define KIND_NAME "R4P"
+#define VARTYPE real(R4P)
+#define BOX_VALUES box_values_R4P
+#define WRITER_BOX box_R4P
+#define READ_BOX_0D read_box_R4P_0D
+#define WRITE_BOX_0D write_box_R4P_0D
+#define READ_BOX_1D read_box_R4P_1D
+#define WRITE_BOX_1D write_box_R4P_1D
+#define READ_BOX_2D read_box_R4P_2D
+#define WRITE_BOX_2D write_box_R4P_2D
+#define READ_BOX_3D read_box_R4P_3D
+#define WRITE_BOX_3D write_box_R4P_3D
+#define READ_BOX_4D read_box_R4P_4D
+#define WRITE_BOX_4D write_box_R4P_4D
+#define READ_BOX_5D read_box_R4P_5D
+#define WRITE_BOX_5D write_box_R4P_5D
+#define READ_BOX_6D read_box_R4P_6D
+#define WRITE_BOX_6D write_box_R4P_6D
+#define READ_BOX_7D read_box_R4P_7D
+#define WRITE_BOX_7D write_box_R4P_7D
+#include "hdfor_file_box.INC"
+#define KIND_NAME "I8P"
+#define VARTYPE integer(I8P)
+#define BOX_VALUES box_values_I8P
+#define WRITER_BOX box_I8P
+#define READ_BOX_0D read_box_I8P_0D
+#define WRITE_BOX_0D write_box_I8P_0D
+#define READ_BOX_1D read_box_I8P_1D
+#define WRITE_BOX_1D write_box_I8P_1D
+#define READ_BOX_2D read_box_I8P_2D
+#define WRITE_BOX_2D write_box_I8P_2D
+#define READ_BOX_3D read_box_I8P_3D
+#define WRITE_BOX_3D write_box_I8P_3D
+#define READ_BOX_4D read_box_I8P_4D
+#define WRITE_BOX_4D write_box_I8P_4D
+#define READ_BOX_5D read_box_I8P_5D
+#define WRITE_BOX_5D write_box_I8P_5D
+#define READ_BOX_6D read_box_I8P_6D
+#define WRITE_BOX_6D write_box_I8P_6D
+#define READ_BOX_7D read_box_I8P_7D
+#define WRITE_BOX_7D write_box_I8P_7D
+#include "hdfor_file_box.INC"
+#define KIND_NAME "I4P"
+#define VARTYPE integer(I4P)
+#define BOX_VALUES box_values_I4P
+#define WRITER_BOX box_I4P
+#define READ_BOX_0D read_box_I4P_0D
+#define WRITE_BOX_0D write_box_I4P_0D
+#define READ_BOX_1D read_box_I4P_1D
+#define WRITE_BOX_1D write_box_I4P_1D
+#define READ_BOX_2D read_box_I4P_2D
+#define WRITE_BOX_2D write_box_I4P_2D
+#define READ_BOX_3D read_box_I4P_3D
+#define WRITE_BOX_3D write_box_I4P_3D
+#define READ_BOX_4D read_box_I4P_4D
+#define WRITE_BOX_4D write_box_I4P_4D
+#define READ_BOX_5D read_box_I4P_5D
+#define WRITE_BOX_5D write_box_I4P_5D
+#define READ_BOX_6D read_box_I4P_6D
+#define WRITE_BOX_6D write_box_I4P_6D
+#define READ_BOX_7D read_box_I4P_7D
+#define WRITE_BOX_7D write_box_I4P_7D
+#include "hdfor_file_box.INC"
+#define KIND_NAME "I2P"
+#define VARTYPE integer(I2P)
+#define BOX_VALUES box_values_I2P
+#define WRITER_BOX box_I2P
+#define READ_BOX_0D read_box_I2P_0D
+#define WRITE_BOX_0D write_box_I2P_0D
+#define READ_BOX_1D read_box_I2P_1D
+#define WRITE_BOX_1D write_box_I2P_1D
+#define READ_BOX_2D read_box_I2P_2D
+#define WRITE_BOX_2D write_box_I2P_2D
+#define READ_BOX_3D read_box_I2P_3D
+#define WRITE_BOX_3D write_box_I2P_3D
+#define READ_BOX_4D read_box_I2P_4D
+#define WRITE_BOX_4D write_box_I2P_4D
+#define READ_BOX_5D read_box_I2P_5D
+#define WRITE_BOX_5D write_box_I2P_5D
+#define READ_BOX_6D read_box_I2P_6D
+#define WRITE_BOX_6D write_box_I2P_6D
+#define READ_BOX_7D read_box_I2P_7D
+#define WRITE_BOX_7D write_box_I2P_7D
+#include "hdfor_file_box.INC"
+#define KIND_NAME "I1P"
+#define VARTYPE integer(I1P)
+#define BOX_VALUES box_values_I1P
+#define WRITER_BOX box_I1P
+#define READ_BOX_0D read_box_I1P_0D
+#define WRITE_BOX_0D write_box_I1P_0D
+#define READ_BOX_1D read_box_I1P_1D
+#define WRITE_BOX_1D write_box_I1P_1D
+#define READ_BOX_2D read_box_I1P_2D
+#define WRITE_BOX_2D write_box_I1P_2D
+#define READ_BOX_3D read_box_I1P_3D
+#define WRITE_BOX_3D write_box_I1P_3D
+#define READ_BOX_4D read_box_I1P_4D
+#define WRITE_BOX_4D write_box_I1P_4D
+#define READ_BOX_5D read_box_I1P_5D
+#define WRITE_BOX_5D write_box_I1P_5D
+#define READ_BOX_6D read_box_I1P_6D
+#define WRITE_BOX_6D write_box_I1P_6D
+#define READ_BOX_7D read_box_I1P_7D
+#define WRITE_BOX_7D write_box_I1P_7D
+#include "hdfor_file_box.INC"
 endmodule hdfor_file

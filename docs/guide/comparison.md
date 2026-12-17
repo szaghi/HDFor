@@ -14,7 +14,7 @@ HDFor beside the [HDF5 library](https://github.com/HDFGroup/hdf5) with its Fortr
 | Calls to write an array | 3 | 9, each with its status |
 | Kinds | integers of 1, 2, 4, 8 bytes, reals of 4 and 8, fixed-length text | all, and user-defined, compound, variable-length, references |
 | Conversion between kinds | no, an error | yes |
-| Part of a dataset | no | yes, hyperslabs |
+| Part of a dataset | [boxes with steps](./reading#parts-of-a-dataset), through a handle | yes, hyperslabs and points |
 | Change a file | no, written once | yes |
 | Datasets that grow | read, unless written in the newest format | yes |
 | Filters | shuffle, deflate, Fletcher-32 | the same, szip, nbit, scale-offset, plugins |

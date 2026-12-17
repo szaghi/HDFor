@@ -18,6 +18,7 @@ use hdfor_group, only : first_name, hash_of_name, is_before
 use hdfor_header, only : MESSAGE_ATTRIBUTE, MESSAGE_DATASPACE, MESSAGE_DATATYPE, MESSAGE_FILL, MESSAGE_FILTERS, &
                          MESSAGE_GROUP_INFO, MESSAGE_LAYOUT, MESSAGE_LINK, MESSAGE_LINK_INFO
 use hdfor_signature, only : SIGNATURE
+use hdfor_selection, only : data_box, BOX_RANK_MAX
 use hdfor_store, only : byte_store
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
 implicit none
@@ -52,8 +53,13 @@ type :: chunk_plan
 endtype chunk_plan
 
 type :: held_chunk
-   !< A chunk of a declared dataset, compressed, kept until it is placed: allocated to its size, nothing more.
-   integer(I1P), allocatable :: b(:) !< Its bytes.
+   !< A chunk of a declared dataset, compressed, kept until it is placed: allocated to its size, nothing more. While boxes fill it,
+   !< it is kept as it is, with a mark for each element written; it is compressed when its last element is.
+   integer(I1P), allocatable :: b(:)        !< Its bytes, compressed.
+   integer(I1P), allocatable :: raw(:)      !< Its bytes, while boxes fill it.
+   integer(I1P), allocatable :: got(:)      !< 1 for each element written, while boxes fill it.
+   integer(I8P)              :: filled = 0_I8P !< Elements written.
+   integer(I8P)              :: need = 0_I8P   !< Elements of the chunk in the dataset.
 endtype held_chunk
 
 type :: writer_node
@@ -75,6 +81,7 @@ type :: writer_node
    ! a dataset declared: added first, its data written later, by one rank
    logical                   :: is_declared = .false. !< Its data are written after it is added.
    logical                   :: is_written = .false.  !< Its data are written.
+   logical                   :: is_boxed = .false.    !< Some of its data are written by boxes.
    logical                   :: is_placed = .false.   !< Its chunks are in the file, and their index.
    integer(I4P)              :: owner = 0_I4P         !< The rank that writes its data.
    integer(I8P)              :: data = UNDEFINED_ADDRESS !< Address of its data, if they are in one piece.
@@ -102,6 +109,8 @@ type :: hdf5_writer
       procedure, pass(self), private :: add_attribute !< Add an attribute to an object.
       procedure, pass(self), private :: add_dataset   !< Add a dataset.
       procedure, pass(self), private :: check_declared !< Check a write into a declared dataset.
+      procedure, pass(self), private :: check_box     !< Check a write of a box into a declared dataset.
+      procedure, pass(self), private :: fill_chunks   !< Complete the chunks that boxes have filled in part.
       procedure, pass(self), private :: hold_chunk    !< Keep a compressed chunk until it is placed.
       procedure, pass(self), private :: note          !< Add a record to the hash of what was declared.
       procedure, pass(self), private :: settle        !< Place the chunks that wait.
@@ -118,6 +127,12 @@ type :: hdf5_writer
       procedure, pass(self) :: write_R4P => writer_write_R4P !< Write a dataset or an attribute, kind R4P.
       procedure, pass(self) :: write_R8P => writer_write_R8P !< Write a dataset or an attribute, kind R8P.
       procedure, pass(self) :: write_text => writer_write_text !< Write a dataset or an attribute of text.
+      procedure, pass(self) :: box_I1P => writer_box_I1P !< Write a box of a declared dataset, kind I1P.
+      procedure, pass(self) :: box_I2P => writer_box_I2P !< Write a box of a declared dataset, kind I2P.
+      procedure, pass(self) :: box_I4P => writer_box_I4P !< Write a box of a declared dataset, kind I4P.
+      procedure, pass(self) :: box_I8P => writer_box_I8P !< Write a box of a declared dataset, kind I8P.
+      procedure, pass(self) :: box_R4P => writer_box_R4P !< Write a box of a declared dataset, kind R4P.
+      procedure, pass(self) :: box_R8P => writer_box_R8P !< Write a box of a declared dataset, kind R8P.
 endtype hdf5_writer
 contains
    ! the tree
@@ -674,7 +689,7 @@ contains
       if (self%store%rank() /= node%owner) then
          call error%set(HDF5_ERROR_ARGUMENT, trim(path)//' is written by rank '//text_of(int(node%owner, I8P))// &
                         ', not by rank '//text_of(int(self%store%rank(), I8P)))
-      elseif (node%is_written) then
+      elseif (node%is_written .or. node%is_boxed) then
          call error%set(HDF5_ERROR_EXISTS, 'the data of '//trim(path)//' are written already')
       elseif (node%element%name /= element%name .or. node%element%n /= element%n) then
          call error%set(HDF5_ERROR_KIND, trim(path)//' is declared of kind '//trim(node%element%name)//', written as '// &
@@ -704,6 +719,64 @@ contains
       node%held(c)%b = packed(1:m)
    endassociate
    endsubroutine hold_chunk
+
+   subroutine check_box(self, i, path, name, width, error)
+   !< Check a write of a box into a declared dataset: its rank, its kind, before its data are written whole or placed.
+   class(hdf5_writer), intent(in)    :: self  !< The file.
+   integer(I4P),       intent(in)    :: i     !< The dataset.
+   character(*),       intent(in)    :: path  !< Its path.
+   character(*),       intent(in)    :: name  !< Name of the kind written.
+   integer(I8P),       intent(in)    :: width !< Bytes of an element written.
+   type(hdf5_error),   intent(inout) :: error !< The error.
+
+   associate(node => self%nodes(i))
+      if (.not.node%is_declared) then
+         call error%set(HDF5_ERROR_STATE, trim(path)//' is written whole: declare a dataset to write it by boxes')
+      elseif (self%store%rank() /= node%owner) then
+         call error%set(HDF5_ERROR_ARGUMENT, trim(path)//' is written by rank '//text_of(int(node%owner, I8P))// &
+                        ', not by rank '//text_of(int(self%store%rank(), I8P)))
+      elseif (node%is_written) then
+         call error%set(HDF5_ERROR_EXISTS, 'the data of '//trim(path)//' are written already')
+      elseif (node%is_placed) then
+         call error%set(HDF5_ERROR_STATE, 'the chunks of '//trim(path)//' are in the file: its boxes go before the file '// &
+                        'is flushed')
+      elseif (node%element%name /= name .or. node%element%n /= width) then
+         call error%set(HDF5_ERROR_KIND, trim(path)//' is declared of kind '//trim(node%element%name)//', written as '// &
+                        trim(name))
+      endif
+   endassociate
+   endsubroutine check_box
+
+   subroutine fill_chunks(self, i)
+   !< Complete the chunks of a declared dataset written by boxes: those filled in part, and those no box reached, have zeros
+   !< where nothing was written. Then they are compressed, as the others.
+   class(hdf5_writer), intent(inout) :: self      !< The file.
+   integer(I4P),       intent(in)    :: i         !< The dataset.
+   integer(I1P), allocatable         :: zeros(:)  !< A chunk never written.
+   integer(I1P), allocatable         :: raw(:)    !< A chunk filled in part.
+   integer(I1P), allocatable         :: packed(:) !< Room for a chunk compressed.
+   integer(I8P)                      :: bytes     !< Bytes of a chunk.
+   integer(I8P)                      :: c         !< Counter.
+
+   bytes = self%nodes(i)%plan%elements * self%nodes(i)%element%n
+   allocate(packed(bytes + 4_I8P))
+   if (.not.allocated(self%nodes(i)%held)) allocate(self%nodes(i)%held(self%nodes(i)%plan%n))
+   do c = 1_I8P, self%nodes(i)%plan%n
+      if (allocated(self%nodes(i)%held(c)%b)) cycle
+      if (allocated(self%nodes(i)%held(c)%raw)) then
+         call move_alloc(from=self%nodes(i)%held(c)%raw, to=raw) ! out of the dataset, which hold_chunk changes
+         deallocate(self%nodes(i)%held(c)%got)
+         call self%hold_chunk(i, c, raw, packed)
+      else
+         if (.not.allocated(zeros)) then
+            allocate(zeros(bytes))
+            zeros = 0_I1P
+         endif
+         call self%hold_chunk(i, c, zeros, packed)
+      endif
+   enddo
+   self%nodes(i)%is_written = .true.
+   endsubroutine fill_chunks
 
    subroutine note(self, record)
    !< Add a record to the hash of what was declared: the ranks of a file must declare the same.
@@ -755,7 +828,9 @@ contains
 
    total = 0_I8P
    do i = 1_I4P, self%nodes_number
-      if (waits(i)) total = total + self%nodes(i)%plan%n
+      if (.not.waits(i)) cycle
+      if (self%nodes(i)%is_boxed .and. .not.self%nodes(i)%is_written) call self%fill_chunks(i)
+      total = total + self%nodes(i)%plan%n
    enddo
    if (total == 0_I8P) return
    allocate(sizes(2_I8P * total))
@@ -1352,4 +1427,34 @@ contains
 #define WRITER_WRITE writer_write_R8P
 #define STORE_WRITE write_R8P
 #include "hdfor_writer_values.INC"
+#define KIND_NAME 'I1P'
+#define VARTYPE integer(I1P)
+#define WRITER_BOX writer_box_I1P
+#define STORE_WRITE write_I1P
+#include "hdfor_writer_box.INC"
+#define KIND_NAME 'I2P'
+#define VARTYPE integer(I2P)
+#define WRITER_BOX writer_box_I2P
+#define STORE_WRITE write_I2P
+#include "hdfor_writer_box.INC"
+#define KIND_NAME 'I4P'
+#define VARTYPE integer(I4P)
+#define WRITER_BOX writer_box_I4P
+#define STORE_WRITE write_I4P
+#include "hdfor_writer_box.INC"
+#define KIND_NAME 'I8P'
+#define VARTYPE integer(I8P)
+#define WRITER_BOX writer_box_I8P
+#define STORE_WRITE write_I8P
+#include "hdfor_writer_box.INC"
+#define KIND_NAME 'R4P'
+#define VARTYPE real(R4P)
+#define WRITER_BOX writer_box_R4P
+#define STORE_WRITE write_R4P
+#include "hdfor_writer_box.INC"
+#define KIND_NAME 'R8P'
+#define VARTYPE real(R8P)
+#define WRITER_BOX writer_box_R8P
+#define STORE_WRITE write_R8P
+#include "hdfor_writer_box.INC"
 endmodule hdfor_writer

@@ -7,7 +7,8 @@ module hdfor_dataset
 use hdfor_btree, only : btree2_all, btree2_open, btree2_tree, btree2_with_hash
 use hdfor_bytes, only : byte_cursor, is_host_little, swap_bytes, UNDEFINED_ADDRESS
 use hdfor_chunk, only : chunk_layout, chunk_values_I1P, chunk_values_I2P, chunk_values_I4P, chunk_values_I8P, &
-                        chunk_values_R4P, chunk_values_R8P, INDEX_BTREE, INDEX_FIXED, INDEX_IMPLICIT, INDEX_SINGLE
+                        chunk_values_R4P, chunk_values_R8P, chunk_box_I1P, chunk_box_I2P, chunk_box_I4P, chunk_box_I8P, &
+                        chunk_box_R4P, chunk_box_R8P, INDEX_BTREE, INDEX_FIXED, INDEX_IMPLICIT, INDEX_SINGLE
 use hdfor_context, only : hdf5_context
 use hdfor_datatype, only : data_shape, decode_shape, decode_type, element_type
 use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_FORMAT, HDF5_ERROR_MEMORY, HDF5_ERROR_NOT_FOUND, &
@@ -18,10 +19,12 @@ use hdfor_header, only : object_header, read_header, MESSAGE_ATTRIBUTE, MESSAGE_
                          MESSAGE_DATATYPE, MESSAGE_EXTERNAL, MESSAGE_FILL, MESSAGE_FILL_OLD, MESSAGE_FILTERS, &
                          MESSAGE_LAYOUT
 use hdfor_heap, only : fractal_heap, heap_object, open_heap
+use hdfor_selection, only : data_box, BOX_RANK_MAX
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
 implicit none
 private
 public :: attribute_source
+public :: box_values_I1P, box_values_I2P, box_values_I4P, box_values_I8P, box_values_R4P, box_values_R8P
 public :: attribute_names
 public :: data_source
 public :: dataset_source
@@ -622,4 +625,34 @@ contains
 #define CHUNK_VALUES chunk_values_R8P
 #define STORE_READ read_R8P
 #include "hdfor_source_values.INC"
+#define VARTYPE integer(I1P)
+#define BOX_VALUES box_values_I1P
+#define CHUNK_BOX chunk_box_I1P
+#define STORE_READ read_I1P
+#include "hdfor_box_values.INC"
+#define VARTYPE integer(I2P)
+#define BOX_VALUES box_values_I2P
+#define CHUNK_BOX chunk_box_I2P
+#define STORE_READ read_I2P
+#include "hdfor_box_values.INC"
+#define VARTYPE integer(I4P)
+#define BOX_VALUES box_values_I4P
+#define CHUNK_BOX chunk_box_I4P
+#define STORE_READ read_I4P
+#include "hdfor_box_values.INC"
+#define VARTYPE integer(I8P)
+#define BOX_VALUES box_values_I8P
+#define CHUNK_BOX chunk_box_I8P
+#define STORE_READ read_I8P
+#include "hdfor_box_values.INC"
+#define VARTYPE real(R4P)
+#define BOX_VALUES box_values_R4P
+#define CHUNK_BOX chunk_box_R4P
+#define STORE_READ read_R4P
+#include "hdfor_box_values.INC"
+#define VARTYPE real(R8P)
+#define BOX_VALUES box_values_R8P
+#define CHUNK_BOX chunk_box_R8P
+#define STORE_READ read_R8P
+#include "hdfor_box_values.INC"
 endmodule hdfor_dataset

@@ -53,6 +53,18 @@ variable of shape `(5,3)` is a dataset `(3, 5)` for them. The elements are the s
 
 Text loses its padding. Into a variable longer than the text it is padded with blanks; a shorter one is an error.
 
+## Parts of a dataset
+
+A box of a dataset is read through its handle, from `dataset`, found once:
+
+<<< @/examples/snippets/c_slabs-read.F90{fortran}
+
+<<< @/examples/output/c_slabs.txt{text}
+
+`start` counts from 1, as Fortran does; `count` is the shape of the variable unless given, and a variable of lower rank reads a
+plane, a line or one element of the dataset; `stride` steps over elements. Of a dataset in chunks, only the chunks that the box
+reaches are read: a box of 1 % of a 1.5 GB dataset reads about 1 % of the file (`hdfor_test_slabs`).
+
 ## Attributes
 
 An attribute is read like a dataset, with its name in `attribute` and the path of the object that holds it. `has`, `kind_of` and

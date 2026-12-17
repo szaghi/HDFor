@@ -19,6 +19,7 @@ the format, one by one.
 | Write them | done: [Compression](./compression#writing) |
 | Damaged files refused with an error | done: [Errors](./errors#damaged-files) |
 | One file written by the ranks of an MPI program, each dataset by one rank, compressed or not | done: [Parallel files](./parallel) |
+| Parts of datasets, boxes with steps, read and written through a handle; only the chunks a box reaches are read | done: [Reading](./reading#parts-of-a-dataset), [Writing](./writing#parts-of-a-dataset) |
 | Datasets shared by the ranks, each writing its part; reading in parallel | [planned](https://github.com/szaghi/HDFor/issues/4) |
 
 ## Outside its scope
