@@ -4,6 +4,17 @@ All notable changes to this project are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.3.0] — 2026-12-17
+### Added
+- Read and write parts of datasets
+
+- **mpi**: Abandon, declared text, and no superblock on unfinished files
+
+
+### Documentation
+- **api**: The map of the official API
+
+
 ## [0.2.0] — 2026-12-17
 ### Added
 - Declare a dataset, write its data later
