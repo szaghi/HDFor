@@ -27,9 +27,9 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | `write(path, x, attribute, compression, error, unsigned)` | writing | writes a dataset, or an attribute; integers unsigned with `unsigned=.true.` ([Unsigned integers](/guide/writing#unsigned-integers)); text of variable length with `variable=.true.`, in UTF-8 with `encoding='utf-8'` ([Text](/guide/writing#text)) |
 | `create_group(path, error)` | writing | creates a group and those above it |
 | `abandon(error)` | writing | gives the file up: the next `flush` or `close` fails, on every rank, and the file has no superblock ([Parallel files](/guide/parallel#errors)) |
-| `declare(path, mold, dims, error, owner, compression, max_dims, unsigned)` | writing | adds a dataset of the kind of `mold` (a number, or a text whose length is that of the texts) whose data `write` puts later; with `max_dims` (the last dimension up to it, or `HDF5_UNLIMITED`) it grows; see [Declaring a dataset](/guide/writing#declaring-a-dataset-before-its-data) |
+| `declare(path, mold, dims, error, owner, compression, max_dims, unsigned, shared)` | writing | adds a dataset of the kind of `mold` (a number, or a text whose length is that of the texts) whose data `write` puts later; with `max_dims` (the last dimension up to it, or `HDF5_UNLIMITED`) it grows; see [Declaring a dataset](/guide/writing#declaring-a-dataset-before-its-data) |
 | `dataset(path, error)` | reading, writing | the handle of a dataset, `type(hdf5_dataset)`: its parts are read or written through it; in a file being written, a dataset declared ([Parts of a dataset](/guide/writing#parts-of-a-dataset)) |
-| `write(d, x, error, start, count, stride)` | writing | writes a box of a declared dataset through its handle `d` |
+| `write(d, x, error, start, count, stride)` | writing | writes a box of a declared dataset through its handle `d`; of a shared dataset, every rank together ([Shared datasets](/guide/parallel#shared-datasets)) |
 | `append(d, x, error)` | writing | appends to a dataset that grows: a slice, or as many as the last dimension of `x` ([Datasets that grow](/guide/writing#datasets-that-grow)) |
 | `extend(d, dims, error)` | writing | makes a dataset that grows larger, along its last dimension |
 | `delete(path, error, attribute)` | writing | deletes an attribute of an object, of a file written or changed |

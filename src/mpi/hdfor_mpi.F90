@@ -50,6 +50,7 @@ type, extends(byte_store) :: mpi_store
       procedure, pass(self) :: ranks     => mpi_ranks     !< Return the ranks that write the file.
       procedure, pass(self) :: agree     => mpi_agree     !< Fail on every rank if one has failed.
       procedure, pass(self) :: total_I8P => mpi_total_I8P !< Return the sums of numbers over the ranks.
+      procedure, pass(self) :: write_runs => mpi_write_runs !< Write runs of bytes, every rank its own, by collective MPI-IO.
       procedure, pass(self) :: read_I1P  => mpi_read_I1P  !< Read numbers, kind I1P.
       procedure, pass(self) :: read_I2P  => mpi_read_I2P  !< Read numbers, kind I2P.
       procedure, pass(self) :: read_I4P  => mpi_read_I4P  !< Read numbers, kind I4P.
@@ -201,6 +202,54 @@ contains
 
    if (.not.self%is_open .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'the file is not open')
    endsubroutine mpi_flush_at_close
+
+   subroutine mpi_write_runs(self, position, length, bytes, error)
+   !< Write runs of bytes, every rank its own, by one collective write (`MPI_File_write_all`): the runs are the view of the file of
+   !< this rank, an indexed type of bytes. Every rank calls it, one with nothing to write with no run; then the view is the
+   !< whole file again. A run, and all the runs of a rank, have fewer than 2**31 bytes.
+   class(mpi_store), intent(inout) :: self        !< The store.
+   integer(I8P),     intent(in)    :: position(:) !< Byte of the file where each run goes, from 0, in increasing order.
+   integer(I8P),     intent(in)    :: length(:)   !< Bytes of each run.
+   integer(I1P),     intent(in)    :: bytes(:)    !< The runs, one after the other.
+   type(hdf5_error), intent(inout) :: error       !< The error.
+   type(MPI_Datatype)              :: view        !< The runs of this rank, in the file.
+   type(MPI_Status)                :: status      !< Status of the write.
+   integer, allocatable            :: lengths(:)  !< Bytes of each run, default integers.
+   integer(MPI_ADDRESS_KIND), allocatable :: places(:) !< Where each goes.
+   integer(I8P)                    :: total       !< Bytes of the runs.
+   integer                         :: ierror      !< Status of an MPI call.
+   integer                         :: failed      !< 1 if this rank cannot write its runs, the sum over the ranks after.
+   integer                         :: n           !< Runs.
+
+   n = size(position)
+   total = sum(length)
+   failed = 0
+   if (total >= 2147483647_I8P) failed = 1 ! the count of the write is a default integer
+   if (n > 0) then
+      if (any(length < 0_I8P) .or. any(position(2:n) < position(1:n-1) + length(1:n-1))) failed = 1
+   endif
+   call MPI_Allreduce(MPI_IN_PLACE, failed, 1, MPI_INTEGER, MPI_SUM, self%comm, ierror)
+   if (failed > 0) then ! no rank writes: the write is collective, and the view of every rank must be sound
+      if (.not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot write the runs of '//self%filename// &
+                                              ': a rank has more than 2**31 bytes, or runs that are not in order')
+      return
+   endif
+   allocate(lengths(max(1, n)), places(max(1, n)))
+   lengths = 0
+   places = 0_MPI_ADDRESS_KIND
+   if (n > 0) then
+      lengths(1:n) = int(length)
+      places(1:n) = int(position, MPI_ADDRESS_KIND)
+   endif
+   call MPI_Type_create_hindexed(max(1, n), lengths, places, MPI_BYTE, view, ierror)
+   call MPI_Type_commit(view, ierror)
+   call MPI_File_set_view(self%handle, 0_MPI_OFFSET_KIND, MPI_BYTE, view, 'native', MPI_INFO_NULL, ierror)
+   if (ierror == MPI_SUCCESS) call MPI_File_write_all(self%handle, bytes, int(total), MPI_BYTE, status, ierror)
+   if (ierror /= MPI_SUCCESS) call error%set(HDF5_ERROR_IO, 'cannot write '//self%filename)
+   call MPI_File_set_view(self%handle, 0_MPI_OFFSET_KIND, MPI_BYTE, MPI_BYTE, 'native', MPI_INFO_NULL, ierror)
+   call MPI_Type_free(view, ierror)
+   if (n > 0) self%n = max(self%n, position(n) + length(n))
+   endsubroutine mpi_write_runs
 
    pure function mpi_bytes(self) result(n)
    !< Return the size of the file, bytes: when it was opened, or as far as this rank has written.

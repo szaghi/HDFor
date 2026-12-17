@@ -26,7 +26,7 @@ use hdfor_global_heap, only : global_heap, heap_bytes
 use hdfor_selection, only : box_of, data_box
 use hdfor_store, only : byte_store, stream_store
 use hdfor_superblock, only : read_superblock
-use hdfor_writer, only : hdf5_writer
+use hdfor_writer, only : hdf5_writer, SHARED_OWNER
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
 implicit none
 private
@@ -744,7 +744,7 @@ contains
    call conclude(failure, error)
    endsubroutine create
 
-   subroutine declare(self, path, mold, dims, error, owner, compression, max_dims, unsigned)
+   subroutine declare(self, path, mold, dims, error, owner, compression, max_dims, unsigned, shared)
    !< Add a dataset whose data are written later by `write`, by the rank `owner` (0 by default). Its kind is that of `mold`, its
    !< dimensions `dims`, the fastest first. In a file written by several ranks every rank declares every dataset, in the same
    !< order and with the same arguments; then the owner alone writes the data, when it likes, and no copy of them is kept.
@@ -759,6 +759,7 @@ contains
    integer(I8P),     intent(in),  optional :: max_dims(:) !< What the dimensions can grow to: the last one only, up to it or,
                                                           !< `HDF5_UNLIMITED`, without limit; the others as `dims`.
    logical,          intent(in),  optional :: unsigned    !< Integers written unsigned, their bits as they are (VTKHDF).
+   logical,          intent(in),  optional :: shared      !< Every rank writes its part, through the handle, together; no owner.
    type(hdf5_error)                        :: failure     !< The error, local var.
    type(element_type)                      :: element     !< What an element is.
    integer(I4P)                            :: owner_      !< The rank that writes its data, local var.
@@ -802,9 +803,25 @@ contains
    if (.not.failure%failed()) then
       owner_ = 0_I4P
       if (present(owner)) owner_ = owner
-      call self%writer%declare(path, element, shape_of(dims), owner_, failure, compression, max_dims)
+      if (present(shared)) then
+         if (shared .and. present(owner)) then
+            call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': a shared dataset has no owner: every rank writes its part')
+         elseif (shared) then
+            owner_ = SHARED_OWNER
+         endif
+      endif
+      if (shared_text()) call failure%set(HDF5_ERROR_UNSUPPORTED, trim(path)//': text is not shared yet: declare it with '// &
+                                          'an owner')
    endif
+   if (.not.failure%failed()) call self%writer%declare(path, element, shape_of(dims), owner_, failure, compression, max_dims)
    call conclude(failure, error)
+   contains
+      function shared_text()
+      !< Return true for a text declared shared.
+      logical :: shared_text !< It is.
+
+      shared_text = owner_ == SHARED_OWNER .and. element%name == 'text'
+      endfunction shared_text
    endsubroutine declare
 
    subroutine flush(self, error)

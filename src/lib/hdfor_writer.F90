@@ -36,6 +36,7 @@ integer(I8P), parameter :: HEAP_MAX    = 2147483648_I8P !< Bytes of the largest 
 integer(I8P), parameter :: CHUNK_BYTES = 1048576_I8P !< Most bytes of a chunk, unless an element is larger.
 integer(I8P), parameter :: GROWING_CHUNK_BYTES = 65536_I8P !< The same for a dataset that grows: each flush writes a copy of its
                                                            !< chunks filled in part, so they are kept small.
+integer(I4P), parameter, public :: SHARED_OWNER = -1_I4P !< The owner of a dataset that every rank writes, each its part.
 integer(I4P), parameter :: CHILDREN    = 64_I4P    !< Most children of a node of the B-tree of the chunks: the format's default.
 integer(I4P), parameter :: LEVELS_MAX  = 8_I4P     !< Most levels of a B-tree: more records than any heap holds.
 
@@ -122,6 +123,8 @@ type :: hdf5_writer
       procedure, pass(self) :: add_link    !< Add a soft link, and the groups above it.
       procedure, pass(self) :: add_copy    !< Add a dataset copied, its messages as they are.
       procedure, pass(self) :: put_chunk_tree !< Write the B-tree of chunks anywhere in a dataset, after the end.
+      procedure, pass(self) :: shared_idle !< Join a collective write of a shared dataset with nothing to write.
+      procedure, pass(self) :: is_shared   !< Return true if a dataset is shared by the ranks.
       procedure, pass(self) :: commit      !< Agree with the other ranks, then write the metadata and the superblock.
       procedure, pass(self) :: declare     !< Add a dataset whose data are written later, by one rank.
       procedure, pass(self) :: extend      !< Make a dataset that grows larger: its last dimension.
@@ -1235,7 +1238,11 @@ contains
       endif
    endif
    call check_compression(compression, .false., error)
-   if (.not.error%failed() .and. (owner < 0_I4P .or. owner >= self%store%ranks())) &
+   if (.not.error%failed() .and. owner == SHARED_OWNER .and. present(compression)) then
+      if (compression > 0_I4P) call error%set(HDF5_ERROR_UNSUPPORTED, trim(path)//': a shared dataset is not compressed '// &
+                                              'yet: its chunks are written by several ranks')
+   endif
+   if (.not.error%failed() .and. owner /= SHARED_OWNER .and. (owner < 0_I4P .or. owner >= self%store%ranks())) &
       call error%set(HDF5_ERROR_ARGUMENT, 'the owner of '//trim(path)//' is rank '//text_of(int(owner, I8P))// &
                      ': the ranks go from 0 to '//text_of(int(self%store%ranks() - 1_I4P, I8P)))
    if (error%failed()) then
@@ -1253,7 +1260,11 @@ contains
       self%nodes(i)%plan = plan
       self%nodes(i)%level = level
       self%nodes(i)%grows = grown%has_most
-      allocate(self%nodes(i)%held(plan%n))
+      if (owner == SHARED_OWNER) then ! every rank writes its part where the chunks are: they are placed now, the same on all
+         call place_chunks(self, i, 1_I8P)
+      else
+         allocate(self%nodes(i)%held(plan%n))
+      endif
    else
       call add_piece(self, path, element, shape_, address, error)
       if (error%failed()) then
@@ -1331,6 +1342,12 @@ contains
          one(1:m) = node%plan%mask(1:m)
          one(m+1:) = 0_I8P
          call move_alloc(from=one, to=node%plan%mask)
+      endif
+   endassociate
+   if (self%nodes(i)%owner == SHARED_OWNER) then ! the new chunks of a shared dataset are placed now
+      call place_chunks(self, i, m + 1_I8P)
+   elseif (self%nodes(i)%plan%n > m) then
+      associate(node => self%nodes(i))
          allocate(held(node%plan%n))
          do c = 1_I8P, m ! the chunks kept move, they are not copied
             call move_alloc(from=node%held(c)%b, to=held(c)%b)
@@ -1342,8 +1359,8 @@ contains
             held(c)%is_dirty = node%held(c)%is_dirty
          enddo
          call move_alloc(from=held, to=node%held)
-      endif
-   endassociate
+      endassociate
+   endif
    call record%put(3_I8P, 1)
    call record%put_text(self%nodes(i)%name//achar(0))
    call record%put(dims(r), 8)
@@ -1381,7 +1398,10 @@ contains
    integer(I4P),       intent(in), optional :: compression !< Level of compression asked.
 
    associate(node => self%nodes(i))
-      if (self%store%rank() /= node%owner) then
+      if (node%owner == SHARED_OWNER) then
+         call error%set(HDF5_ERROR_ARGUMENT, trim(path)//' is shared: every rank writes its box through its handle, '// &
+                        'together')
+      elseif (self%store%rank() /= node%owner) then
          call error%set(HDF5_ERROR_ARGUMENT, trim(path)//' is written by rank '//text_of(int(node%owner, I8P))// &
                         ', not by rank '//text_of(int(self%store%rank(), I8P)))
       elseif (node%is_written .or. node%is_boxed) then
@@ -1450,7 +1470,7 @@ contains
    associate(node => self%nodes(i))
       if (.not.node%is_declared) then
          call error%set(HDF5_ERROR_STATE, trim(path)//' is written whole: declare a dataset to write it by boxes')
-      elseif (self%store%rank() /= node%owner) then
+      elseif (self%store%rank() /= node%owner .and. node%owner /= SHARED_OWNER) then
          call error%set(HDF5_ERROR_ARGUMENT, trim(path)//' is written by rank '//text_of(int(node%owner, I8P))// &
                         ', not by rank '//text_of(int(self%store%rank(), I8P)))
       elseif (node%is_written) then
@@ -1499,11 +1519,71 @@ contains
    endif
    if (error%failed()) return
    call self%settle(error)
+   call index_shared(self, error)
    call self%store%agree(error%failed(), error) ! the chunks are written by their owners: one may have failed alone
    if (error%failed()) return
    call self%finish(error, closing)
    call self%store%agree(error%failed(), error) ! the superblock is written by rank 0 alone
    endsubroutine commit
+
+   subroutine place_chunks(self, i, first)
+   !< Place the chunks of a shared dataset from one on, whole, one after the other after the end of the file: every rank places
+   !< them the same way, and writes its part of them there.
+   class(hdf5_writer), intent(inout) :: self  !< The file.
+   integer(I4P),       intent(in)    :: i     !< The dataset.
+   integer(I8P),       intent(in)    :: first !< The first chunk placed.
+   integer(I8P)                      :: c     !< Counter.
+
+   associate(plan => self%nodes(i)%plan)
+      do c = first, plan%n
+         self%n = (self%n + 7_I8P) / 8_I8P * 8_I8P
+         plan%address(c) = self%n
+         plan%bytes(c) = plan%elements * self%nodes(i)%element%n
+         plan%mask(c) = 0_I8P
+         self%n = self%n + plan%bytes(c)
+      enddo
+   endassociate
+   endsubroutine place_chunks
+
+   subroutine index_shared(self, error)
+   !< Write again the index of the chunks of each shared dataset in chunks, after its chunks placed since.
+   class(hdf5_writer), intent(inout) :: self  !< The file.
+   type(hdf5_error),   intent(inout) :: error !< The error.
+   type(chunk_plan)                  :: plan  !< The chunks of a dataset.
+   integer(I4P)                      :: i     !< Counter.
+
+   do i = 1_I4P, self%nodes_number
+      if (error%failed()) return
+      if (.not.self%nodes(i)%is_declared .or. self%nodes(i)%owner /= SHARED_OWNER) cycle
+      if (.not.allocated(self%nodes(i)%plan%address)) cycle
+      self%nodes(i)%layout%n = 0_I8P
+      plan = self%nodes(i)%plan
+      call self%end_chunks(i, plan, error)
+   enddo
+   endsubroutine index_shared
+
+   function is_shared(self, i) result(is_)
+   !< Return true if a dataset is shared by the ranks: each write of it is collective.
+   class(hdf5_writer), intent(in) :: self !< The file.
+   integer(I4P),       intent(in) :: i    !< The dataset.
+   logical                        :: is_  !< It is.
+
+   is_ = .false.
+   if (i < 1_I4P .or. i > self%nodes_number) return
+   is_ = self%nodes(i)%is_declared .and. self%nodes(i)%owner == SHARED_OWNER
+   endfunction is_shared
+
+   subroutine shared_idle(self, error)
+   !< Join a collective write of a shared dataset with nothing to write: a rank whose write was refused, or that has no box.
+   class(hdf5_writer), intent(inout) :: self    !< The file.
+   type(hdf5_error),   intent(inout) :: error   !< The error, kept if this rank has one.
+   type(hdf5_error)                  :: failure !< The error of the write.
+   integer(I8P)                      :: none(0) !< No run.
+   integer(I1P)                      :: nothing(0) !< No byte.
+
+   call self%store%write_runs(none, none, nothing, failure)
+   if (failure%failed() .and. .not.error%failed()) error = failure
+   endsubroutine shared_idle
 
    subroutine settle(self, error)
    !< Place the chunks of the declared datasets that wait, in the order they were declared: every rank places them the same way,

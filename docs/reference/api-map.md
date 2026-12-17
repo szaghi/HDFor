@@ -10,7 +10,7 @@ checks that each has exactly one row here:
 python3 scripts/check_api_map.py --hdf5 /path/to/hdf5 --vtkfortran /path/to/VTKFortran
 ```
 
-642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **153** have a call today, **151** come with a step, **338** have none.
+642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **158** have a call today, **146** come with a step, **338** have none.
 
 ## How HDFor's calls are shaped
 
@@ -520,8 +520,8 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pset_fapl_ioc_f` | — | none | subfiling: a library mechanism around the format (out of scope, #4 §7); 5.3 aggregates with MPI-IO |
 | `h5pget_fapl_ioc_f` | — | none | subfiling: a library mechanism around the format (out of scope, #4 §7); 5.3 aggregates with MPI-IO |
 | `h5pget_mpio_no_collective_cause_f` | — | none | diagnostics and switches of the library's I/O paths: HDFor has one path per call |
-| `h5pset_dxpl_mpio_f` | `f%write(d, x, start=, count=)` on a shared dataset | step 2.7 | collective by design, not by a switch |
-| `h5pget_dxpl_mpio_f` | `f%write(d, x, start=, count=)` on a shared dataset | step 2.7 | collective by design, not by a switch |
+| `h5pset_dxpl_mpio_f` | `f%write(d, x, start=, count=)` on a shared dataset | today | collective by design, not by a switch |
+| `h5pget_dxpl_mpio_f` | `f%write(d, x, start=, count=)` on a shared dataset | today | collective by design, not by a switch |
 | `h5pget_mpio_actual_io_mode_f` | — | none | diagnostics and switches of the library's I/O paths: HDFor has one path per call |
 | `h5pset_all_coll_metadata_ops_f` | — | step 5.4 | metadata calls are collective by contract (D3); written by rank 0, or in parts (5.4) |
 | `h5pget_all_coll_metadata_ops_f` | — | step 5.4 | metadata calls are collective by contract (D3); written by rank 0, or in parts (5.4) |
@@ -594,7 +594,7 @@ The shape is the Fortran array's; a selection is `start=`, `count=`, `stride=`.
 | `h5sselect_all_f` | `f%read(path, x)` | today | the whole dataset is the default |
 | `h5sselect_shape_same_f` | — | none | selections are arguments of the call (`start=`, `count=`, `stride=`), not objects to query |
 | `h5sselect_intersect_block_f` | — | none | selections are arguments of the call (`start=`, `count=`, `stride=`), not objects to query |
-| `h5sselect_none_f` | `f%write(d, x, count=0)` | step 2.7 | a rank with nothing to write in a collective call |
+| `h5sselect_none_f` | `f%write(d, x, count=0)` | today | a rank with nothing to write in a collective call |
 | `h5sselect_valid_f` | — | none | selections are arguments of the call (`start=`, `count=`, `stride=`), not objects to query |
 | `h5sget_simple_extent_npoints_f` | `f%dims(path)` | today | and Fortran's `size` |
 | `h5sget_select_npoints_f` | — | none | selections are arguments of the call (`start=`, `count=`, `stride=`), not objects to query |
@@ -780,7 +780,7 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 | `H5Sget_simple_extent_dims` | `f%dims(path)` | today |  |
 | `H5Sget_simple_extent_ndims` | `size(f%dims(path))` | today |  |
 | `H5Sselect_hyperslab` | `start=`, `count=`, `stride=` | today |  |
-| `H5Sselect_none` | `f%write(d, x, count=0)` | step 2.7 | a rank with nothing to write in a collective call |
+| `H5Sselect_none` | `f%write(d, x, count=0)` | today | a rank with nothing to write in a collective call |
 | `H5T_C_S1_g` | — | none | text is a `character` argument |
 | `H5T_NATIVE_DOUBLE_g` | the kind of `x` | today | R8P, R4P, I2P, I4P, I8P, I1P |
 | `H5T_NATIVE_FLOAT_g` | the kind of `x` | today | R8P, R4P, I2P, I4P, I8P, I1P |
@@ -807,5 +807,5 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 | `H5free_memory` | — | none | results are Fortran allocatables |
 | `H5get_libversion` | — | none | the version of HDFor is its release tag |
 | `H5open` | — | none | no library state: nothing to start, stop, collect or tune |
-| `vtkfortran_h5_dxpl_mpio_collective` | `f%write(d, x, start=, count=)` on a shared dataset | step 2.7 | collective by design |
+| `vtkfortran_h5_dxpl_mpio_collective` | `f%write(d, x, start=, count=)` on a shared dataset | today | collective by design |
 | `vtkfortran_h5_fapl_mpio` | `f%create(name, error, store=mpi_store(comm))` | today |  |

@@ -36,6 +36,25 @@ call f%close(error)                                         ! every rank
 - **`create`, `flush` and `close` are collective**: every rank calls them. There the ranks agree first.
 - **Rank 0 writes the metadata**, at `flush` and `close`.
 
+## Shared datasets
+
+A dataset of every rank, each writing its part, as a grid cut among the ranks: it is declared shared, by every rank, and
+written through its handle, by every rank together. Each rank writes its box (`start`, the shape of its array or `count`);
+a rank with nothing to write calls the same write with `count=0`. The boxes go to the file in one collective write
+(`MPI_File_write_all`), each rank's elements where they belong, however the grid is cut: the file is the one a single
+process writes with the same calls, byte by byte.
+
+```fortran
+call f%declare('/pressure', 0._R8P, [nx, ny, nz], error, shared=.true.)   ! every rank
+d = f%dataset('/pressure', error)
+call f%write(d, block, error, start=[i0, j0, k0])                          ! every rank, its block, together
+```
+
+The rules of declaration hold: every rank declares it, with the same arguments, no `owner`. Every write is collective:
+every rank makes the same writes of a shared dataset, in the same order. A rank whose box is refused (outside the dataset,
+another kind) still joins the write, with nothing, and gets its error; the others write theirs, and the file stays sound.
+Shared datasets are not compressed yet, nor of text, nor written whole: each is refused by name.
+
 ## Compression
 
 A dataset declared with `compression=` is compressed by its owner when it writes it. Its size is not known before, so the

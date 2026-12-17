@@ -43,6 +43,7 @@ type, abstract :: byte_store
       procedure, pass(self) :: total_I8P     => store_total_I8P     !< Return the sums of numbers over the ranks.
       procedure, pass(self) :: flush_at_close => store_flush_at_close !< Flush, when the store is closed right after.
       procedure, pass(self) :: change        => store_change        !< Open a store that exists, to read and change it.
+      procedure, pass(self) :: write_runs    => store_write_runs    !< Write runs of bytes, every rank its own, together.
 endtype byte_store
 
 type, extends(byte_store) :: stream_store
@@ -147,6 +148,29 @@ contains
 
    self%writer = rank
    endsubroutine store_select_writer
+
+   subroutine store_write_runs(self, position, length, bytes, error)
+   !< Write runs of bytes, each at its position, one after the other in `bytes`: every rank its own, all the ranks together
+   !< (every rank calls it, one with nothing to write with no run). One process: the runs one by one.
+   class(byte_store), intent(inout) :: self        !< The store.
+   integer(I8P),      intent(in)    :: position(:) !< Byte of the file where each run goes, from 0, in increasing order.
+   integer(I8P),      intent(in)    :: length(:)   !< Bytes of each run.
+   integer(I1P),      intent(in)    :: bytes(:)    !< The runs, one after the other.
+   type(hdf5_error),  intent(inout) :: error       !< The error.
+   integer(I8P)                     :: at          !< Bytes of the runs before one.
+   integer(I4P)                     :: writer      !< The rank chosen to write, before.
+   integer(I8P)                     :: k           !< Counter.
+
+   writer = self%writer
+   self%writer = self%rank() ! these bytes are this rank's own
+   at = 0_I8P
+   do k = 1_I8P, size(position, kind=I8P)
+      if (length(k) > 0_I8P) call self%write_I1P(position(k), bytes(at+1:at+length(k)), length(k), error)
+      if (error%failed()) exit
+      at = at + length(k)
+   enddo
+   self%writer = writer
+   endsubroutine store_write_runs
 
    subroutine store_agree(self, failed, error)
    !< Fail on every rank if one has failed; `error` keeps the error of a rank that has its own. Every rank calls it.
