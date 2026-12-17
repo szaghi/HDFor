@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.3.1] — 2026-12-17
+### Fixed
+- A file fails by what failed, not by the number of ranks
+
+
 ## [0.3.0] — 2026-12-17
 ### Added
 - Read and write parts of datasets
