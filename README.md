@@ -113,8 +113,9 @@ lists every call, and the [feature map](https://szaghi.github.io/HDFor/guide/fea
 
 ## Status
 
-The first version reads and writes what the [feature map](https://szaghi.github.io/HDFor/guide/features) lists. Parallel files
-come later, with [MOTIOn](https://github.com/szaghi/MOTIOn). HDFor is not a product of The HDF Group, which makes HDF5 and its library.
+The first version reads and writes what the [feature map](https://szaghi.github.io/HDFor/guide/features) lists. The ranks of an
+MPI program write [one file together](https://szaghi.github.io/HDFor/guide/parallel); what comes next is in the
+[plan](https://github.com/szaghi/HDFor/issues/4). HDFor is not a product of The HDF Group, which makes HDF5 and its library.
 
 ## Authors
 

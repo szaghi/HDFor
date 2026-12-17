@@ -15,14 +15,20 @@ flowchart TD
   store["<b>byte store</b><br>bytes at a position, and nothing else"]
   api --> objects --> structures --> metadata --> store
   store --> stream["<b>stream_store</b><br>Fortran stream access"]
-  store -.-> mpi["an MPI-IO store, later"]
+  store --> mpi["<b>mpi_store</b><br>MPI-IO, every rank of a communicator"]
 ```
 
 ## The byte store
 
 `byte_store` is an abstract type: open, create, read and write numbers at a position, size, flush, close. The one that exists,
-`stream_store`, is a file opened by Fortran's stream access. Nothing above it names a Fortran unit, so that another store, such as
-one that writes a file from all the ranks of an MPI program, can take its place without a change elsewhere.
+`stream_store` is a file opened by Fortran's stream access. Nothing above it names a Fortran unit, so that another store takes its
+place without a change elsewhere: `mpi_store` (`src/mpi/`, compiled only by the MPI modes) writes a file from all the ranks of an
+MPI program.
+
+The store also knows its ranks: which rank this is, how many there are, which rank's writes reach the file, and the two things
+the ranks must do together, agree that none has failed and sum numbers. A store of one process answers them alone; `mpi_store`
+asks MPI. The rest of the library runs the same on every rank: every rank declares every dataset ([Parallel files](./parallel)),
+so every rank holds the same tree and places every dataset at the same address.
 
 Numbers go to the store in their own kind, not as bytes: an array of reals is written from where it is, with no copy.
 

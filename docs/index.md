@@ -183,8 +183,8 @@ their files: `scripts/gallery.sh` runs them and renders these windows from the c
 
 ## Status
 
-The first version reads and writes what the [feature map](/guide/features) lists. Parallel files
-come later, with [MOTIOn](https://github.com/szaghi/MOTIOn). HDFor is not a product of The HDF Group, which makes HDF5 and its library.
+The first version reads and writes what the [feature map](/guide/features) lists. The ranks of an MPI
+program write [one file together](/guide/parallel); what comes next is in the [plan](https://github.com/szaghi/HDFor/issues/4). HDFor is not a product of The HDF Group, which makes HDF5 and its library.
 
 ## Authors
 

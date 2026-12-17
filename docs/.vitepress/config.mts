@@ -77,6 +77,7 @@ export default withMermaid({
           { text: 'Writing a file', link: '/guide/writing' },
           { text: 'Reading a file', link: '/guide/reading' },
           { text: 'Compression',    link: '/guide/compression' },
+          { text: 'Parallel files', link: '/guide/parallel' },
         ] },
         { text: 'Tutorial', collapsed: true, link: '/tutorial/', items: [
           { text: '1. A first file',             link: '/tutorial/01-first-file' },

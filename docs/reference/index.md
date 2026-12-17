@@ -12,6 +12,7 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | `hdf5_error` | the outcome of a call |
 | `is_hdf5(filename, error)` | true if a file has the signature of HDF5 |
 | `HDF5_OK`, `HDF5_ERROR_*` | the [codes](/guide/errors) |
+| `mpi_store(comm)` | the store of the ranks of `comm`, from `hdfor_mpi` (MPI modes only): give it to `create` |
 
 ## hdf5_file
 
@@ -20,7 +21,7 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | Method | While | What it does |
 |---|---|---|
 | `open(filename, error)` | closed | opens a file that exists, to read it |
-| `create(filename, error)` | closed | creates a file, or replaces it, to write it |
+| `create(filename, error, store)` | closed | creates a file, or replaces it, to write it; with `store=mpi_store(comm)`, by every rank of `comm` ([Parallel files](/guide/parallel)) |
 | `close(error)` | any | closes the file; not an error if it is closed |
 | `flush(error)` | writing | makes readable what was written so far |
 | `write(path, x, attribute, compression, error)` | writing | writes a dataset, or an attribute |

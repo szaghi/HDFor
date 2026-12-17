@@ -43,8 +43,9 @@ PENF     = https://github.com/szaghi/PENF :: branch=master   # HDFor's own depen
 HDFor    = https://github.com/szaghi/HDFor :: branch=main
 ```
 
-`fobis fetch` clones them; add `HDFor/src/tests/ HDFor/docs/ HDFor/scripts/` and PENF's
-(`PENF/src/tests/ PENF/docs/ PENF/scripts/`) to the mode's `exclude_dirs`.
+`fobis fetch` clones them; add `HDFor/src/tests/ HDFor/src/tests_mpi/ HDFor/docs/ HDFor/scripts/` and PENF's
+(`PENF/src/tests/ PENF/docs/ PENF/scripts/`) to the mode's `exclude_dirs`, and `HDFor/src/mpi/` too in a mode without MPI.
+A program whose ranks [write one file together](./parallel) builds with `mpi = True` and keeps `HDFor/src/mpi/`.
 
 ## fpm
 
@@ -70,4 +71,5 @@ pkg-config; `--help` lists the options.
 fobis build --mode tests-gnu-debug && bash scripts/run_tests.sh
 ```
 
-`exe/` is shared by the test modes: run `fobis rule --ex clean` before you switch mode or compiler.
+`exe/` is shared by the test modes: run `fobis rule --ex clean` before you switch mode or compiler. The MPI modes
+(`tests-gnu-mpi`, `tests-nvf-mpi`, `tests-intel-mpi`) build into `exe-mpi/`: `bash scripts/run_tests.sh --exe-dir exe-mpi --np 7`.

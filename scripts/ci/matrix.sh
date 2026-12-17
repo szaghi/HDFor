@@ -11,3 +11,10 @@ echo "toolchain: $TOOLCHAIN ($TOOLCHAIN_OS, $TOOLCHAIN_FAMILY), FC=$FC"
 fobis fetch
 fobis build --mode "tests-$TOOLCHAIN_FAMILY"
 bash scripts/run_tests.sh
+
+# one file written by all the ranks (src/mpi/): the MPI modes, where the image has an MPI; LFortran is left out of them
+# (szaghi/HDFor#4, D4)
+if [[ "$TOOLCHAIN_FAMILY" != lfortran ]] && command -v mpirun > /dev/null; then
+  fobis build --mode "tests-$TOOLCHAIN_FAMILY-mpi"
+  bash scripts/run_tests.sh --exe-dir exe-mpi --np 2
+fi

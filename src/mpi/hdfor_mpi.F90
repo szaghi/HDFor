@@ -1,0 +1,232 @@
+!< HDFor, one file written by the ranks of an MPI program.
+module hdfor_mpi
+!< HDFor, one file written by the ranks of an MPI program.
+!<
+!< `mpi_store` is a byte store over MPI-IO: a file of the system opened by every rank of a communicator. Given to `create`, it
+!< makes a file that all the ranks write together:
+!<
+!<```fortran
+!< call f%create('run.h5', error, store=mpi_store(comm))
+!< call f%declare('/block_1', 0._R8P, [nx, ny, nz], error, owner=1)   ! every rank, every dataset
+!< if (rank == 1) call f%write('/block_1', block, error)              ! the owner, when it likes
+!< call f%close(error)                                                ! every rank
+!<```
+!<
+!< Every rank declares every dataset, group and attribute, in the same order and with the same arguments; the ranks then know where
+!< each dataset goes, and its owner writes the data there at once, by independent MPI-IO. `create`, `flush` and `close` are
+!< collective: there the ranks agree first, so that an error on one rank, or a declaration that differs, is an error on all,
+!< and none waits for the others. Rank 0 writes the metadata.
+!<
+!< The module is compiled only by the MPI modes of the build (`src/mpi/`); the library needs no MPI without it. The communicator
+!< is an `integer`, as `mpi` and `mpi_f08` give it (`comm%MPI_VAL`).
+use hdfor_error, only : hdf5_error, HDF5_ERROR_IO, HDF5_ERROR_OPEN
+use hdfor_store, only : byte_store
+use mpi_f08
+use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
+implicit none
+private
+public :: mpi_store
+
+integer(I8P), parameter :: PIECE = 1073741824_I8P !< Most bytes of one MPI read or write: the counts are default integers.
+
+type, extends(byte_store) :: mpi_store
+   !< A file written, or read, by every rank of a communicator.
+   private
+   type(MPI_Comm)            :: comm               !< The ranks.
+   type(MPI_File)            :: handle             !< The file.
+   integer(I4P)              :: me = 0_I4P         !< This rank.
+   integer(I4P)              :: size_ = 1_I4P      !< The ranks.
+   logical                   :: is_open = .false.  !< The file is open.
+   integer(I8P)              :: n = 0_I8P          !< Size of the file: when it was opened, or as far as this rank wrote.
+   character(:), allocatable :: filename           !< Name of the file.
+   contains
+      procedure, pass(self) :: close     => mpi_close     !< Close the file, every rank.
+      procedure, pass(self) :: flush     => mpi_flush     !< Hand every byte written to the file system, every rank.
+      procedure, pass(self) :: create    => mpi_create    !< Create an empty file, replacing an old one, every rank.
+      procedure, pass(self) :: open      => mpi_open      !< Open a file that exists, to read it, every rank.
+      procedure, pass(self) :: bytes     => mpi_bytes     !< Return the size of the file, bytes.
+      procedure, pass(self) :: rank      => mpi_rank      !< Return the rank of this process, from 0.
+      procedure, pass(self) :: ranks     => mpi_ranks     !< Return the ranks that write the file.
+      procedure, pass(self) :: agree     => mpi_agree     !< Fail on every rank if one has failed.
+      procedure, pass(self) :: total_I8P => mpi_total_I8P !< Return the sums of numbers over the ranks.
+      procedure, pass(self) :: read_I1P  => mpi_read_I1P  !< Read numbers, kind I1P.
+      procedure, pass(self) :: read_I2P  => mpi_read_I2P  !< Read numbers, kind I2P.
+      procedure, pass(self) :: read_I4P  => mpi_read_I4P  !< Read numbers, kind I4P.
+      procedure, pass(self) :: read_I8P  => mpi_read_I8P  !< Read numbers, kind I8P.
+      procedure, pass(self) :: read_R4P  => mpi_read_R4P  !< Read numbers, kind R4P.
+      procedure, pass(self) :: read_R8P  => mpi_read_R8P  !< Read numbers, kind R8P.
+      procedure, pass(self) :: write_I1P => mpi_write_I1P !< Write numbers, kind I1P.
+      procedure, pass(self) :: write_I2P => mpi_write_I2P !< Write numbers, kind I2P.
+      procedure, pass(self) :: write_I4P => mpi_write_I4P !< Write numbers, kind I4P.
+      procedure, pass(self) :: write_I8P => mpi_write_I8P !< Write numbers, kind I8P.
+      procedure, pass(self) :: write_R4P => mpi_write_R4P !< Write numbers, kind R4P.
+      procedure, pass(self) :: write_R8P => mpi_write_R8P !< Write numbers, kind R8P.
+endtype mpi_store
+
+interface mpi_store
+   module procedure new_mpi_store
+endinterface mpi_store
+
+contains
+   function new_mpi_store(comm) result(store)
+   !< Return the store of the ranks of a communicator: give it to `create`, on every rank.
+   integer, intent(in) :: comm  !< The communicator, as `mpi` gives it, or `comm%MPI_VAL` of `mpi_f08`.
+   type(mpi_store)     :: store !< The store.
+   integer             :: me    !< This rank.
+   integer             :: size_ !< The ranks.
+
+   store%comm%MPI_VAL = comm
+   call MPI_Comm_rank(store%comm, me)
+   call MPI_Comm_size(store%comm, size_)
+   store%me = int(me, I4P)
+   store%size_ = int(size_, I4P)
+   endfunction new_mpi_store
+
+   pure function mpi_rank(self) result(rank)
+   !< Return the rank of this process, from 0.
+   class(mpi_store), intent(in) :: self !< The store.
+   integer(I4P)                 :: rank !< Its rank.
+
+   rank = self%me
+   endfunction mpi_rank
+
+   pure function mpi_ranks(self) result(ranks)
+   !< Return the ranks that write the file.
+   class(mpi_store), intent(in) :: self  !< The store.
+   integer(I4P)                 :: ranks !< The ranks.
+
+   ranks = self%size_
+   endfunction mpi_ranks
+
+   subroutine mpi_agree(self, failed, error)
+   !< Fail on every rank if one has failed; `error` keeps the error of a rank that has its own. Every rank calls it.
+   class(mpi_store), intent(inout) :: self   !< The store.
+   logical,          intent(in)    :: failed !< This rank has failed.
+   type(hdf5_error), intent(inout) :: error  !< The error.
+   logical                         :: any_   !< A rank has failed.
+
+   call MPI_Allreduce(failed, any_, 1, MPI_LOGICAL, MPI_LOR, self%comm)
+   if (any_ .and. .not.error%failed()) then
+      if (failed) then
+         call error%set(HDF5_ERROR_IO, 'a write has failed: the file is not finished')
+      else
+         call error%set(HDF5_ERROR_IO, 'another rank has failed: the file is not finished')
+      endif
+   endif
+   endsubroutine mpi_agree
+
+   function mpi_total_I8P(self, x) result(total)
+   !< Return the sums of numbers over the ranks: each rank gives its own, zeros where it has none. Every rank calls it.
+   class(mpi_store), intent(inout) :: self           !< The store.
+   integer(I8P),     intent(in)    :: x(:)           !< The numbers of this rank.
+   integer(I8P)                    :: total(size(x)) !< Their sums.
+
+   call MPI_Allreduce(x, total, size(x), MPI_INTEGER8, MPI_SUM, self%comm)
+   endfunction mpi_total_I8P
+
+   subroutine mpi_create(self, filename, error)
+   !< Create an empty file, replacing an old one. Every rank calls it.
+   class(mpi_store), intent(inout) :: self     !< The store.
+   character(*),     intent(in)    :: filename !< Name of the file.
+   type(hdf5_error), intent(inout) :: error    !< The error.
+   integer                         :: ierror   !< Status of an MPI call.
+   integer                         :: worst    !< The worst status over the ranks.
+
+   if (self%me == 0_I4P) call MPI_File_delete(filename, MPI_INFO_NULL, ierror) ! an old file goes, if there is one
+   call MPI_Barrier(self%comm)
+   call MPI_File_open(self%comm, filename, ior(MPI_MODE_CREATE, MPI_MODE_WRONLY), MPI_INFO_NULL, self%handle, ierror)
+   call MPI_Allreduce(ierror, worst, 1, MPI_INTEGER, MPI_MAX, self%comm)
+   if (worst /= MPI_SUCCESS) then
+      call error%set(HDF5_ERROR_OPEN, 'cannot create '//trim(filename))
+      return
+   endif
+   self%is_open = .true.
+   self%filename = filename
+   self%writer = 0_I4P
+   self%n = 0_I8P
+   endsubroutine mpi_create
+
+   subroutine mpi_open(self, filename, error)
+   !< Open a file that exists, to read it. Every rank calls it.
+   class(mpi_store), intent(inout) :: self     !< The store.
+   character(*),     intent(in)    :: filename !< Name of the file.
+   type(hdf5_error), intent(inout) :: error    !< The error.
+   integer                         :: ierror   !< Status of an MPI call.
+   integer                         :: worst    !< The worst status over the ranks.
+
+   integer(MPI_OFFSET_KIND)        :: size_   !< Size of the file, as MPI gives it.
+
+   call MPI_File_open(self%comm, filename, MPI_MODE_RDONLY, MPI_INFO_NULL, self%handle, ierror)
+   call MPI_Allreduce(ierror, worst, 1, MPI_INTEGER, MPI_MAX, self%comm)
+   if (worst /= MPI_SUCCESS) then
+      call error%set(HDF5_ERROR_OPEN, 'cannot open '//trim(filename))
+      return
+   endif
+   self%is_open = .true.
+   self%filename = filename
+   call MPI_File_get_size(self%handle, size_, ierror)
+   self%n = int(size_, I8P)
+   endsubroutine mpi_open
+
+   subroutine mpi_close(self, error)
+   !< Close the file. Every rank calls it.
+   class(mpi_store), intent(inout) :: self   !< The store.
+   type(hdf5_error), intent(inout) :: error  !< The error.
+   integer                         :: ierror !< Status of an MPI call.
+
+   if (.not.self%is_open) return
+   call MPI_File_close(self%handle, ierror)
+   self%is_open = .false.
+   if (ierror /= MPI_SUCCESS .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot close '//self%filename)
+   endsubroutine mpi_close
+
+   subroutine mpi_flush(self, error)
+   !< Hand every byte written to the file system. Every rank calls it.
+   class(mpi_store), intent(inout) :: self   !< The store.
+   type(hdf5_error), intent(inout) :: error  !< The error.
+   integer                         :: ierror !< Status of an MPI call.
+
+   if (.not.self%is_open) return
+   call MPI_File_sync(self%handle, ierror)
+   if (ierror /= MPI_SUCCESS .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot write '//self%filename)
+   endsubroutine mpi_flush
+
+   pure function mpi_bytes(self) result(n)
+   !< Return the size of the file, bytes: when it was opened, or as far as this rank has written.
+   class(mpi_store), intent(in) :: self !< The store.
+   integer(I8P)                 :: n    !< Its size.
+
+   n = self%n
+   endfunction mpi_bytes
+
+#define VARTYPE integer(I1P)
+#define MPI_KIND MPI_INTEGER1
+#define STORE_READ mpi_read_I1P
+#define STORE_WRITE mpi_write_I1P
+#include "hdfor_mpi_values.INC"
+#define VARTYPE integer(I2P)
+#define MPI_KIND MPI_INTEGER2
+#define STORE_READ mpi_read_I2P
+#define STORE_WRITE mpi_write_I2P
+#include "hdfor_mpi_values.INC"
+#define VARTYPE integer(I4P)
+#define MPI_KIND MPI_INTEGER4
+#define STORE_READ mpi_read_I4P
+#define STORE_WRITE mpi_write_I4P
+#include "hdfor_mpi_values.INC"
+#define VARTYPE integer(I8P)
+#define MPI_KIND MPI_INTEGER8
+#define STORE_READ mpi_read_I8P
+#define STORE_WRITE mpi_write_I8P
+#include "hdfor_mpi_values.INC"
+#define VARTYPE real(R4P)
+#define MPI_KIND MPI_REAL4
+#define STORE_READ mpi_read_R4P
+#define STORE_WRITE mpi_write_R4P
+#include "hdfor_mpi_values.INC"
+#define VARTYPE real(R8P)
+#define MPI_KIND MPI_REAL8
+#define STORE_READ mpi_read_R8P
+#define STORE_WRITE mpi_write_R8P
+#include "hdfor_mpi_values.INC"
+endmodule hdfor_mpi

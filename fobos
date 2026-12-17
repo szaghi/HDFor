@@ -45,6 +45,7 @@ modes = static-gnu shared-gnu
         tests-intel tests-intel-debug
         tests-lfortran
         tools-gnu tools-gnu-debug tools-nvf tools-intel
+        tests-gnu-mpi tests-gnu-debug-mpi tests-nvf-mpi tests-intel-mpi
 
 [common-variables]
 $EXDIRS  = PENF/src/tests/ PENF/src/third_party/ PENF/scripts/ PENF/docs/
@@ -202,6 +203,33 @@ build_dir = exe/
 [template-tools]
 src       = src/lib/ src/tools/ src/third_party/
 build_dir = exe-tools/
+
+# ── MPI modes: one file written by the ranks of a program (src/mpi/, src/tests_mpi/) ──────────────────────────────
+# The serial modes never see these directories: a Fortran compiler is all the library needs without them.
+[tests-gnu-mpi]
+help     = Tests of one file written by all the ranks, gfortran and its MPI (mpif90)
+template = template-tests-mpi template-gnu template-release
+
+[tests-gnu-debug-mpi]
+help     = Tests of one file written by all the ranks, gfortran and its MPI, all checks on
+template = template-tests-mpi template-gnu template-debug
+
+[tests-nvf-mpi]
+help     = Tests of one file written by all the ranks, nvfortran and its MPI (mpifort of HPC-X)
+template = template-tests-mpi template-nvf template-release
+
+[tests-intel-mpi]
+help     = Tests of one file written by all the ranks, ifx and Intel MPI (mpiifx)
+template = template-tests-mpi template-intel-release template-intel
+# -standard-semantics names module procedures in the standard's way, not as Intel MPI's mpi_f08 was compiled: the procedures of
+# mpi_f08 would not be found at link time
+cflags   = -c -O3 $STD_INT -assume nostd_mod_proc_name
+
+[template-tests-mpi]
+src       = src/lib/ src/mpi/ src/tests_mpi/ src/third_party/
+build_dir = exe-mpi/
+mpi       = True
+preproc   = -DHDFOR_MPI
 
 # ── rules ────────────────────────────────────────────────────────────────────
 [rule-makecoverage]

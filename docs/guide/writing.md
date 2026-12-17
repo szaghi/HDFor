@@ -53,7 +53,7 @@ call f%write('/pressure', p, error)
 The data must have the kind and the shape declared, and are written once. A dataset declared with `compression=` keeps its
 chunks, compressed, until `flush` or `close`; it must be written by then. A dataset declared and never written reads as zeros.
 
-It is how the ranks of an MPI program write one file together: every rank declares every dataset, in the same
+It is how the ranks of an MPI program write [one file together](./parallel): every rank declares every dataset, in the same
 order and with the same arguments, and the rank named by `owner=` writes its data.
 
 ## What is in the file

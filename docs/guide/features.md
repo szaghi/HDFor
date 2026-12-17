@@ -18,7 +18,8 @@ the format, one by one.
 | Read datasets in chunks, with shuffle, deflate and Fletcher-32 | done: [Compression](./compression) |
 | Write them | done: [Compression](./compression#writing) |
 | Damaged files refused with an error | done: [Errors](./errors#damaged-files) |
-| One file written by the ranks of an MPI program | after the first version |
+| One file written by the ranks of an MPI program, each dataset by one rank | done: [Parallel files](./parallel) |
+| Datasets shared by the ranks, each writing its part; reading in parallel | [planned](https://github.com/szaghi/HDFor/issues/4) |
 
 ## Outside its scope
 
