@@ -65,6 +65,8 @@ type :: hdf5_file
       procedure, pass(self) :: dataset !< Return the handle of a dataset, to read or write its parts.
       procedure, pass(self) :: declare !< Add a dataset whose data are written later, by one rank.
       procedure, pass(self) :: delete  !< Delete an attribute of an object.
+      procedure, pass(self) :: link    !< Add a soft link: a name for a path.
+      procedure, pass(self) :: link_target !< Return the path a soft link stands for.
       procedure, pass(self) :: extend  !< Make a declared dataset that grows larger.
       procedure, pass(self) :: dims    !< Return the dimensions of a dataset or of an attribute.
       procedure, pass(self) :: flush   !< Make what was written so far readable.
@@ -994,6 +996,58 @@ contains
    call move_alloc(from=self%context%store, to=self%writer%store)
    if (.not.error%failed()) call self%writer%take(i, messages, names)
    endsubroutine take_attributes
+
+   subroutine link(self, path, target, error)
+   !< Add a soft link: `path` stands for `target`, which need not lead anywhere yet; the groups above `path` are made. A relative
+   !< target is taken from the group of the link.
+   class(hdf5_file), intent(inout)         :: self    !< The file.
+   character(*),     intent(in)            :: path    !< Path of the link.
+   character(*),     intent(in)            :: target  !< The path it stands for.
+   type(hdf5_error), intent(out), optional :: error   !< The error.
+   type(hdf5_error)                        :: failure !< The error, local var.
+
+   call check_writing(self, failure, path)
+   if (.not.failure%failed()) call self%writer%add_link(path, target, failure)
+   call conclude(failure, error)
+   endsubroutine link
+
+   subroutine link_target(self, path, target, error)
+   !< Return the path a soft link stands for, as it is written: the link itself, not what it leads to.
+   class(hdf5_file),          intent(inout)         :: self     !< The file.
+   character(*),              intent(in)            :: path     !< Path of the link.
+   character(:), allocatable, intent(out)           :: target   !< The path it stands for; blank if there is none.
+   type(hdf5_error),          intent(out), optional :: error    !< The error.
+   type(object_header), target                      :: header   !< Header of its group.
+   type(group_link), allocatable                    :: links(:) !< The links of the group.
+   type(hdf5_error)                                 :: failure  !< The error, local var.
+   integer(I4P)                                     :: last     !< Last slash of the path.
+   integer(I4P)                                     :: j        !< Counter.
+
+   target = ''
+   last = index(trim(path), '/', back=.true.)
+   if (last == 0) then
+      call self%locate('/', header, failure)
+   else
+      call self%locate(path(1:max(1, last-1)), header, failure)
+   endif
+   if (.not.failure%failed()) then
+      if (.not.is_group(header)) call failure%set(HDF5_ERROR_NOT_FOUND, 'not a group: '//path(1:max(1, last-1)))
+   endif
+   if (.not.failure%failed()) call group_links(self%context, header, links, failure)
+   if (.not.failure%failed()) then
+      do j = 1_I4P, size(links, kind=I4P)
+         if (links(j)%name == path(last+1:len_trim(path))) exit
+      enddo
+      if (j > size(links, kind=I4P)) then
+         call failure%set(HDF5_ERROR_NOT_FOUND, 'no link '//trim(path))
+      elseif (links(j)%kind == LINK_SOFT) then
+         target = links(j)%path
+      else
+         call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//' is not a soft link')
+      endif
+   endif
+   call conclude(failure, error)
+   endsubroutine link_target
 
    subroutine delete(self, path, error, attribute)
    !< Delete an attribute of an object. The objects themselves are not deleted (szaghi/HDFor#4, 6.1).

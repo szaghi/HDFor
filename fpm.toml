@@ -42,6 +42,11 @@ source-dir = "src/tests"
 main = "hdfor_test_groups.F90"
 
 [[test]]
+name = "hdfor_test_links"
+source-dir = "src/tests"
+main = "hdfor_test_links.F90"
+
+[[test]]
 name = "hdfor_test_read"
 source-dir = "src/tests"
 main = "hdfor_test_read.F90"

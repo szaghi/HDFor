@@ -65,6 +65,15 @@ A box of a dataset is read through its handle, from `dataset`, found once:
 plane, a line or one element of the dataset; `stride` steps over elements. Of a dataset in chunks, only the chunks that the box
 reaches are read: a box of 1 % of a 1.5 GB dataset reads about 1 % of the file (`hdfor_test_slabs`).
 
+## Links
+
+A path goes through soft links as through groups. `link_target` returns the path a soft link stands for, as it is written;
+`has` is false for a link that leads nowhere.
+
+```fortran
+call f%link_target('/latest/pressure', target, error)   ! '/steps/step_200/pressure'
+```
+
 ## Attributes
 
 An attribute is read like a dataset, with its name in `attribute` and the path of the object that holds it. `has`, `kind_of` and

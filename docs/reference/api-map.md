@@ -10,7 +10,7 @@ checks that each has exactly one row here:
 python3 scripts/check_api_map.py --hdf5 /path/to/hdf5 --vtkfortran /path/to/VTKFortran
 ```
 
-642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **126** have a call today, **178** come with a step, **338** have none.
+642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **134** have a call today, **170** come with a step, **338** have none.
 
 ## How HDFor's calls are shaped
 
@@ -242,12 +242,12 @@ Groups are named in the paths; writing at a path creates them.
 | `h5gclose_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5gget_obj_info_idx_f` | `f%names(path)`, `f%kind_of(path)` | today | what a group holds; in creation order in 2.5 |
 | `h5gn_members_f` | `f%names(path)`, `f%kind_of(path)` | today | what a group holds; in creation order in 2.5 |
-| `h5glink_f` | `f%link(path, target)` | step 2.5 | deprecated in the library for `h5lcreate_*` |
-| `h5glink2_f` | `f%link(path, target)` | step 2.5 | deprecated in the library for `h5lcreate_*` |
+| `h5glink_f` | `f%link(path, target)` | today | deprecated in the library for `h5lcreate_*`: the soft link |
+| `h5glink2_f` | `f%link(path, target)` | today | deprecated in the library for `h5lcreate_*`: the soft link |
 | `h5gunlink_f` | `f%delete(path)` | step 6.1 |  |
 | `h5gmove_f` | `f%move(path, to)` | step 6.1 |  |
 | `h5gmove2_f` | `f%move(path, to)` | step 6.1 |  |
-| `h5gget_linkval_f` | `f%link_target(path)` | step 2.5 |  |
+| `h5gget_linkval_f` | `f%link_target(path, target)` | today |  |
 | `h5gset_comment_f` | — | none | object comments: an attribute holds the same, and every reader shows attributes |
 | `h5gget_comment_f` | — | none | object comments: an attribute holds the same, and every reader shows attributes |
 | `h5gcreate_anon_f` | — | none | an object with no link cannot be reached by a path: create it at a path, remove it (6.1) |
@@ -295,20 +295,20 @@ HDFor has none.
 
 | Routine | HDFor | Status | Note |
 |---|---|---|---|
-| `h5lcopy_f` | `f%link(path, target)` | step 2.5 | a second link to what a link leads to |
+| `h5lcopy_f` | `f%link(path, target, hard=.true.)` | step 6.1 | a second link to what a link leads to; hard links wait for an order of the headers by dependency (a group may be written before what it links to) |
 | `h5ldelete_f` | `f%delete(path)` | step 6.1 |  |
 | `h5ldelete_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5lcreate_soft_f` | `f%link(path, target)` | step 2.5 |  |
+| `h5lcreate_soft_f` | `f%link(path, target)` | today |  |
 | `h5lcreate_soft_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5lcreate_hard_f` | `f%link(path, target, hard=.true.)` | step 2.5 |  |
+| `h5lcreate_hard_f` | `f%link(path, target, hard=.true.)` | step 6.1 | hard links wait for an order of the headers by dependency (a group may be written before what it links to) |
 | `h5lcreate_hard_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5lcreate_external_f` | `f%link(path, target, file=name)` | step 4.4 |  |
 | `h5ldelete_by_idx_f` | `f%delete(path)` | step 6.1 |  |
 | `h5ldelete_by_idx_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5lexists_f` | `f%has(path)` | today |  |
 | `h5lexists_async_f` | `f%has(path)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5lget_info_f` | `f%kind_of(path)` | step 2.5 | a soft or external link told apart from what it leads to |
-| `h5lget_info_by_idx_f` | `f%kind_of(path)` | step 2.5 | a soft or external link told apart from what it leads to |
+| `h5lget_info_f` | `f%link_target(path, target)` | today | tells a soft link (its path) from a hard one (an error) |
+| `h5lget_info_by_idx_f` | `f%link_target(path, target)` | today | tells a soft link (its path) from a hard one (an error) |
 | `h5lis_registered_f` | — | none | user-defined link classes need the library's plug-in loader (out of scope, #4 §7) |
 | `h5lmove_f` | `f%move(path, to)` | step 6.1 |  |
 | `h5lget_name_by_idx_f` | `f%names(path)` | today | in creation order in 2.5 |
@@ -349,7 +349,7 @@ HDFor's own calls are the lite interface.
 
 | Routine | HDFor | Status | Note |
 |---|---|---|---|
-| `h5olink_f` | `f%link(path, target, hard=.true.)` | step 2.5 |  |
+| `h5olink_f` | `f%link(path, target, hard=.true.)` | step 6.1 | hard links wait for an order of the headers by dependency (a group may be written before what it links to) |
 | `h5oopen_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); a dataset with a state has a handle |
 | `h5oopen_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5oclose_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); a dataset with a state has a handle |
@@ -760,10 +760,10 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 | `H5Gclose` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
 | `H5Gcreate2` | `f%create_group(path)` | today |  |
 | `H5Gopen2` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
-| `H5Lcreate_soft` | `f%link(path, target)` | step 2.5 |  |
+| `H5Lcreate_soft` | `f%link(path, target)` | today |  |
 | `H5Lexists` | `f%has(path)` | today |  |
 | `H5Lget_name_by_idx` | `f%names(path)` | step 2.5 | in creation order |
-| `H5Lget_val` | `f%link_target(path)` | step 2.5 |  |
+| `H5Lget_val` | `f%link_target(path, target)` | today |  |
 | `H5Ocopy` | `f%copy(path, to)` | step 2.5 |  |
 | `H5P_CLS_DATASET_CREATE_ID_g` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `H5P_CLS_GROUP_CREATE_ID_g` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |

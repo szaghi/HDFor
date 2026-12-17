@@ -33,6 +33,8 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | `append(d, x, error)` | writing | appends to a dataset that grows: a slice, or as many as the last dimension of `x` ([Datasets that grow](/guide/writing#datasets-that-grow)) |
 | `extend(d, dims, error)` | writing | makes a dataset that grows larger, along its last dimension |
 | `delete(path, error, attribute)` | writing | deletes an attribute of an object, of a file written or changed |
+| `link(path, target, error)` | writing | makes a soft link: `path` stands for `target` ([Links](/guide/writing#links)) |
+| `link_target(path, target, error)` | reading | the path a soft link stands for |
 | `read(d, x, error, start, count, stride)` | reading | reads a box of a dataset through its handle `d` ([Parts of a dataset](/guide/reading#parts-of-a-dataset)) |
 | `read(path, x, attribute, error)` | reading | reads into a variable of the same kind and shape |
 | `read_allocatable(path, x, attribute, error)` | reading | reads into an allocatable variable |

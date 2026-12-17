@@ -101,6 +101,15 @@ the owner's array is written.
 The datasets that grow are written as the HDF5 library of every version reads them (layout 3, chunks listed by a version 1
 B-tree); HDFor reads also those of the newer format, listed by an extensible array or a version 2 B-tree.
 
+## Links
+
+`link` makes a soft link: a name that stands for a path, absolute or relative to the group of the link, which need not lead
+anywhere yet; the groups above the name are made. Every reader follows it, HDFor too.
+
+```fortran
+call f%link('/latest/pressure', '/steps/step_200/pressure', error)
+```
+
 ## Changing a file
 
 A file that exists, written by HDFor or by the HDF5 library, is opened with `action='readwrite'` to add to it: groups, datasets,

@@ -116,6 +116,7 @@ type :: hdf5_writer
    integer(I8P)                   :: mark = 0_I8P !< Hash of what was declared so far: groups, datasets, attributes.
    contains
       procedure, pass(self) :: add_group   !< Add a group, and those above it.
+      procedure, pass(self) :: add_link    !< Add a soft link, and the groups above it.
       procedure, pass(self) :: commit      !< Agree with the other ranks, then write the metadata and the superblock.
       procedure, pass(self) :: declare     !< Add a dataset whose data are written later, by one rank.
       procedure, pass(self) :: extend      !< Make a dataset that grows larger: its last dimension.
@@ -615,6 +616,42 @@ contains
    self%nodes(i)%element = element
    self%nodes(i)%shape = shape_
    endsubroutine add_dataset
+
+   subroutine add_link(self, path, target, error)
+   !< Add a soft link: a name that stands for a path, which need not lead anywhere yet. The groups above it are made.
+   class(hdf5_writer), intent(inout) :: self   !< The file.
+   character(*),       intent(in)    :: path   !< Path of the link.
+   character(*),       intent(in)    :: target !< The path it stands for.
+   type(hdf5_error),   intent(inout) :: error  !< The error.
+   character(:), allocatable         :: name   !< Name of the link.
+   integer(I4P)                      :: parent !< Its group.
+   integer(I4P)                      :: i      !< The link.
+   type(byte_writer)                 :: record !< What is added, for the hash.
+
+   call make_groups(self, trim(path), .false., parent, error, name)
+   if (error%failed()) return
+   if (len(name) == 0 .or. len_trim(target) == 0) then
+      call error%set(HDF5_ERROR_ARGUMENT, 'a link without a name, or to no path: '//trim(path))
+      return
+   endif
+   if (len_trim(target) > 65535) then
+      call error%set(HDF5_ERROR_ARGUMENT, 'the path of a soft link is longer than 65535 characters')
+      return
+   endif
+   if (self%child(parent, name) > 0_I4P) then
+      call error%set(HDF5_ERROR_EXISTS, 'there is already '//trim(path))
+      return
+   endif
+   call self%add_node(parent, name, i, error)
+   if (error%failed()) return
+   self%nodes(i)%is_group = .false.
+   self%nodes(i)%link_kind = 1_I4P
+   self%nodes(i)%link_path = trim(target)
+   self%nodes(i)%attribute_names = achar(0)
+   call record%put(4_I8P, 1)
+   call record%put_text(trim(path)//achar(0)//trim(target))
+   call self%note(record)
+   endsubroutine add_link
 
    subroutine add_piece(self, path, element, shape_, address, error)
    !< Add a dataset and reserve the place of its data, one piece aligned to 8 bytes.
@@ -1373,6 +1410,7 @@ contains
    if (error%failed()) return
    base = (self%n + 7_I8P) / 8_I8P * 8_I8P
    do i = self%nodes_number, 1_I4P, -1_I4P ! what a group holds comes before it
+      if (self%nodes(i)%link_kind == 1_I4P) cycle ! a soft link: no header, only a link in its group
       if (self%nodes(i)%is_kept .and. .not.self%nodes(i)%is_changed) cycle ! there before, as it was: it stays where it is
       if (self%nodes(i)%is_group) then
          call put_group(self, i, w, base, error)
