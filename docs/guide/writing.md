@@ -118,7 +118,8 @@ Nothing there before is written over: what is added goes after the end of the fi
 that get a link or whose attributes change, their other messages and links copied (their attributes then in the header,
 dense ones too), and of the groups above them; the superblock, last, leads to them. A
 program killed while it changes a file leaves it as it was at the last `flush` or `close`, or after. The space of the headers
-replaced is not used again. A group with an external link, a shared attribute, an attribute larger than 64 kB and a file with a
+replaced is not used again. `scripts/check_killed_change.sh` kills, at 100 moments drawn at random, a program that changes a
+file step after step: every file reads, with h5py, as it was after the last step done, or one step later, never half a step. A group with an external link, a shared attribute, an attribute larger than 64 kB and a file with a
 user block are not changed; the objects themselves are not deleted (they come with a next step of the
 [plan](https://github.com/szaghi/HDFor/issues/4)).
 
