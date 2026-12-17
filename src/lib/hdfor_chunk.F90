@@ -14,6 +14,9 @@ use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
 implicit none
 private
 public :: chunk_layout
+public :: chunk_list
+public :: list_chunks
+public :: read_chunk
 public :: chunk_values_I1P, chunk_values_I2P, chunk_values_I4P, chunk_values_I8P, chunk_values_R4P, chunk_values_R8P
 public :: chunk_box_I1P, chunk_box_I2P, chunk_box_I4P, chunk_box_I8P, chunk_box_R4P, chunk_box_R8P
 public :: CHUNK_RANK_MAX

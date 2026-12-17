@@ -126,6 +126,8 @@ contains
    integer(I4P)              :: one       !< Another.
    character(8)              :: unit      !< An attribute read back.
    character(16)             :: note      !< Another.
+   real(R8P)                 :: series(3,15) !< The dataset grown.
+   type(hdf5_dataset)        :: d         !< A dataset there before.
    logical                   :: is_right  !< Every change is done.
    integer(I4P)              :: i         !< Counter.
 
@@ -152,6 +154,14 @@ contains
    is_right = is_right .and. .not.error%failed()
    call f%write(object, [7_I4P, 8_I4P], error, attribute='added_numbers')
    is_right = is_right .and. .not.error%failed()
+   if (object == '/series') then ! a dataset there before grows: 5 more steps, its last chunk filled in part opened again
+      d = f%dataset(object, error)
+      is_right = is_right .and. .not.error%failed()
+      do i = 11_I4P, 15_I4P
+         call f%append(d, [1._R8P, 2._R8P, 3._R8P] * real(i, R8P), error)
+         is_right = is_right .and. .not.error%failed()
+      enddo
+   endif
    if (object == '/words') then ! replaced: deleted, written again
       call f%delete(object, error, attribute='note')
       is_right = is_right .and. .not.error%failed()
@@ -173,6 +183,11 @@ contains
    is_right = is_right .and. .not.error%failed() .and. all(k(1:2) == [7_I4P, 8_I4P])
    call f%read(group, note, error, attribute='added_note')
    is_right = is_right .and. .not.error%failed() .and. note == 'a group changed'
+   if (object == '/series') then
+      call f%read(object, series, error)
+      is_right = is_right .and. .not.error%failed() .and. &
+                 all(series == reshape([([1._R8P, 2._R8P, 3._R8P] * real(i, R8P), i=1, 15)], [3, 15]))
+   endif
    if (object == '/words') then
       call f%read(object, note, error, attribute='note')
       is_right = is_right .and. .not.error%failed() .and. note == 'changed'
@@ -200,8 +215,9 @@ contains
 
    subroutine test_errors
    !< What is refused.
-   type(hdf5_file)  :: f     !< The file.
-   type(hdf5_error) :: error !< The error.
+   type(hdf5_file)    :: f     !< The file.
+   type(hdf5_error)   :: error !< The error.
+   type(hdf5_dataset) :: d     !< A dataset.
 
    call f%open(output//'hdfor_not_here.h5', error, action='readwrite')
    call check(error%code == HDF5_ERROR_OPEN, 'a file that is not there: '//trim(error%message))
@@ -214,6 +230,9 @@ contains
    call check(error%code == HDF5_ERROR_NOT_FOUND, 'an attribute that is not there, deleted: '//trim(error%message))
    call f%delete('/tree/a/x', error)
    call check(error%code == HDF5_ERROR_ARGUMENT, 'an object deleted, not yet: '//trim(error%message))
+   d = f%dataset('/top', error)
+   call check(error%code == HDF5_ERROR_UNSUPPORTED, 'a dataset there before, in one piece, does not grow: '// &
+              trim(error%message))
    call f%write('/tree/a/x', [1_I4P], error, attribute='added_numbers')
    call check(error%code == HDF5_ERROR_EXISTS, 'an attribute there before, written again: '//trim(error%message))
    call f%close(error)

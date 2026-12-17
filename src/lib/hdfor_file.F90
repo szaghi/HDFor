@@ -5,6 +5,7 @@ module hdfor_file
 !< One type, `hdf5_file`. Its methods take the path of an object, such as `/block_1/pressure`; there is nothing else to open or to
 !< close. Every method that can fail takes an optional `error`; without it a failure stops the program.
 use hdfor_context, only : hdf5_context
+use hdfor_chunk, only : chunk_list, list_chunks, read_chunk
 use hdfor_dataset, only : attribute_messages, attribute_names, attribute_source, data_source, dataset_source, source_bytes, &
                           source_values_I1P, source_values_I2P, source_values_I4P, source_values_I8P, &
                           source_values_R4P, source_values_R8P, box_values_I1P, box_values_I2P, box_values_I4P, &
@@ -817,7 +818,9 @@ contains
          call failure%set(HDF5_ERROR_SHAPE, trim(path)//' has no data')
       endif
    elseif (self%state == WRITING) then
+      if (self%is_changing) call adopt_path(self, path, .true., failure)
       d%node = self%writer%find(path)
+      if (self%is_changing .and. d%node > 0_I4P .and. .not.failure%failed()) call prepare_growth(self, d%node, failure)
       if (d%node == 0_I4P) then
          call failure%set(HDF5_ERROR_NOT_FOUND, 'no dataset '//trim(path))
       elseif (self%writer%nodes(d%node)%is_group) then
@@ -905,6 +908,71 @@ contains
       if (present(attribute)) call take_attributes(self, self%writer%find(path), error)
    endif
    endsubroutine check_writing
+
+   subroutine prepare_growth(self, i, error)
+   !< Make a dataset there before one that grows, so that its handle extends it and writes its parts: it must be in chunks, with
+   !< room along its last dimension, of a kind HDFor writes, its filters none or HDFor's own.
+   class(hdf5_file), intent(inout) :: self    !< The file.
+   integer(I4P),     intent(in)    :: i       !< The dataset.
+   type(hdf5_error), intent(inout) :: error   !< The error.
+   type(object_header), target     :: header  !< Its header.
+   type(data_source)               :: source  !< Its data.
+   type(chunk_list)                :: list    !< Its chunks.
+   integer(I1P), allocatable       :: bytes(:) !< The last chunk, filled in part.
+   integer(I8P)                    :: edge    !< The last chunk if filled in part.
+   integer(I8P)                    :: j       !< Counter.
+   integer(I4P)                    :: level   !< Level of compression.
+   integer(I4P)                    :: r       !< Rank.
+
+   if (error%failed()) return
+   if (.not.self%writer%nodes(i)%is_kept .or. self%writer%nodes(i)%is_declared .or. self%writer%nodes(i)%is_group) return
+   call move_alloc(from=self%writer%store, to=self%context%store)
+   call self%context%forget
+   self%context%n = max(self%context%n, self%writer%n)
+   call read_header(self%context, self%writer%nodes(i)%address, header, error)
+   if (.not.error%failed()) call dataset_source(self%context, header, source, error)
+   if (.not.error%failed()) call check_growth
+   if (.not.error%failed()) call list_chunks(self%context, source%chunks, source%shape%dims(1:r), source%element%n, list, &
+                                             error)
+   if (.not.error%failed()) call self%writer%adopt_growth(i, source%element, source%shape, source%chunks%dims(1:r), level, &
+                                                         list%first(:,1:list%n), list%address(1:list%n), &
+                                                         list%bytes(1:list%n), list%mask(1:list%n), edge, error)
+   if (.not.error%failed() .and. edge > 0_I8P) then ! its last chunk, filled in part, is read again to be filled
+      do j = 1_I8P, list%n
+         if (list%address(j) /= self%writer%nodes(i)%plan%address(edge)) cycle
+         call read_chunk(self%context, source%chunks, list, j, self%writer%nodes(i)%plan%elements * source%element%n, &
+                         bytes, error)
+         if (.not.error%failed()) call self%writer%open_chunk(i, edge, bytes)
+         exit
+      enddo
+   endif
+   call move_alloc(from=self%context%store, to=self%writer%store)
+   contains
+      subroutine check_growth()
+      !< Check that the dataset can grow, and find its level of compression.
+      r = source%shape%rank
+      level = 0_I4P
+      if (source%layout /= 2_I4P .or. r < 1_I4P) then
+         call error%set(HDF5_ERROR_UNSUPPORTED, self%writer%nodes(i)%name//' is not in chunks: it does not grow')
+      elseif (source%shape%most(r) /= UNDEFINED_ADDRESS .and. source%shape%most(r) <= source%shape%dims(r)) then
+         call error%set(HDF5_ERROR_STATE, self%writer%nodes(i)%name//' has no room to grow along its last dimension')
+      elseif (any(source%shape%most(1:r-1) /= source%shape%dims(1:r-1))) then
+         call error%set(HDF5_ERROR_UNSUPPORTED, self%writer%nodes(i)%name//' grows along another dimension than the last')
+      elseif (.not.source%element%is_known .or. source%element%name == 'text') then
+         call error%set(HDF5_ERROR_UNSUPPORTED, self%writer%nodes(i)%name//' is of a kind HDFor does not grow')
+      elseif (source%chunks%filters%n == 3_I4P) then
+         if (source%chunks%filters%id(1) == 2_I4P .and. source%chunks%filters%id(2) == 1_I4P .and. &
+             source%chunks%filters%id(3) == 3_I4P) then
+            level = int(source%chunks%filters%value(2), I4P)
+         else
+            call error%set(HDF5_ERROR_UNSUPPORTED, self%writer%nodes(i)%name//' has filters HDFor does not write')
+         endif
+      elseif (source%chunks%filters%n /= 0_I4P) then
+         call error%set(HDF5_ERROR_UNSUPPORTED, self%writer%nodes(i)%name//' has filters HDFor does not write')
+      endif
+      source%shape%has_most = .true.
+      endsubroutine check_growth
+   endsubroutine prepare_growth
 
    subroutine take_attributes(self, i, error)
    !< Take the attributes of an object there before into the writer, compact, so that they can change.

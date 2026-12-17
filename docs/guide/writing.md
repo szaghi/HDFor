@@ -119,8 +119,14 @@ that get a link or whose attributes change, their other messages and links copie
 dense ones too), and of the groups above them; the superblock, last, leads to them. A
 program killed while it changes a file leaves it as it was at the last `flush` or `close`, or after. The space of the headers
 replaced is not used again. A group with an external link, a shared attribute, an attribute larger than 64 kB and a file with a
-user block are not changed; the objects themselves are not deleted, and the datasets there before do not grow yet: they come
-with the next steps of the [plan](https://github.com/szaghi/HDFor/issues/4).
+user block are not changed; the objects themselves are not deleted (they come with a next step of the
+[plan](https://github.com/szaghi/HDFor/issues/4)).
+
+A dataset there before grows through its handle, as one written by HDFor: `d = f%dataset(path)`, then `f%append(d, x)` or
+`f%extend(d, dims)`, if it is in chunks with room along its last dimension in its `max_dims`, of a kind HDFor writes, and its
+chunks laid out as HDFor lays them out (the dimensions before one whole, those after it of one element: a time series
+written by HDFor is) and filtered as HDFor filters them, or not at all. Its last chunk, if filled in part, is read and filled
+on; the index of its chunks is written again, as HDFor writes it (layout 3, a version 1 B-tree).
 
 ## What is in the file
 

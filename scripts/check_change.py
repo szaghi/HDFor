@@ -71,7 +71,10 @@ def compare(original: h5py.File, changed: h5py.File) -> list[str]:
                 failures.append(f"{path}: soft link to {link.path} became {other.path}")
             continue
         a, b = original[path], changed[path]
-        if isinstance(a, h5py.Dataset):
+        if isinstance(a, h5py.Dataset) and path == "series" and a.shape == (10, 3):  # grown by the test: 5 steps more
+            if b.shape != (15, 3) or not same(b[:10], a[()]) or not same(b[10:], np.outer(np.arange(11, 16), [1, 2, 3])):
+                failures.append(f"{path}: grown {b.shape}")
+        elif isinstance(a, h5py.Dataset):
             if a.dtype != b.dtype or a.shape != b.shape:
                 failures.append(f"{path}: {a.dtype} {a.shape} became {b.dtype} {b.shape}")
                 continue

@@ -12,7 +12,7 @@ use hdfor_bytes, only : byte_writer, is_host_little, swap_bytes, to_i1p, UNDEFIN
 use hdfor_checksum, only : lookup3
 use hdfor_datatype, only : data_shape, element_type, encode_shape, encode_type, RANK_MAX
 use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_ARGUMENT, HDF5_ERROR_EXISTS, HDF5_ERROR_KIND, HDF5_ERROR_NOT_FOUND, &
-                        HDF5_ERROR_IO, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE
+                        HDF5_ERROR_IO, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE, HDF5_ERROR_UNSUPPORTED
 use hdfor_filter, only : apply_filters, encode_filters
 use hdfor_group, only : first_name, hash_of_name, is_before
 use hdfor_header, only : MESSAGE_ATTRIBUTE, MESSAGE_DATASPACE, MESSAGE_DATATYPE, MESSAGE_FILL, MESSAGE_FILTERS, &
@@ -128,6 +128,8 @@ type :: hdf5_writer
       procedure, pass(self) :: mark_changed !< Mark an object there before, and those above it, as changed.
       procedure, pass(self) :: take        !< Take the attributes of an object there before, to change them.
       procedure, pass(self) :: delete_attribute !< Delete an attribute of an object.
+      procedure, pass(self) :: adopt_growth !< Make a dataset there before one that grows, its chunks as they are.
+      procedure, pass(self) :: open_chunk  !< Open again the last chunk of a dataset there before, filled in part.
       procedure, pass(self), private :: add_attribute !< Add an attribute to an object.
       procedure, pass(self), private :: add_dataset   !< Add a dataset.
       procedure, pass(self), private :: check_declared !< Check a write into a declared dataset.
@@ -306,6 +308,115 @@ contains
       enddo
       endfunction is_named
    endsubroutine delete_attribute
+
+   subroutine adopt_growth(self, i, element, shape_, chunk_dims, level, first, address, bytes, mask, edge, error)
+   !< Make a dataset there before one that grows, declared, its chunks where they are. Its chunks must be laid out as HDFor lays
+   !< them out (the dimensions before one whole, those after it of one element); `edge` returns the last chunk along the last
+   !< dimension if it is filled in part (0 if none): it must be opened again, with `open_chunk`.
+   class(hdf5_writer), intent(inout) :: self          !< The file.
+   integer(I4P),       intent(in)    :: i             !< The dataset.
+   type(element_type), intent(in)    :: element       !< What an element is.
+   type(data_shape),   intent(in)    :: shape_        !< Its shape, with what it can grow to.
+   integer(I8P),       intent(in)    :: chunk_dims(:) !< Dimensions of a chunk.
+   integer(I4P),       intent(in)    :: level         !< Level of compression; 0, no filters.
+   integer(I8P),       intent(in)    :: first(:,:)    !< Elements before each chunk in the file, each way.
+   integer(I8P),       intent(in)    :: address(:)    !< Their addresses.
+   integer(I8P),       intent(in)    :: bytes(:)      !< Their bytes.
+   integer(I8P),       intent(in)    :: mask(:)       !< Their filters left out.
+   integer(I8P),       intent(out)   :: edge          !< The last chunk if filled in part, 0 if none.
+   type(hdf5_error),   intent(inout) :: error         !< The error.
+   type(byte_writer)                 :: others        !< The messages kept, but the shape and the layout.
+   integer(I8P)                      :: o, stride, c, at, n !< Counters.
+   integer(I4P)                      :: r, k, m, kind !< Rank, dimension divided, counters.
+
+   edge = 0_I8P
+   r = shape_%rank
+   k = r
+   do m = 1_I4P, r - 1_I4P
+      if (chunk_dims(m) /= shape_%dims(m)) then
+         k = m
+         exit
+      endif
+   enddo
+   do m = k + 1_I4P, r
+      if (chunk_dims(m) /= 1_I8P) then
+         call error%set(HDF5_ERROR_UNSUPPORTED, self%nodes(i)%name//' has chunks laid out as HDFor does not: it does not '// &
+                        'grow yet')
+         return
+      endif
+   enddo
+   associate(node => self%nodes(i))
+      node%element = element
+      node%shape = shape_
+      node%grows = .true.
+      node%level = level
+      node%plan%rank = r
+      node%plan%split = k
+      node%plan%dims = 1_I8P
+      node%plan%dims(1:r) = chunk_dims(1:r)
+      node%plan%row = product(shape_%dims(1:k-1))
+      node%plan%elements = node%plan%row * chunk_dims(k)
+      call count_chunks(node%plan, node%shape)
+      allocate(node%plan%address(node%plan%n), node%plan%bytes(node%plan%n), node%plan%mask(node%plan%n))
+      node%plan%address = UNDEFINED_ADDRESS
+      node%plan%bytes = 0_I8P
+      node%plan%mask = 0_I8P
+      allocate(node%held(node%plan%n))
+      do n = 1_I8P, size(address, kind=I8P)
+         o = 0_I8P
+         stride = 1_I8P
+         do m = k + 1_I4P, r
+            o = o + first(m,n) * stride
+            stride = stride * shape_%dims(m)
+         enddo
+         c = o * node%plan%parts + first(k,n) / chunk_dims(k) + 1_I8P
+         if (c < 1_I8P .or. c > node%plan%n) cycle
+         node%plan%address(c) = address(n)
+         node%plan%bytes(c) = bytes(n)
+         node%plan%mask(c) = mask(n)
+         node%held(c)%is_final = .true.
+      enddo
+      if (k == r .and. node%plan%n > 0_I8P .and. mod(shape_%dims(r), chunk_dims(r)) /= 0_I8P) then
+         if (node%plan%address(node%plan%n) /= UNDEFINED_ADDRESS) edge = node%plan%n
+      endif
+      at = 0_I8P
+      do while (at < node%kept%n) ! the shape and the layout are written again
+         kind = iand(int(node%kept%b(at+1), I4P), 255_I4P)
+         n = iand(int(node%kept%b(at+2), I8P), 255_I8P) + 256_I8P * iand(int(node%kept%b(at+3), I8P), 255_I8P)
+         if (kind /= MESSAGE_DATASPACE .and. kind /= MESSAGE_LAYOUT) call others%put_bytes(node%kept%b(at+1:at+4+n), 4_I8P + n)
+         at = at + 4_I8P + n
+      enddo
+      node%kept = others
+      node%is_declared = .true.
+      node%owner = 0_I4P
+   endassociate
+   call self%mark_changed(i)
+   endsubroutine adopt_growth
+
+   subroutine open_chunk(self, i, c, bytes)
+   !< Open again the last chunk of a dataset there before, filled in part: its elements in the dataset are written, the others
+   !< wait for those the dataset grows by.
+   class(hdf5_writer), intent(inout) :: self     !< The file.
+   integer(I4P),       intent(in)    :: i        !< The dataset.
+   integer(I8P),       intent(in)    :: c        !< The chunk.
+   integer(I1P),       intent(in)    :: bytes(:) !< Its data, without filters.
+   integer(I8P)                      :: first    !< Elements of the dataset before it.
+   integer(I8P)                      :: held     !< Its elements in the dataset.
+
+   associate(node => self%nodes(i))
+      call chunk_place(node%plan, node%shape%dims(1:node%shape%rank), c, first, held)
+      allocate(node%held(c)%raw(node%plan%elements * node%element%n), node%held(c)%got(node%plan%elements))
+      node%held(c)%raw = 0_I1P
+      node%held(c)%raw(1:min(size(bytes, kind=I8P), size(node%held(c)%raw, kind=I8P))) = &
+         bytes(1:min(size(bytes, kind=I8P), size(node%held(c)%raw, kind=I8P)))
+      node%held(c)%got = 0_I1P
+      node%held(c)%got(1:held) = 1_I1P
+      node%held(c)%filled = held
+      node%held(c)%is_final = .false.
+      node%held(c)%is_dirty = .false.
+   endassociate
+   call self%chunk_need(i, c, self%nodes(i)%held(c)%need)
+   endsubroutine open_chunk
 
    subroutine mark_changed(self, i)
    !< Mark an object there before as changed, and the groups above it: their headers say where it is, and it moves.
@@ -1265,6 +1376,8 @@ contains
       if (self%nodes(i)%is_kept .and. .not.self%nodes(i)%is_changed) cycle ! there before, as it was: it stays where it is
       if (self%nodes(i)%is_group) then
          call put_group(self, i, w, base, error)
+      elseif (self%nodes(i)%is_kept .and. self%nodes(i)%is_declared) then ! there before, and grows
+         call put_grown(self%nodes(i), w, base)
       elseif (self%nodes(i)%is_kept) then
          call put_header(self%nodes(i), self%nodes(i)%kept, w, base)
       else
@@ -1354,6 +1467,24 @@ contains
 
    call w%put(lookup3(w%b(first+1:w%n), w%n - first), 4)
    endsubroutine seal
+
+   subroutine put_grown(node, w, base)
+   !< Append the header of a dataset there before that grows: its shape and its layout written again, its other messages as they
+   !< were.
+   type(writer_node), intent(inout) :: node !< The dataset.
+   type(byte_writer), intent(inout) :: w    !< The metadata.
+   integer(I8P),      intent(in)    :: base !< Address of the metadata.
+   type(byte_writer)                :: m    !< The messages.
+   type(byte_writer)                :: part !< A message.
+
+   call encode_shape(part, node%shape)
+   call put_head(m, MESSAGE_DATASPACE, part%n, 0_I8P)
+   call m%put_bytes(part%b, part%n)
+   if (node%kept%n > 0_I8P) call m%put_bytes(node%kept%b, node%kept%n)
+   call put_head(m, MESSAGE_LAYOUT, node%layout%n, 0_I8P)
+   call m%put_bytes(node%layout%b, node%layout%n)
+   call put_header(node, m, w, base)
+   endsubroutine put_grown
 
    subroutine put_dataset(node, w, base)
    !< Append the header of a dataset.
