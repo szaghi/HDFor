@@ -4,6 +4,21 @@ All notable changes to this project are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.5.0] — 2026-12-17
+### Added
+- Open a file to add to it
+
+- Change the attributes of what a file has
+
+- Grow the datasets a file has
+
+- Soft links
+
+- Groups that keep the order of creation
+
+- Copy a dataset in a file
+
+
 ## [0.4.0] — 2026-12-17
 ### Added
 - Read datasets that grow in the newer format
