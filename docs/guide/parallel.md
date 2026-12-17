@@ -28,7 +28,9 @@ call f%close(error)                                         ! every rank
   (`create_group`) and attributes (`write(..., attribute=)`, the same values on every rank). Then every rank knows where
   every dataset goes, without asking the others.
 - **The owner alone writes the data of a dataset**, once, when it likes, by MPI-IO, with no copy kept. A rank that owns
-  nothing writes nothing. A dataset that is not declared cannot be written in a file of several ranks.
+  nothing writes nothing. A dataset that is not declared cannot be written in a file of several ranks, text included:
+  text is declared with a text as model, whose length is that of every text of the dataset
+  (`declare('/names', repeat(' ', 32), [n], error, owner=r)`).
 - **`create`, `flush` and `close` are collective**: every rank calls them. There the ranks agree first.
 - **Rank 0 writes the metadata**, at `flush` and `close`.
 
@@ -46,6 +48,18 @@ An error on one rank, a write by a rank that does not own the dataset for one, i
 next `flush` or `close` every rank gets an error, and the file is not finished: no rank waits for another. The same
 happens when the ranks have not declared the same: the ranks compare a hash of what they declared before anything is
 written. A file that is not finished has no superblock, and no HDF5 tool takes it for a good one.
+
+The writes of rank 0 at `flush` and `close` can fail too, the disk full: the ranks agree again once the metadata are
+written, once they are in the file, and after the superblock, so that every rank gets the error and the superblock is
+written only after what it leads to (`hdfor_test_mpi_unfinished`).
+
+A failure that HDFor cannot see, in the program's own work, is told with `abandon`: any rank may call it, alone, and the
+next `flush` or `close` fails on every rank, the file left without its superblock.
+
+```fortran
+if (failed) call f%abandon(error)  ! this rank only
+call f%close(error)                ! every rank: an error on every rank
+```
 
 ## `flush` and `close`
 

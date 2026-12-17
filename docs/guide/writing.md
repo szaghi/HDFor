@@ -39,6 +39,9 @@ takes any kind and rank; with its name and shape it must fit in 64 kB, and a lar
 killed: it holds exactly what was there at the last `flush`. The program goes on writing after it, and each `flush` leaves behind the
 metadata of the one before, about 150 bytes for each dataset: one after every time step is fine, one after every dataset is not.
 
+A file that cannot be finished, the disk full or the program's own failure told with `abandon`, does not get its superblock:
+`flush` or `close` returns the error, and no reader takes the file for a good one.
+
 ## Declaring a dataset before its data
 
 `declare` adds a dataset whose data come later: its kind is that of a number given as a model, its dimensions those given, the
@@ -50,7 +53,8 @@ call f%declare('/pressure', 0._R8P, [nx, ny, nz], error)
 call f%write('/pressure', p, error)
 ```
 
-The data must have the kind and the shape declared, and are written once, whole or [by parts](#parts-of-a-dataset). A dataset declared with `compression=` keeps its
+The data must have the kind and the shape declared, and are written once, whole or [by parts](#parts-of-a-dataset). Text is
+declared with a text as model: its length is that of the texts of the dataset, and shorter ones are padded with blanks. A dataset declared with `compression=` keeps its
 chunks, compressed, until `flush` or `close`; it must be written by then. A dataset declared and never written reads as zeros.
 
 It is how the ranks of an MPI program write [one file together](./parallel): every rank declares every dataset, in the same

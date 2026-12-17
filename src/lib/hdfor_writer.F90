@@ -98,6 +98,7 @@ type :: hdf5_writer
    type(writer_node), allocatable :: nodes(:)    !< The groups and datasets, a group before what it holds.
    integer(I4P), allocatable      :: table(:)    !< Hash table of the nodes, by parent and name.
    logical                        :: is_broken = .false. !< A write has failed on this rank.
+   logical                        :: is_abandoned = .false. !< The program gave the file up, on this rank.
    integer(I8P)                   :: mark = 0_I8P !< Hash of what was declared so far: groups, datasets, attributes.
    contains
       procedure, pass(self) :: add_group   !< Add a group, and those above it.
@@ -797,6 +798,8 @@ contains
    integer(I4P)                      :: k     !< Counter.
 
    if (.not.allocated(self%store)) return ! no file being written: the caller has its error
+   if (self%is_abandoned .and. .not.error%failed()) call error%set(HDF5_ERROR_STATE, 'the file is abandoned: it is not '// &
+                                                                   'finished')
    if (self%store%ranks() > 1_I4P) then
       call self%store%agree(self%is_broken .or. error%failed(), error)
       if (error%failed()) return
@@ -810,8 +813,10 @@ contains
    endif
    if (error%failed()) return
    call self%settle(error)
+   call self%store%agree(error%failed(), error) ! the chunks are written by their owners: one may have failed alone
    if (error%failed()) return
    call self%finish(error, closing)
+   call self%store%agree(error%failed(), error) ! the superblock is written by rank 0 alone
    endsubroutine commit
 
    subroutine settle(self, error)
@@ -906,11 +911,17 @@ contains
       else
          call put_dataset(self%nodes(i), w, base)
       endif
-      if (error%failed()) return
+      if (error%failed()) exit
    enddo
-   call self%store%write_I1P(base, w%b, w%n, error)
+   if (.not.error%failed()) call self%store%write_I1P(base, w%b, w%n, error)
    self%n = base + w%n
-   call flush_store ! the superblock must never be there without what it leads to
+   ! the superblock must never be there without what it leads to: every rank knows that the metadata are written, then that
+   ! they reached the file, before it is written; a rank that stopped alone would leave the others waiting in the sync
+   call self%store%agree(error%failed(), error)
+   if (error%failed()) return
+   call flush_store
+   call self%store%agree(error%failed(), error)
+   if (error%failed()) return
    call s%put_bytes(SIGNATURE, 8_I8P)
    call s%put(2_I8P, 1)                  ! version
    call s%put(8_I8P, 1)                  ! bytes of an address
@@ -1381,7 +1392,43 @@ contains
    enddo
    if (present(attribute)) then
       call self%add_attribute(path, attribute, element, shape_, bytes, error)
-   elseif (is_chunked(shape_, compression)) then
+      return
+   endif
+   node = self%find(path)
+   if (node > 0_I4P) then
+      if (self%nodes(node)%is_declared) then ! its place is known: the texts go there, padded to the length declared
+         if (len(x, kind=I8P) > self%nodes(node)%element%n) then
+            call error%set(HDF5_ERROR_SHAPE, trim(path)//' is declared with texts of '// &
+                           text_of(self%nodes(node)%element%n)//' characters, written with '//text_of(len(x, kind=I8P)))
+         else
+            element%n = self%nodes(node)%element%n
+            deallocate(bytes)
+            allocate(bytes(element%n*shape_%n))
+            bytes = 32_I1P
+            do j = 1_I8P, shape_%n
+               do i = 1_I8P, len(x, kind=I8P)
+                  bytes((j-1)*element%n+i) = to_i1p(int(iand(ichar(x(j)(i:i)), 255), I8P))
+               enddo
+            enddo
+            call self%check_declared(node, path, element, shape_, error, compression)
+         endif
+         if (.not.error%failed() .and. shape_%n > 0_I8P) then
+            call self%store%select_writer(self%store%rank())
+            call self%store%write_I1P(self%nodes(node)%data, bytes, size(bytes, kind=I8P), error)
+            call self%store%select_writer(0_I4P)
+         endif
+         self%nodes(node)%is_written = .not.error%failed()
+         if (error%failed()) self%is_broken = .true.
+         return
+      endif
+   endif
+   if (self%store%ranks() > 1_I4P) then
+      call error%set(HDF5_ERROR_STATE, 'declare '//trim(path)//' on every rank before its texts are written: '// &
+                     'the file is written by several ranks')
+      self%is_broken = .true.
+      return
+   endif
+   if (is_chunked(shape_, compression)) then
       call self%start_chunks(path, element, shape_, compression, node, plan, error)
       if (error%failed()) return
       allocate(data(plan%elements*element%n), packed(plan%elements*element%n+4))

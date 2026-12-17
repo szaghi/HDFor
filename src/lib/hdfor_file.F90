@@ -10,7 +10,8 @@ use hdfor_dataset, only : attribute_names, attribute_source, data_source, datase
                           source_values_R4P, source_values_R8P, box_values_I1P, box_values_I2P, box_values_I4P, &
                           box_values_I8P, box_values_R4P, box_values_R8P
 use hdfor_datatype, only : data_shape, element_type
-use hdfor_error, only : conclude, hdf5_error, text_of, HDF5_ERROR_KIND, HDF5_ERROR_MEMORY, HDF5_ERROR_NOT_FOUND, &
+use hdfor_error, only : conclude, hdf5_error, text_of, HDF5_ERROR_ARGUMENT, HDF5_ERROR_KIND, HDF5_ERROR_MEMORY, &
+                        HDF5_ERROR_NOT_FOUND, &
                         HDF5_ERROR_RANK, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE, HDF5_ERROR_UNSUPPORTED, HDF5_OK
 use hdfor_group, only : is_group, link_names, resolve
 use hdfor_header, only : object_header, read_header, MESSAGE_LAYOUT
@@ -49,6 +50,7 @@ type :: hdf5_file
    type(hdf5_context) :: context        !< The file being read.
    type(hdf5_writer)  :: writer         !< The file being written.
    contains
+      procedure, pass(self) :: abandon !< Give up a file being written: it is not finished, and close fails on every rank.
       procedure, pass(self) :: attribute_names => file_attribute_names !< Return the names of the attributes of an object.
       procedure, pass(self) :: close   !< Close the file.
       procedure, pass(self) :: create  !< Create a file, to write it.
@@ -627,9 +629,16 @@ contains
       type is(integer(I1P))
          element%name = 'I1P'
          element%n = 1_I8P
+      type is(character(*))
+         element%name = 'text'
+         element%n = max(1_I8P, len(mold, kind=I8P)) ! HDF5 has no text of no characters
+         if (present(compression)) then
+            if (compression > 0_I4P) call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': text is declared in one piece, '// &
+                                                      'without compression')
+         endif
       class default
          call failure%set(HDF5_ERROR_KIND, trim(path)//': a dataset is declared with a number of the kinds R8P, R4P, '// &
-                          'I8P, I4P, I2P or I1P')
+                          'I8P, I4P, I2P or I1P, or with a text')
       endselect
    endif
    if (.not.failure%failed()) then
@@ -712,6 +721,21 @@ contains
       endif
    endif
    endsubroutine check_handle
+
+   subroutine abandon(self, error)
+   !< Give up a file being written, after a failure that HDFor has not seen: `flush` and `close` then fail on every rank, and
+   !< nothing in the file claims to be HDF5. Any rank may call it, alone; `close` is still called by every rank.
+   class(hdf5_file), intent(inout)         :: self    !< The file.
+   type(hdf5_error), intent(out), optional :: error   !< The error.
+   type(hdf5_error)                        :: failure !< The error, local var.
+
+   call check_writing(self, failure)
+   if (.not.failure%failed()) then
+      self%writer%is_abandoned = .true.
+      self%writer%is_broken = .true.
+   endif
+   call conclude(failure, error)
+   endsubroutine abandon
 
    subroutine check_writing(self, error)
    !< Check that the file is open to be written.

@@ -11,6 +11,8 @@ character(*), parameter :: SCRATCH = 'hdfor_test_sections.tmp' !< Scratch file.
 type(hdf5_file)         :: f            !< The file.
 integer(I4P)            :: checks = 0   !< Checks done.
 integer(I4P)            :: failures = 0 !< Checks failed.
+integer(I4P)            :: unit         !< Unit of the scratch file.
+integer(I4P)            :: ios          !< Status of its opening.
 
 call f%create(SCRATCH)
 call test_R8P(.true.)
@@ -28,6 +30,8 @@ call test_I4P(.false.)
 call test_I2P(.false.)
 call test_I1P(.false.)
 call f%close
+open(newunit=unit, file=SCRATCH, status='old', iostat=ios) ! the scratch file goes, so the tree stays clean
+if (ios == 0_I4P) close(unit, status='delete')
 if (failures > 0) error stop 'hdfor_test_sections: failed'
 print '(A,I0,A)', 'hdfor_test_sections: ok (', checks, ' checks)'
 contains

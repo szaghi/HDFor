@@ -23,6 +23,7 @@ call test_kinds(output//'hdfor_written_declared.h5', 0_I4P)
 call test_kinds(output//'hdfor_written_declared_compressed.h5', 6_I4P)
 call test_flush(output//'hdfor_written_declared_flush.h5')
 call test_errors(output//'hdfor_written_declared_errors.h5')
+call test_text(output//'hdfor_written_declared_text.h5')
 if (failures > 0) error stop 'hdfor_test_declare: failed'
 print '(A,I0,A)', 'hdfor_test_declare: ok (', checks, ' checks)'
 contains
@@ -159,7 +160,7 @@ contains
    call f%create(filename, error)
    call f%declare('/x', 0._R8P, shape(x, kind=I8P), error, owner=1_I4P)
    call check(error%code == HDF5_ERROR_ARGUMENT, 'an owner that is not a rank of the file')
-   call f%declare('/x', 'text', shape(x, kind=I8P), error)
+   call f%declare('/x', .true., shape(x, kind=I8P), error)
    call check(error%code == HDF5_ERROR_KIND, 'declared of a kind HDFor does not write')
    call f%declare('/x', 0._R8P, shape(x, kind=I8P), error, compression=12_I4P)
    call check(error%code == HDF5_ERROR_ARGUMENT, 'declared with a level of compression out of range')
@@ -182,4 +183,36 @@ contains
    call check(error%code == HDF5_ERROR_STATE, 'closed with a compressed dataset declared and not written')
    call delete(filename)
    endsubroutine test_errors
+   subroutine test_text(filename)
+   !< Text declared, with the length of the model, and written later: shorter texts padded, a longer one refused.
+   character(*), intent(in) :: filename !< The file.
+   type(hdf5_file)          :: f        !< The file.
+   type(hdf5_error)         :: error    !< The error.
+   character(10)            :: names(3) !< The texts read back.
+   character(:), allocatable :: title   !< A text read back.
+
+   call f%create(filename, error)
+   call f%declare('/names', repeat(' ', 10), [3_I8P], error)
+   call check(.not.error%failed(), 'text declared: '//trim(error%message))
+   call f%declare('/title', 'model of 16 chars', [integer(I8P) ::], error)
+   call check(.not.error%failed(), 'a single text declared: '//trim(error%message))
+   call f%declare('/packed', repeat(' ', 10), [3_I8P], error, compression=6_I4P)
+   call check(error%code == HDF5_ERROR_ARGUMENT, 'text declared compressed, refused: '//trim(error%message))
+   call f%write('/names', [character(11) :: 'eleven char', 'b', 'c'], error)
+   call check(error%code == HDF5_ERROR_SHAPE, 'texts longer than declared, refused: '//trim(error%message))
+   call f%write('/names', [character(6) :: 'block', 'u', 'energy'], error)
+   call check(.not.error%failed(), 'shorter texts written, padded: '//trim(error%message))
+   call f%write('/title', 'a run', error)
+   call check(.not.error%failed(), 'a single text written: '//trim(error%message))
+   call f%close(error)
+   call check(.not.error%failed(), 'text: closed '//trim(error%message))
+   call f%open(filename, error)
+   call f%read('/names', names, error)
+   call check(.not.error%failed() .and. names(1) == 'block' .and. names(2) == 'u' .and. names(3) == 'energy', &
+              'texts read back: '//trim(error%message))
+   call f%read_allocatable('/title', title, error)
+   call check(.not.error%failed() .and. title == 'a run', 'a single text read back: '//trim(error%message))
+   call f%close(error)
+   if (.not.is_kept) call delete(filename)
+   endsubroutine test_text
 endprogram hdfor_test_declare

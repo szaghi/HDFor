@@ -26,7 +26,8 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | `flush(error)` | writing | makes readable what was written so far |
 | `write(path, x, attribute, compression, error)` | writing | writes a dataset, or an attribute |
 | `create_group(path, error)` | writing | creates a group and those above it |
-| `declare(path, mold, dims, error, owner, compression)` | writing | adds a dataset of the kind of `mold` whose data `write` puts later; see [Declaring a dataset](/guide/writing#declaring-a-dataset-before-its-data) |
+| `abandon(error)` | writing | gives the file up: the next `flush` or `close` fails, on every rank, and the file has no superblock ([Parallel files](/guide/parallel#errors)) |
+| `declare(path, mold, dims, error, owner, compression)` | writing | adds a dataset of the kind of `mold` (a number, or a text whose length is that of the texts) whose data `write` puts later; see [Declaring a dataset](/guide/writing#declaring-a-dataset-before-its-data) |
 | `dataset(path, error)` | reading, writing | the handle of a dataset, `type(hdf5_dataset)`: its parts are read or written through it; in a file being written, a dataset declared ([Parts of a dataset](/guide/writing#parts-of-a-dataset)) |
 | `write(d, x, error, start, count, stride)` | writing | writes a box of a declared dataset through its handle `d` |
 | `read(d, x, error, start, count, stride)` | reading | reads a box of a dataset through its handle `d` ([Parts of a dataset](/guide/reading#parts-of-a-dataset)) |
