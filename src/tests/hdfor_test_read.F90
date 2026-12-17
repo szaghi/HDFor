@@ -128,6 +128,7 @@ contains
    real(R4P)                      :: s(4,3,2)  !< Reals of another kind.
    integer(I4P)                   :: k(2)      !< Integers.
    character(16)                  :: what      !< What a dataset is.
+   character(:), allocatable      :: words     !< A text of variable length.
 
    s = 5._R4P
    call f%read('/kinds/le/R8P_3', s, error)
@@ -144,7 +145,9 @@ contains
    call check(error%code == HDF5_ERROR_NOT_FOUND .and. all(x == 5._R8P), 'a wrong name: '//trim(error%message))
    call f%read('/kinds/le', x, error)
    call check(error%code == HDF5_ERROR_NOT_FOUND .and. all(x == 5._R8P), 'a group is not a dataset: '//trim(error%message))
-   call refused(f, 'text_variable', 'variable-length')
+   call f%read_allocatable('/outside/text_variable', words, error)
+   call check(.not.error%failed() .and. words == 'a string of variable length', 'text of variable length read (2.6): '// &
+              trim(error%message))
    call refused(f, 'compound', 'compound')
    call refused(f, 'unsigned', 'unsigned')
    call refused(f, 'half', 'real')

@@ -2,7 +2,7 @@
 """Write the reference HDF5 files of the tests, src/tests/files/*.h5, and that of the documentation, with h5py.
 
 Usage: build/judges/h5py-3.16/bin/python scripts/make_files.py [grow|ordered]   (the environment is made by
-       scripts/judge.py; grow: only chunks_grow.h5; ordered: only ordered.h5)
+       scripts/judge.py; grow: only chunks_grow.h5; ordered: only ordered.h5; vlen: only vlen.h5 and vlen_superblock0.h5)
 
 One file for each bound of the file format (h5py's libver): superblocks 0, 2 and 3. All hold the same objects:
 
@@ -290,6 +290,33 @@ def fill_ordered(f: h5py.File) -> None:
     f.create_group("plain", track_order=False).create_dataset("x", data=np.int32(0))
 
 
+VLEN_WORDS = ["alpha", "", "a longer text, with spaces", "caf\u00e9", "x" * 5000]  # empty, UTF-8, one above 4 kB
+
+
+def fill_vlen(f: h5py.File) -> None:
+    """Variable-length text, as h5py writes Python str: attributes, datasets of every shape, chunked and compressed."""
+    text = h5py.string_dtype()
+    f.attrs["title"] = "a file of variable-length text"
+    f.attrs["empty"] = ""
+    f.attrs.create("words", VLEN_WORDS[:4], dtype=text)
+    f.create_dataset("scalar", data="one text", dtype=text)
+    f.create_dataset("words", data=VLEN_WORDS, dtype=text)
+    f.create_dataset("table", data=[["a", "bb", "ccc"], ["dddd", "", "f"]], dtype=text)
+    f.create_dataset("many", data=[f"text {i}" for i in range(3000)], dtype=text)  # more than one collection of the heap
+    f.create_dataset("packed", data=[f"row {i}" for i in range(500)], dtype=text, chunks=(64,), compression="gzip")
+    f.create_dataset("never_written", shape=(3,), dtype=text)
+    f.create_dataset("ascii", data=[b"plain", b"bytes"], dtype=h5py.string_dtype("ascii"))
+    f["words"].attrs["note"] = "an attribute of a dataset"
+
+
+def vlen_file() -> None:
+    """Write the reference file of variable-length text, alone: the other files stay as they are."""
+    with h5py.File(FILES / "vlen.h5", "w", libver=BOUNDS["superblock3"]) as f:
+        fill_vlen(f)
+    with h5py.File(FILES / "vlen_superblock0.h5", "w", libver=BOUNDS["superblock0"]) as f:
+        fill_vlen(f)
+
+
 def ordered_file() -> None:
     """Write the reference file of the groups that keep the order of creation, alone: the other files stay as they are."""
     with h5py.File(FILES / "ordered.h5", "w", libver=BOUNDS["superblock3"], track_order=True) as f:
@@ -306,6 +333,7 @@ def main() -> None:
         fill_limits(f)
     grow_file()
     ordered_file()
+    vlen_file()
     for name, libver in BOUNDS.items():
         path = FILES / f"{name}.h5"
         with h5py.File(path, "w", libver=libver) as f:
@@ -324,5 +352,7 @@ if __name__ == "__main__":
         grow_file()
     elif sys.argv[1:] == ["ordered"]:
         ordered_file()
+    elif sys.argv[1:] == ["vlen"]:
+        vlen_file()
     else:
         main()

@@ -66,7 +66,10 @@ call f%read('/counts', n, error, convert=.true.)           ! I8P in the file: ea
 The dimensions are those of Fortran, the fastest first. Tools that follow C, such as h5dump and h5py, list them the other way round: a
 variable of shape `(5,3)` is a dataset `(3, 5)` for them. The elements are the same.
 
-Text loses its padding. Into a variable longer than the text it is padded with blanks; a shorter one is an error.
+Text loses its padding. Into a variable longer than the text it is padded with blanks; a shorter one is an error. Text of
+variable length, as h5py writes Python `str`, reads the same way, from datasets and attributes of rank 0 and 1: into a
+variable of fixed length, or into `character(:), allocatable` with `read_allocatable`, which takes the length of the longest
+text. Its bytes come as they are: UTF-8 text keeps its bytes (`café` is five characters of Fortran).
 
 ## Parts of a dataset
 

@@ -25,6 +25,9 @@ the format, one by one.
 | Groups that keep the order of creation, written, listed in it, changed; those of the library too | done: [Writing a file](./writing#the-order-of-creation) |
 | Copy a dataset in the same file, of HDFor or of the library, of any layout, its attributes too | done: [Writing a file](./writing#copies) |
 | Hard links (a second name), copies of groups | [planned](https://github.com/szaghi/HDFor/issues/4) |
+| Numbers read in another kind: widening silently, narrowing with `convert=.true.`, overflow an error | done: [Reading a file](./reading#kinds) |
+| Integers written unsigned (`unsigned=.true.`), for VTKHDF | done: [Writing a file](./writing#unsigned-integers) |
+| Text of variable length read, as h5py writes `str`: datasets and attributes | done: [Reading a file](./reading#datasets) |
 | Write them | done: [Compression](./compression#writing) |
 | Damaged files refused with an error | done: [Errors](./errors#damaged-files) |
 | One file written by the ranks of an MPI program, each dataset by one rank, compressed or not | done: [Parallel files](./parallel) |
@@ -34,5 +37,6 @@ the format, one by one.
 ## Outside its scope
 
 - The API of the C library (`h5dopen_f` and its family).
-- Variable-length data, compound types, references, virtual and external datasets, szip. HDFor reports them by name.
+- Variable-length data other than text, compound types, references, virtual and external datasets, szip. HDFor reports them
+  by name.
 - Changing what a file has: HDFor adds to a file, it does not delete nor rewrite what is there.

@@ -10,7 +10,7 @@ checks that each has exactly one row here:
 python3 scripts/check_api_map.py --hdf5 /path/to/hdf5 --vtkfortran /path/to/VTKFortran
 ```
 
-642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **146** have a call today, **158** come with a step, **338** have none.
+642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **147** have a call today, **157** come with a step, **338** have none.
 
 ## How HDFor's calls are shaped
 
@@ -800,7 +800,7 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 | `H5Tget_native_type` | — | none | the kind of the Fortran argument is the type; `f%kind_of(path)` says what an object holds |
 | `H5Tget_sign` | `f%kind_of(path)` | today | unsigned in 2.6 |
 | `H5Tget_size` | `f%kind_of(path)` | today |  |
-| `H5Tis_variable_str` | `f%read(path, text)` | step 2.6 | variable-length text read into an allocatable |
+| `H5Tis_variable_str` | `f%read(path, text)` | today | variable-length text read into a fixed or an allocatable variable |
 | `H5Tset_size` | — | none | the length of the `character` argument |
 | `H5Tset_strpad` | `f%write(path, text)` | step 2.6 | padding of fixed-length text |
 | `H5Zfilter_avail` | always | today | deflate is HDFor's code |

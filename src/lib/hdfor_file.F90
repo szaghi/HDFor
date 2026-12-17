@@ -15,13 +15,14 @@ use hdfor_dataset, only : attribute_messages, attribute_names, attribute_source,
                           converted_values_I8P, converted_values_R4P, converted_values_R8P, is_number, is_widening
 use hdfor_datatype, only : data_shape, element_type
 use hdfor_error, only : conclude, hdf5_error, text_of, HDF5_ERROR_ARGUMENT, HDF5_ERROR_KIND, HDF5_ERROR_MEMORY, &
-                        HDF5_ERROR_EXISTS, HDF5_ERROR_NOT_FOUND, &
+                        HDF5_ERROR_EXISTS, HDF5_ERROR_FORMAT, HDF5_ERROR_NOT_FOUND, &
                         HDF5_ERROR_RANK, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE, HDF5_ERROR_UNSUPPORTED, HDF5_OK
 use hdfor_bytes, only : byte_writer, UNDEFINED_ADDRESS
 use hdfor_group, only : group_link, group_links, is_group, link_info, link_names, resolve, LINK_HARD, LINK_SOFT
 use hdfor_header, only : object_header, read_header, MESSAGE_ATTRIBUTE, MESSAGE_ATTRIBUTE_INFO, MESSAGE_CONTINUATION, &
                          MESSAGE_DATATYPE, MESSAGE_GROUP_INFO, MESSAGE_LAYOUT, &
                          MESSAGE_LINK, MESSAGE_LINK_INFO, MESSAGE_SYMBOL_TABLE
+use hdfor_global_heap, only : global_heap, heap_bytes
 use hdfor_selection, only : box_of, data_box
 use hdfor_store, only : byte_store, stream_store
 use hdfor_superblock, only : read_superblock
@@ -40,6 +41,11 @@ integer(I4P), parameter :: READING = 1_I4P !< The file is open to be read.
 integer(I4P), parameter :: WRITING = 2_I4P !< The file is open to be written.
 
 integer(I8P) :: opened = 0_I8P !< Files opened or created so far: the serial number of the last one.
+
+type :: bytes_of
+   !< Bytes, one of a list.
+   integer(I1P), allocatable :: b(:) !< The bytes.
+endtype bytes_of
 
 type :: hdf5_dataset
    !< A dataset of an open file, found once: its parts are read or written through it, with no search of its path. It is a value,
@@ -1710,6 +1716,10 @@ contains
    if (error%failed()) return
    call source_bytes(self%context, source, bytes, error)
    if (error%failed()) return
+   if (source%element%is_variable) then
+      call variable_texts(self%context, source, bytes, texts, error)
+      return
+   endif
    n = source%element%n
    allocate(character(n) :: texts(source%shape%n), stat=stat)
    if (stat /= 0_I4P) then
@@ -1724,6 +1734,80 @@ contains
       enddo
    enddo
    endsubroutine prepare_text
+
+   subroutine variable_texts(context, source, bytes, texts, error)
+   !< Read text of variable length: each element, its length, a collection of the global heap and an object in it; the text
+   !< ends at its length, or at a zero before it. The texts are padded with blanks to the longest.
+   type(hdf5_context),        intent(inout) :: context  !< The file.
+   type(data_source),         intent(in)    :: source   !< The data.
+   integer(I1P),              intent(in)    :: bytes(:) !< The elements.
+   character(:), allocatable, intent(out)   :: texts(:) !< The texts.
+   type(hdf5_error),          intent(inout) :: error    !< The error.
+   type(global_heap)                        :: heap     !< The last collection read.
+   type(bytes_of), allocatable              :: parts(:) !< The bytes of each text.
+   integer(I8P)                             :: width    !< Bytes of an element.
+   integer(I8P)                             :: length   !< Bytes of a text, as the element tells.
+   integer(I8P)                             :: address  !< Its collection.
+   integer(I8P)                             :: index    !< Its object.
+   integer(I8P)                             :: longest  !< Bytes of the longest text.
+   integer(I8P)                             :: at       !< Bytes before an element.
+   integer(I8P)                             :: i, k     !< Counters.
+   integer(I4P)                             :: stat     !< Status of the allocation.
+
+   width = 4_I8P + context%osize + 4_I8P
+   if (source%element%n /= width .or. size(bytes, kind=I8P) < source%shape%n * width) then
+      call error%set(HDF5_ERROR_FORMAT, 'damaged file: text of variable length of '//text_of(source%element%n)//' bytes')
+      return
+   endif
+   allocate(parts(source%shape%n))
+   longest = 0_I8P
+   do i = 1_I8P, source%shape%n
+      at = (i - 1_I8P) * width
+      length = number(at, 4_I8P)
+      address = number(at + 4_I8P, int(context%osize, I8P))
+      index = number(at + 4_I8P + context%osize, 4_I8P)
+      if (length == 0_I8P .or. address == 0_I8P .or. address == UNDEFINED_ADDRESS) then ! nothing written: no text
+         allocate(parts(i)%b(0))
+         cycle
+      endif
+      call heap_bytes(context, heap, address, index, parts(i)%b, error)
+      if (error%failed()) return
+      if (size(parts(i)%b, kind=I8P) < length) then
+         call error%set(HDF5_ERROR_FORMAT, 'damaged file: a text of variable length shorter than it tells', address)
+         return
+      endif
+      do k = 1_I8P, length ! the text ends at a zero, if there is one
+         if (parts(i)%b(k) == 0_I1P) exit
+      enddo
+      parts(i)%b = parts(i)%b(1:k-1)
+      longest = max(longest, k - 1_I8P)
+   enddo
+   allocate(character(max(1_I8P, longest)) :: texts(source%shape%n), stat=stat)
+   if (stat /= 0_I4P) then
+      call error%set(HDF5_ERROR_MEMORY, 'no memory for the texts')
+      return
+   endif
+   do i = 1_I8P, source%shape%n
+      texts(i) = ''
+      do k = 1_I8P, size(parts(i)%b, kind=I8P)
+         texts(i)(k:k) = achar(iand(int(parts(i)%b(k), I4P), 255_I4P))
+      enddo
+   enddo
+   contains
+      function number(first, n) result(value_)
+      !< Return a number of the elements, little-endian.
+      integer(I8P), intent(in) :: first  !< Bytes before it.
+      integer(I8P), intent(in) :: n      !< Its bytes.
+      integer(I8P)             :: value_ !< The number.
+      integer(I8P)             :: j      !< Counter.
+
+      value_ = 0_I8P
+      do j = n, 1_I8P, -1_I8P
+         value_ = ishft(value_, 8) + iand(int(bytes(first+j), I8P), 255_I8P)
+      enddo
+      if (n == 8_I8P .and. value_ == -1_I8P) value_ = UNDEFINED_ADDRESS
+      endfunction number
+   endsubroutine variable_texts
 
    subroutine read_text_0D(self, path, x, error, attribute)
    !< Read a text.

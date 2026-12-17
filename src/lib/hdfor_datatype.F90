@@ -25,6 +25,8 @@ type :: element_type
    logical       :: is_known = .false. !< HDFor reads it.
    logical       :: is_big = .false.  !< The higher byte comes first.
    logical       :: is_unsigned = .false. !< An integer written unsigned: the bits of a signed kind, as they are.
+   logical       :: is_variable = .false. !< Text of variable length: each element tells where its bytes are, in the global heap.
+   integer(I4P)  :: encoding = 0_I4P      !< Of text: 0, ASCII; 1, UTF-8.
 endtype element_type
 
 type :: data_shape
@@ -99,6 +101,7 @@ contains
       element%name = 'text'
       element%is_known = .true.
       element%is_big = .false.
+      element%encoding = int(ibits(bits, 8, 4), I4P)
    case(4_I4P)
       element%name = 'bitfield'
    case(5_I4P)
@@ -111,6 +114,13 @@ contains
       element%name = 'enumeration'
    case(9_I4P)
       element%name = 'variable-length'
+      element%is_big = .false.
+      if (iand(bits, 15_I8P) == 1_I8P) then ! text; its base, a byte, is not needed
+         element%name = 'text'
+         element%is_known = .true.
+         element%is_variable = .true.
+         element%encoding = int(ibits(bits, 8, 4), I4P)
+      endif
    case(10_I4P)
       element%name = 'array'
    case(11_I4P)
