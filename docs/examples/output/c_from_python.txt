@@ -5,5 +5,5 @@ mask        enumeration
 temperature R8P
 shape of temperature: 3 2
 unit: K
-note: the attribute note of temperature is of a kind that HDFor does not read: variable-length of 16 bytes
+note: a Python string
 count: count is of a kind that HDFor does not read: unsigned of 4 bytes
