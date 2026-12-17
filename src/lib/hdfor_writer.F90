@@ -120,6 +120,8 @@ type :: hdf5_writer
    contains
       procedure, pass(self) :: add_group   !< Add a group, and those above it.
       procedure, pass(self) :: add_link    !< Add a soft link, and the groups above it.
+      procedure, pass(self) :: add_copy    !< Add a dataset copied, its messages as they are.
+      procedure, pass(self) :: put_chunk_tree !< Write the B-tree of chunks anywhere in a dataset, after the end.
       procedure, pass(self) :: commit      !< Agree with the other ranks, then write the metadata and the superblock.
       procedure, pass(self) :: declare     !< Add a dataset whose data are written later, by one rank.
       procedure, pass(self) :: extend      !< Make a dataset that grows larger: its last dimension.
@@ -669,6 +671,195 @@ contains
    call record%put_text(trim(path)//achar(0)//trim(target))
    call self%note(record)
    endsubroutine add_link
+
+   subroutine add_copy(self, path, messages, attributes, names, error)
+   !< Add a dataset copied from another: its messages as they are (its layout too, written for the copy of the data), and its
+   !< attributes, compact. The groups above it are made.
+   class(hdf5_writer), intent(inout) :: self       !< The file.
+   character(*),       intent(in)    :: path       !< Path of the copy.
+   type(byte_writer),  intent(in)    :: messages   !< Its messages, each with its head as in a header of version 2.
+   type(byte_writer),  intent(in)    :: attributes !< Its attribute messages, with their heads.
+   character(*),       intent(in)    :: names      !< Their names, each after a zero and followed by one.
+   type(hdf5_error),   intent(inout) :: error      !< The error.
+   character(:), allocatable         :: name       !< Name of the copy.
+   integer(I4P)                      :: parent     !< Its group.
+   integer(I4P)                      :: i          !< The copy.
+   type(byte_writer)                 :: record     !< What is added, for the hash.
+
+   call make_groups(self, trim(path), .false., parent, error, name)
+   if (error%failed()) return
+   if (len(name) == 0) then
+      call error%set(HDF5_ERROR_ARGUMENT, 'a copy without a name')
+      return
+   endif
+   if (self%child(parent, name) > 0_I4P) then
+      call error%set(HDF5_ERROR_EXISTS, 'there is already '//trim(path))
+      return
+   endif
+   call self%add_node(parent, name, i, error)
+   if (error%failed()) return
+   associate(node => self%nodes(i)) ! written as an object there before that changed: its messages, then its attributes
+      node%is_group = .false.
+      node%is_kept = .true.
+      node%is_changed = .true.
+      node%is_loaded = .true.
+      node%is_taken = .true.
+      node%kept = messages
+      node%attributes = attributes
+      node%attribute_names = names
+   endassociate
+   call record%put(5_I8P, 1)
+   call record%put_text(trim(path))
+   call self%note(record)
+   endsubroutine add_copy
+
+   subroutine put_chunk_tree(self, first, address, bytes, mask, final, root, error)
+   !< Write, after the end of the file, the version 1 B-tree that lists chunks anywhere in a dataset, in any order; return its
+   !< root, undefined if there is no chunk.
+   class(hdf5_writer), intent(inout) :: self         !< The file.
+   integer(I8P),       intent(in)    :: first(:,:)   !< Elements before each chunk, along each dimension, the fastest first.
+   integer(I8P),       intent(in)    :: address(:)   !< Their addresses.
+   integer(I8P),       intent(in)    :: bytes(:)     !< Their bytes.
+   integer(I8P),       intent(in)    :: mask(:)      !< Their filters left out.
+   integer(I8P),       intent(in)    :: final(:)     !< A key after every chunk, along each dimension.
+   integer(I8P),       intent(out)   :: root         !< Address of the root.
+   type(hdf5_error),   intent(inout) :: error        !< The error.
+   type(byte_writer)                 :: w            !< The B-tree.
+   integer(I4P), allocatable         :: by(:)        !< The chunks, sorted.
+   integer(I8P), allocatable         :: child(:)     !< Addresses of the children of a level.
+   integer(I4P), allocatable         :: lead(:)      !< The chunk whose key comes before each.
+   integer(I8P), allocatable         :: child_up(:)  !< Addresses of the nodes of the level.
+   integer(I4P), allocatable         :: lead_up(:)   !< The chunk whose key comes before each.
+   integer(I8P)                      :: base         !< Address of the B-tree.
+   integer(I8P)                      :: node_size    !< Bytes of a node.
+   integer(I8P)                      :: n            !< Children of the level.
+   integer(I8P)                      :: nodes        !< Nodes of the level.
+   integer(I8P)                      :: used         !< Children of a node.
+   integer(I8P)                      :: j, c         !< Counters.
+   integer(I4P)                      :: rank         !< Rank of the dataset.
+   integer(I4P)                      :: level        !< The level.
+   integer(I4P)                      :: k, one       !< Counter, a chunk.
+
+   root = UNDEFINED_ADDRESS
+   if (error%failed() .or. size(address) == 0) return
+   rank = size(first, dim=1, kind=I4P)
+   n = size(address, kind=I8P)
+   allocate(by(n))
+   do j = 1_I8P, n
+      by(j) = int(j, I4P)
+   enddo
+   do j = n / 2_I8P, 1_I8P, -1_I8P ! heapsort, by the elements before them, the slowest dimension first
+      call sift(j, n)
+   enddo
+   do j = n, 2_I8P, -1_I8P
+      one = by(j)
+      by(j) = by(1)
+      by(1) = one
+      call sift(1_I8P, j - 1_I8P)
+   enddo
+   base = (self%n + 7_I8P) / 8_I8P * 8_I8P
+   node_size = 24_I8P + CHILDREN * 8_I8P + (CHILDREN + 1_I8P) * (8_I8P + 8_I8P * (rank + 1_I4P))
+   allocate(child(n), lead(n))
+   do j = 1_I8P, n
+      child(j) = address(by(j))
+      lead(j) = by(j)
+   enddo
+   level = 0_I4P
+   do
+      nodes = (n + CHILDREN - 1_I8P) / CHILDREN
+      allocate(child_up(nodes), lead_up(nodes))
+      do j = 1_I8P, nodes
+         child_up(j) = base + w%n + (j - 1_I8P) * node_size
+         lead_up(j) = lead((j-1_I8P)*CHILDREN+1_I8P)
+      enddo
+      do j = 1_I8P, nodes
+         used = min(int(CHILDREN, I8P), n - (j - 1_I8P) * CHILDREN)
+         call w%put_text('TREE')
+         call w%put(1_I8P, 1)                  ! chunks
+         call w%put(int(level, I8P), 1)
+         call w%put(used, 2)
+         call w%put(merge(child_up(max(1_I8P, j-1_I8P)), UNDEFINED_ADDRESS, j > 1_I8P), 8)
+         call w%put(merge(child_up(min(nodes, j+1_I8P)), UNDEFINED_ADDRESS, j < nodes), 8)
+         do c = (j - 1_I8P) * CHILDREN + 1_I8P, (j - 1_I8P) * CHILDREN + used
+            call put_key(lead(c))
+            call w%put(child(c), 8)
+         enddo
+         if (j < nodes) then
+            call put_key(lead(j*CHILDREN+1_I8P))
+         else
+            call put_key(0_I4P) ! after every chunk
+         endif
+         call w%pad(child_up(j) - base + node_size)
+      enddo
+      call move_alloc(from=child_up, to=child)
+      call move_alloc(from=lead_up, to=lead)
+      n = nodes
+      if (n == 1_I8P) exit
+      level = level + 1_I4P
+   enddo
+   call self%store%write_I1P(base, w%b, w%n, error)
+   if (error%failed()) return
+   self%n = base + w%n
+   root = child(1)
+   contains
+      function comes_before(a, b)
+      !< Return true if a chunk comes before another in the file's order: the slowest dimension first.
+      integer(I4P), intent(in) :: a, b         !< The chunks.
+      logical                  :: comes_before !< The first comes before.
+      integer(I4P)             :: d            !< Counter.
+
+      comes_before = .false.
+      do d = rank, 1_I4P, -1_I4P
+         if (first(d,a) /= first(d,b)) then
+            comes_before = first(d,a) < first(d,b)
+            return
+         endif
+      enddo
+      endfunction comes_before
+
+      subroutine sift(top, last)
+      !< Let a chunk sink to its place in the heap.
+      integer(I8P), intent(in) :: top   !< Where it is.
+      integer(I8P), intent(in) :: last  !< Last chunk of the heap.
+      integer(I4P)             :: moved !< The chunk.
+      integer(I8P)             :: at    !< Where it goes.
+      integer(I8P)             :: below !< The larger of the two below.
+
+      moved = by(top)
+      at = top
+      do while (2_I8P * at <= last)
+         below = 2_I8P * at
+         if (below < last) then
+            if (comes_before(by(below), by(below+1))) below = below + 1_I8P
+         endif
+         if (.not.comes_before(moved, by(below))) exit
+         by(at) = by(below)
+         at = below
+      enddo
+      by(at) = moved
+      endsubroutine sift
+
+      subroutine put_key(chunk)
+      !< Append the key of a chunk: its bytes, its filters left out, the elements before it; with 0, the key after every chunk.
+      integer(I4P), intent(in) :: chunk !< The chunk, 0 for the key after every chunk.
+      integer(I4P)             :: d     !< Counter.
+
+      if (chunk == 0_I4P) then
+         call w%put(0_I8P, 4)
+         call w%put(0_I8P, 4)
+         do d = rank, 1_I4P, -1_I4P
+            call w%put(final(d), 8)
+         enddo
+      else
+         call w%put(bytes(chunk), 4)
+         call w%put(mask(chunk), 4)
+         do d = rank, 1_I4P, -1_I4P
+            call w%put(first(d,chunk), 8)
+         enddo
+      endif
+      call w%put(0_I8P, 8) ! the bytes of an element: always 0
+      endsubroutine put_key
+   endsubroutine put_chunk_tree
 
    subroutine add_piece(self, path, element, shape_, address, error)
    !< Add a dataset and reserve the place of its data, one piece aligned to 8 bytes.

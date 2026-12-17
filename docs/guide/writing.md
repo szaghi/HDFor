@@ -110,6 +110,18 @@ anywhere yet; the groups above the name are made. Every reader follows it, HDFor
 call f%link('/latest/pressure', '/steps/step_200/pressure', error)
 ```
 
+## Copies
+
+`copy` copies a dataset in the same file: a dataset of its own, its data copied (compressed chunks as they are), its
+attributes too, the groups above the copy made. It works while a file is written and in a file changed, on datasets of HDFor
+and of the library, whatever their layout; what was added before is written first, as by `flush`. A group is not copied yet,
+nor a dataset whose elements lead elsewhere (variable length, references) or may (compound, array), nor in a file written by
+several ranks: each is refused by name.
+
+```fortran
+call f%copy('/steps/step_200/pressure', '/initial/pressure', error)
+```
+
 ## The order of creation
 
 A file created with `track_order=.true.` has groups that keep the order their links are made in, as h5py's

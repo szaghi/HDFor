@@ -237,7 +237,8 @@ contains
    integer(I4P)                       :: iostat   !< Status of the statement.
 
    if (self%is_open) call self%close(error)
-   open(newunit=self%unit, file=filename, access='stream', form='unformatted', status='replace', action='write', iostat=iostat)
+   open(newunit=self%unit, file=filename, access='stream', form='unformatted', status='replace', action='readwrite', & ! what is
+        iostat=iostat)                                                                          ! written is read again: f%copy
    if (iostat /= 0_I4P) then
       call error%set(HDF5_ERROR_OPEN, 'cannot create '//trim(filename))
       return

@@ -10,7 +10,7 @@ checks that each has exactly one row here:
 python3 scripts/check_api_map.py --hdf5 /path/to/hdf5 --vtkfortran /path/to/VTKFortran
 ```
 
-642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **138** have a call today, **166** come with a step, **338** have none.
+642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **140** have a call today, **164** come with a step, **338** have none.
 
 ## How HDFor's calls are shaped
 
@@ -355,7 +355,7 @@ HDFor's own calls are the lite interface.
 | `h5oclose_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); a dataset with a state has a handle |
 | `h5oclose_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5oopen_by_token_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); a dataset with a state has a handle |
-| `h5ocopy_f` | `f%copy(path, to)` | step 2.5 |  |
+| `h5ocopy_f` | `f%copy(path, to)` | today | a dataset, in the same file; groups and other files with 6.3 |
 | `h5ocopy_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5odecr_refcount_f` | — | none | link counts are kept by HDFor as it links and deletes (2.5, 6.1) |
 | `h5oexists_by_name_f` | `f%has(path)` | today |  |
@@ -493,8 +493,8 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pget_link_creation_order_f` | `f%create(name, track_order=.true.)` | today | for every group of the file; the groups of a file changed keep theirs |
 | `h5pset_char_encoding_f` | `encoding=` | step 2.6 |  |
 | `h5pget_char_encoding_f` | `encoding=` | step 2.6 |  |
-| `h5pset_copy_object_f` | keywords of `f%copy` | step 2.5 |  |
-| `h5pget_copy_object_f` | keywords of `f%copy` | step 2.5 |  |
+| `h5pset_copy_object_f` | keywords of `f%copy` | step 6.3 | what is copied with a group (its soft links expanded, ...) comes with groups copied |
+| `h5pget_copy_object_f` | keywords of `f%copy` | step 6.3 | what is copied with a group (its soft links expanded, ...) comes with groups copied |
 | `h5pget_data_transform_f` | — | none | an expression applied on reading or writing: Fortran does it on the array |
 | `h5pset_data_transform_f` | — | none | an expression applied on reading or writing: Fortran does it on the array |
 | `h5pget_local_heap_size_hint_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
@@ -764,7 +764,7 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 | `H5Lexists` | `f%has(path)` | today |  |
 | `H5Lget_name_by_idx` | `f%names(path, list, order='creation')` | today | every name, in the order of creation or by name |
 | `H5Lget_val` | `f%link_target(path, target)` | today |  |
-| `H5Ocopy` | `f%copy(path, to)` | step 2.5 |  |
+| `H5Ocopy` | `f%copy(path, to)` | today | a dataset, in the same file |
 | `H5P_CLS_DATASET_CREATE_ID_g` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `H5P_CLS_GROUP_CREATE_ID_g` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `H5Pclose` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |

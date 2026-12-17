@@ -21,6 +21,10 @@ the format, one by one.
 | Open a file that exists to add groups, datasets and attributes, delete and replace attributes, in files of the library or of HDFor, of both families | done: [Writing a file](./writing#changing-a-file) |
 | Grow the datasets a file has, in chunks laid out as HDFor writes them | done: [Writing a file](./writing#changing-a-file) |
 | Grow those of any chunk shape | [planned](https://github.com/szaghi/HDFor/issues/4) |
+| Soft links: written, read through, their paths read | done: [Writing a file](./writing#links) |
+| Groups that keep the order of creation, written, listed in it, changed; those of the library too | done: [Writing a file](./writing#the-order-of-creation) |
+| Copy a dataset in the same file, of HDFor or of the library, of any layout, its attributes too | done: [Writing a file](./writing#copies) |
+| Hard links (a second name), copies of groups | [planned](https://github.com/szaghi/HDFor/issues/4) |
 | Write them | done: [Compression](./compression#writing) |
 | Damaged files refused with an error | done: [Errors](./errors#damaged-files) |
 | One file written by the ranks of an MPI program, each dataset by one rank, compressed or not | done: [Parallel files](./parallel) |

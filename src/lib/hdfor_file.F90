@@ -12,11 +12,12 @@ use hdfor_dataset, only : attribute_messages, attribute_names, attribute_source,
                           box_values_I8P, box_values_R4P, box_values_R8P
 use hdfor_datatype, only : data_shape, element_type
 use hdfor_error, only : conclude, hdf5_error, text_of, HDF5_ERROR_ARGUMENT, HDF5_ERROR_KIND, HDF5_ERROR_MEMORY, &
-                        HDF5_ERROR_NOT_FOUND, &
+                        HDF5_ERROR_EXISTS, HDF5_ERROR_NOT_FOUND, &
                         HDF5_ERROR_RANK, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE, HDF5_ERROR_UNSUPPORTED, HDF5_OK
 use hdfor_bytes, only : byte_writer, UNDEFINED_ADDRESS
 use hdfor_group, only : group_link, group_links, is_group, link_info, link_names, resolve, LINK_HARD, LINK_SOFT
-use hdfor_header, only : object_header, read_header, MESSAGE_CONTINUATION, MESSAGE_GROUP_INFO, MESSAGE_LAYOUT, &
+use hdfor_header, only : object_header, read_header, MESSAGE_ATTRIBUTE, MESSAGE_ATTRIBUTE_INFO, MESSAGE_CONTINUATION, &
+                         MESSAGE_DATATYPE, MESSAGE_GROUP_INFO, MESSAGE_LAYOUT, &
                          MESSAGE_LINK, MESSAGE_LINK_INFO, MESSAGE_SYMBOL_TABLE
 use hdfor_selection, only : box_of, data_box
 use hdfor_store, only : byte_store, stream_store
@@ -65,6 +66,7 @@ type :: hdf5_file
       procedure, pass(self) :: dataset !< Return the handle of a dataset, to read or write its parts.
       procedure, pass(self) :: declare !< Add a dataset whose data are written later, by one rank.
       procedure, pass(self) :: delete  !< Delete an attribute of an object.
+      procedure, pass(self) :: copy    !< Copy a dataset, its data and attributes, in the file.
       procedure, pass(self) :: link    !< Add a soft link: a name for a path.
       procedure, pass(self) :: link_target !< Return the path a soft link stands for.
       procedure, pass(self) :: extend  !< Make a declared dataset that grows larger.
@@ -999,6 +1001,223 @@ contains
    call move_alloc(from=self%context%store, to=self%writer%store)
    if (.not.error%failed()) call self%writer%take(i, messages, names)
    endsubroutine take_attributes
+
+   subroutine copy(self, path, to, error)
+   !< Copy a dataset to `to`, in the same file: a dataset of its own, its data copied (compressed chunks as they are), its
+   !< attributes too, compact. The groups above `to` are made. What was added before is written first, as by `flush`. The
+   !< dataset is reached by its own path, not through a soft link. Not yet in a file written through another store than a file
+   !< of the system (as by several ranks), nor a group.
+   class(hdf5_file), intent(inout)         :: self       !< The file.
+   character(*),     intent(in)            :: path       !< Path of the dataset.
+   character(*),     intent(in)            :: to         !< Path of the copy.
+   type(hdf5_error), intent(out), optional :: error      !< The error.
+   type(hdf5_error)                        :: failure    !< The error, local var.
+   type(object_header), target             :: header     !< Header of the dataset.
+   type(data_source)                       :: source     !< Its data.
+   type(chunk_list)                        :: list       !< Its chunks.
+   type(byte_writer)                       :: messages   !< The messages of the copy.
+   type(byte_writer)                       :: attributes !< Its attributes.
+   type(byte_writer)                       :: layout     !< Its layout.
+   character(:), allocatable               :: names      !< Names of its attributes.
+   integer(I8P), allocatable               :: address(:) !< Addresses of the chunks copied.
+   integer(I8P), allocatable               :: bytes(:)   !< Their bytes.
+   integer(I8P), allocatable               :: mask(:)    !< Their filters left out.
+   integer(I8P), allocatable               :: first(:,:) !< Elements before each, along each dimension.
+   integer(I8P)                            :: copied     !< Chunks copied.
+   integer(I8P), allocatable               :: final(:)   !< A key after every chunk.
+   integer(I8P)                            :: end_       !< End of the file, as the data are copied.
+   integer(I8P)                            :: n          !< Bytes of the data.
+   integer(I8P)                            :: root       !< Root of the B-tree of the chunks copied.
+   integer(I8P)                            :: j          !< Counter.
+   integer(I4P)                            :: i          !< The dataset.
+   integer(I4P)                            :: m          !< A message.
+   integer(I4P)                            :: r          !< Rank.
+
+   call check_writing(self, failure, to)
+   if (.not.failure%failed() .and. self%is_changing) call adopt_path(self, path, .false., failure)
+   if (.not.failure%failed()) then ! the data are read back from the file as they are copied: a file of the system, one process
+      select type(store => self%writer%store)
+      type is(stream_store)
+      class default
+         call failure%set(HDF5_ERROR_UNSUPPORTED, 'a copy in a file written through another store, as by several ranks: not yet')
+      endselect
+   endif
+   i = 0_I4P
+   if (.not.failure%failed()) then
+      i = self%writer%find(path)
+      if (i == 0_I4P) then
+         call failure%set(HDF5_ERROR_NOT_FOUND, 'no dataset '//trim(path))
+      elseif (self%writer%nodes(i)%link_kind /= 0_I4P) then
+         call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//' is a soft link: copy what it leads to')
+      elseif (self%writer%nodes(i)%is_group) then
+         call failure%set(HDF5_ERROR_UNSUPPORTED, trim(path)//' is a group: groups are not copied yet')
+      elseif (self%writer%find(to) > 0_I4P) then
+         call failure%set(HDF5_ERROR_EXISTS, 'there is already '//trim(to))
+      endif
+   endif
+   if (.not.failure%failed()) call self%writer%commit(failure) ! the dataset in the file, as it is now
+   if (failure%failed()) then
+      call conclude(failure, error)
+      return
+   endif
+   call move_alloc(from=self%writer%store, to=self%context%store)
+   call self%context%forget
+   self%context%n = max(self%context%n, self%writer%n)
+   end_ = self%writer%n
+   call read_header(self%context, self%writer%nodes(i)%address, header, failure)
+   if (.not.failure%failed()) call dataset_source(self%context, header, source, failure)
+   if (.not.failure%failed()) call attribute_messages(self%context, header, attributes, names, failure)
+   if (.not.failure%failed()) call keep_messages
+   if (.not.failure%failed()) call check_attributes
+   r = source%shape%rank
+   copied = 0_I8P
+   allocate(address(0), bytes(0), mask(0), first(max(1_I4P, r),0), final(max(1_I4P, r)))
+   final = 0_I8P
+   if (.not.failure%failed()) then
+      select case(source%layout)
+      case(0_I4P) ! compact: the data in the layout
+         n = size(source%bytes, kind=I8P)
+         call layout%put(3_I8P, 1)
+         call layout%put(0_I8P, 1)
+         call layout%put(n, 2)
+         if (n > 0_I8P) call layout%put_bytes(source%bytes, n)
+      case(1_I4P) ! one piece
+         n = source%element%n * product(source%shape%dims(1:r))
+         root = UNDEFINED_ADDRESS
+         if (source%address /= UNDEFINED_ADDRESS) call copy_bytes(source%address, n, root)
+         call layout%put(3_I8P, 1)
+         call layout%put(1_I8P, 1)
+         call layout%put(root, 8)
+         call layout%put(n, 8)
+      case(2_I4P) ! chunks: each copied as it is, a B-tree of version 1 lists them
+         call list_chunks(self%context, source%chunks, source%shape%dims(1:r), source%element%n, list, failure)
+         if (.not.failure%failed()) then ! the chunks written, those never written (holes) left out
+            deallocate(address, bytes, mask, first)
+            allocate(address(list%n), bytes(list%n), mask(list%n), first(r,list%n))
+            copied = 0_I8P
+            do j = 1_I8P, list%n
+               if (list%address(j) == UNDEFINED_ADDRESS) cycle
+               copied = copied + 1_I8P
+               call copy_bytes(list%address(j), list%bytes(j), address(copied))
+               bytes(copied) = list%bytes(j)
+               mask(copied) = list%mask(j)
+               first(:,copied) = list%first(1:r,j)
+               final = max(final, list%first(1:r,j) + source%chunks%dims(1:r))
+               if (failure%failed()) exit
+            enddo
+         endif
+      endselect
+   endif
+   call move_alloc(from=self%context%store, to=self%writer%store)
+   self%writer%n = max(self%writer%n, end_) ! what was copied is not written over, even after an error
+   if (.not.failure%failed() .and. source%layout == 2_I4P) then
+      call self%writer%put_chunk_tree(first(:,1:copied), address(1:copied), bytes(1:copied), mask(1:copied), final, root, &
+                                      failure)
+      call layout%put(3_I8P, 1)
+      call layout%put(2_I8P, 1)
+      call layout%put(int(r + 1_I4P, I8P), 1)
+      call layout%put(root, 8)
+      do m = r, 1_I4P, -1_I4P
+         call layout%put(source%chunks%dims(m), 4)
+      enddo
+      call layout%put(source%element%n, 4)
+   endif
+   if (.not.failure%failed()) then
+      call messages%put(int(MESSAGE_LAYOUT, I8P), 1)
+      call messages%put(layout%n, 2)
+      call messages%put(0_I8P, 1)
+      call messages%put_bytes(layout%b, layout%n)
+      call self%writer%add_copy(to, messages, attributes, names, failure)
+   endif
+   call conclude(failure, error)
+   contains
+      subroutine keep_messages()
+      !< Keep the messages of the dataset as they are, but its layout, its attributes and what is of its header alone.
+      do m = 1_I4P, header%messages_number
+         associate(message => header%messages(m))
+            select case(message%kind)
+            case(0_I4P, MESSAGE_CONTINUATION, MESSAGE_LAYOUT, MESSAGE_ATTRIBUTE, MESSAGE_ATTRIBUTE_INFO, 22_I4P)
+               cycle ! nothing, the header's own blocks, written again, the attributes apart, the count of links to it
+            endselect
+            if (message%is_shared) then
+               call failure%set(HDF5_ERROR_UNSUPPORTED, trim(path)//' has a message shared with other objects: it is not '// &
+                                'copied yet')
+               return
+            endif
+            if (message%kind == MESSAGE_DATATYPE .and. message%n > 0_I8P) then
+               if (is_linked_type(header%bytes%b(message%at+1))) return
+            endif
+            if (message%n > 65535_I8P) then
+               call failure%set(HDF5_ERROR_UNSUPPORTED, trim(path)//' has a message too large to copy')
+               return
+            endif
+            call messages%put(int(message%kind, I8P), 1)
+            call messages%put(message%n, 2)
+            call messages%put(int(message%flags, I8P), 1)
+            if (message%n > 0_I8P) call messages%put_bytes(header%bytes%b(message%at+1:message%at+message%n), message%n)
+         endassociate
+      enddo
+      endsubroutine keep_messages
+
+      function is_linked_type(head) result(is_linked)
+      !< Return true, with the error, for elements that lead elsewhere (variable length, references) or may hold such (compound,
+      !< array): copied as they are they would share what they lead to with the dataset copied.
+      integer(I1P), intent(in) :: head      !< The first byte of a datatype: its class, and its version.
+      logical                  :: is_linked !< They are.
+
+      select case(iand(int(head, I4P), 15_I4P))
+      case(6_I4P, 7_I4P, 9_I4P, 10_I4P)
+         is_linked = .true.
+         call failure%set(HDF5_ERROR_UNSUPPORTED, trim(path)//' has compound, array, variable-length or reference elements, '// &
+                          'or an attribute of them: it is not copied yet')
+      case default
+         is_linked = .false.
+      endselect
+      endfunction is_linked_type
+
+      subroutine check_attributes()
+      !< Refuse attributes whose elements lead elsewhere, or may.
+      integer(I8P) :: at, n, name_size, first !< A message: bytes before it, its bytes; its name; bytes before its datatype.
+
+      at = 0_I8P
+      do while (at + 4_I8P <= attributes%n)
+         n = iand(int(attributes%b(at+2), I8P), 255_I8P) + 256_I8P * iand(int(attributes%b(at+3), I8P), 255_I8P)
+         name_size = iand(int(attributes%b(at+7), I8P), 255_I8P) + 256_I8P * iand(int(attributes%b(at+8), I8P), 255_I8P)
+         select case(iand(int(attributes%b(at+5), I4P), 255_I4P)) ! the version of the attribute message
+         case(1_I4P)
+            first = 8_I8P + (name_size + 7_I8P) / 8_I8P * 8_I8P
+         case(2_I4P)
+            first = 8_I8P + name_size
+         case default
+            first = 9_I8P + name_size
+         endselect
+         if (first < n) then
+            if (is_linked_type(attributes%b(at+5+first))) return
+         endif
+         at = at + 4_I8P + n
+      enddo
+      endsubroutine check_attributes
+
+      subroutine copy_bytes(from, bytes, at)
+      !< Copy bytes of the file after its end, aligned to 8, in pieces.
+      integer(I8P), intent(in)  :: from     !< Where they are.
+      integer(I8P), intent(in)  :: bytes    !< How many.
+      integer(I8P), intent(out) :: at       !< Where they are copied.
+      integer(I1P), allocatable :: piece(:) !< A piece.
+      integer(I8P)              :: done, k  !< Bytes copied, of a piece.
+
+      at = (end_ + 7_I8P) / 8_I8P * 8_I8P
+      allocate(piece(min(bytes, 67108864_I8P)))
+      done = 0_I8P
+      do while (done < bytes .and. .not.failure%failed())
+         k = min(bytes - done, size(piece, kind=I8P))
+         call self%context%store%read_I1P(from + done, piece, k, failure)
+         if (.not.failure%failed()) call self%context%store%write_I1P(at + done, piece, k, failure)
+         done = done + k
+      enddo
+      end_ = at + bytes
+      endsubroutine copy_bytes
+   endsubroutine copy
 
    subroutine link(self, path, target, error)
    !< Add a soft link: `path` stands for `target`, which need not lead anywhere yet; the groups above `path` are made. A relative
