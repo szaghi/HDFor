@@ -50,6 +50,21 @@ d = f%dataset('/pressure', error)
 call f%write(d, block, error, start=[i0, j0, k0])                          ! every rank, its block, together
 ```
 
+A shared dataset grows as an owned one, declared with `max_dims`: every rank appends a step, its part of it, with `start`
+for its place in the dimensions that do not grow; the step is added once, every rank's part written in it together. Its
+chunks are placed when it is declared and when it grows, the same on every rank, and its index is written at `flush` and
+`close`: a time series of a grid cut among the ranks, as VTKHDF writes it.
+
+```fortran
+call f%declare('/steps/pressure', 0._R8P, [nx, ny, nz, 0_I8P], error, shared=.true., &
+               max_dims=[nx, ny, nz, HDF5_UNLIMITED])
+d = f%dataset('/steps/pressure', error)
+do step = 1, steps
+   call f%append(d, block, error, start=[i0, j0, k0])   ! every rank, its block of the step
+   call f%flush(error)                                    ! every rank: the steps so far, readable
+enddo
+```
+
 The rules of declaration hold: every rank declares it, with the same arguments, no `owner`. Every write is collective:
 every rank makes the same writes of a shared dataset, in the same order. A rank whose box is refused (outside the dataset,
 another kind) still joins the write, with nothing, and gets its error; the others write theirs, and the file stays sound.

@@ -30,7 +30,7 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | `declare(path, mold, dims, error, owner, compression, max_dims, unsigned, shared)` | writing | adds a dataset of the kind of `mold` (a number, or a text whose length is that of the texts) whose data `write` puts later; with `max_dims` (the last dimension up to it, or `HDF5_UNLIMITED`) it grows; see [Declaring a dataset](/guide/writing#declaring-a-dataset-before-its-data) |
 | `dataset(path, error)` | reading, writing | the handle of a dataset, `type(hdf5_dataset)`: its parts are read or written through it; in a file being written, a dataset declared ([Parts of a dataset](/guide/writing#parts-of-a-dataset)) |
 | `write(d, x, error, start, count, stride)` | writing | writes a box of a declared dataset through its handle `d`; of a shared dataset, every rank together ([Shared datasets](/guide/parallel#shared-datasets)) |
-| `append(d, x, error)` | writing | appends to a dataset that grows: a slice, or as many as the last dimension of `x` ([Datasets that grow](/guide/writing#datasets-that-grow)) |
+| `append(d, x, error, start)` | writing | appends to a dataset that grows: a slice, or as many as the last dimension of `x` ([Datasets that grow](/guide/writing#datasets-that-grow)); of a shared dataset, every rank its part, at `start` ([Shared datasets](/guide/parallel#shared-datasets)) |
 | `extend(d, dims, error)` | writing | makes a dataset that grows larger, along its last dimension |
 | `delete(path, error, attribute)` | writing | deletes an attribute of an object, of a file written or changed |
 | `copy(path, to, error)` | writing | copies a dataset, its data and attributes, in the same file ([Copies](/guide/writing#copies)) |

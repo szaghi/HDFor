@@ -8,6 +8,9 @@ program hdfor_test_mpi_shared
 !< writes alone through a file of the system, with the same calls. A box refused on one rank (outside the dataset) is an
 !< error there, and the others write theirs; a shared dataset compressed, with an owner, or written whole, is refused.
 !<
+!< A time series of the grid: a shared dataset that grows, 10 steps appended by every rank, each its slab (`append(...,
+!< start=)`), flushed after each; the file again that of one process, byte by byte.
+!<
 !< With HDFOR_TEST_OUTPUT the files go to that directory and stay there, for scripts/judge.py.
 use hdfor
 use hdfor_mpi, only : mpi_store
@@ -38,6 +41,7 @@ output = ''
 if (is_kept) output = trim(argument)//'/'
 call test_shared(output//'hdfor_written_mpi_shared.h5', output//'hdfor_written_mpi_shared_alone.h5')
 call test_refused(output//'hdfor_written_mpi_shared_refused.h5')
+call test_grow(output//'hdfor_written_mpi_shared_steps.h5', output//'hdfor_written_mpi_shared_steps_alone.h5')
 call MPI_Allreduce(failures, all_failures, 1, MPI_INTEGER, MPI_SUM, MPI_COMM_WORLD)
 if (me == 0 .and. all_failures == 0) print '(A,I0,A,I0,A)', 'hdfor_test_mpi_shared: ok (', checks, ' checks, ', ranks, &
                                               ' ranks)'
@@ -221,6 +225,77 @@ contains
    call check(error%failed(), 'a declaration refused: the file not finished, on every rank')
    call delete(filename)
    endsubroutine test_refused
+
+   subroutine write_steps(f, of, part)
+   !< Declare the series shared and append 10 steps, the parts of the ranks given; flush after each step.
+   type(hdf5_file), intent(inout) :: f        !< The file.
+   integer,         intent(in)    :: of       !< The ranks the grid is cut among.
+   integer,         intent(in)    :: part(:)  !< The parts this process appends, one call each.
+   type(hdf5_dataset)             :: d        !< The handle.
+   type(hdf5_error)               :: error    !< The error.
+   real(R8P), allocatable         :: x(:,:,:) !< A slab of a step.
+   integer(I8P)                   :: first(3), count(3) !< A slab.
+   integer                        :: s, p     !< Counters.
+   logical                        :: is_right !< Every step goes.
+
+   call f%declare('/series/pressure', 0._R8P, [N(1), N(2), N(3), 0_I8P], error, shared=.true., &
+                  max_dims=[N(1), N(2), N(3), HDF5_UNLIMITED])
+   is_right = .not.error%failed()
+   d = f%dataset('/series/pressure', error)
+   do s = 1, 10
+      do p = 1, size(part)
+         first = [1_I8P, 1_I8P, cut(part(p), of, N(3)) + 1_I8P]
+         count = [N(1), N(2), cut(part(p) + 1, of, N(3)) - cut(part(p), of, N(3))]
+         call box_values(first, count, x)
+         x = x + real(s, R8P) * 1.e6_R8P
+         if (p == 1) then
+            call f%append(d, x, error, start=first)            ! the dataset grows by a step, every rank its slab
+         else
+            call f%write(d, x, error, start=[first, int(s, I8P)]) ! one process alone: the other slabs of the step
+         endif
+         is_right = is_right .and. .not.error%failed()
+      enddo
+      call f%flush(error)
+      is_right = is_right .and. .not.error%failed()
+   enddo
+   call check(is_right, 'the steps appended '//trim(error%message))
+   endsubroutine write_steps
+
+   subroutine test_grow(filename, alone)
+   !< The series written by every rank, then by rank 0 alone: the same bytes; the values read back.
+   character(*), intent(in) :: filename !< The file of the ranks.
+   character(*), intent(in) :: alone    !< The file of rank 0 alone.
+   type(hdf5_file)          :: f        !< The file.
+   type(hdf5_error)         :: error    !< The error.
+   real(R8P), allocatable   :: series(:,:,:,:), expected(:,:,:) !< The series read, and a step as it is.
+   integer                  :: r, s     !< Counters.
+   logical                  :: is_right !< Every step is right.
+
+   call f%create(filename, error, store=mpi_store(MPI_COMM_WORLD%MPI_VAL))
+   call write_steps(f, ranks, [me])
+   call f%close(error)
+   call check(.not.error%failed(), 'the series closed '//trim(error%message))
+   if (me == 0) then
+      call f%create(alone, error)
+      call write_steps(f, ranks, [(r, r=0, ranks - 1)])
+      call f%close(error)
+      call check(same_bytes(filename, alone), 'the series of the ranks is that of one process, byte by byte')
+      call f%open(filename, error)
+      call f%read_allocatable('/series/pressure', series, error)
+      is_right = .not.error%failed() .and. allocated(series)
+      if (is_right) is_right = all(shape(series) == [int(N), 10])
+      call box_values([1_I8P, 1_I8P, 1_I8P], N, expected)
+      if (is_right) then
+         do s = 1, 10
+            is_right = is_right .and. all(series(:,:,:,s) == expected + real(s, R8P) * 1.e6_R8P)
+         enddo
+      endif
+      call check(is_right, 'the 10 steps read back '//trim(error%message))
+      call f%close(error)
+   endif
+   call delete(filename)
+   call delete(alone)
+   endsubroutine test_grow
 
    function same_bytes(a, b) result(is_same)
    !< Return true if two files have the same bytes.
