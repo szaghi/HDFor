@@ -94,6 +94,9 @@ type :: writer_node
    integer(I4P)              :: link_kind = 0_I4P     !< 0, a hard link to it; 1, a soft link, to `link_path`.
    character(:), allocatable :: link_path             !< The path of a soft link.
    type(byte_writer)         :: kept                  !< Its messages that go as they are into its new header.
+   integer(I8P)              :: order = 0_I8P         !< Links of its group made before it: its order of creation.
+   integer(I8P)              :: next_order = 0_I8P    !< The order of creation of the next link of a group.
+   logical                   :: is_ordered = .false.  !< A group that keeps the order its links are made in: its new groups too.
    logical                   :: is_taken = .false.    !< Its attributes were taken with the others: they can change.
    integer(I4P)              :: owner = 0_I4P         !< The rank that writes its data.
    integer(I8P)              :: data = UNDEFINED_ADDRESS !< Address of its data, if they are in one piece.
@@ -192,7 +195,7 @@ contains
    self%extension = extension
    endsubroutine start_from
 
-   subroutine adopt(self, parent, name, kind, address, path, i, error)
+   subroutine adopt(self, parent, name, kind, address, path, i, error, order)
    !< Add to the tree a link of a group there before: a hard one to an object, or a soft one to a path. Nothing changes.
    class(hdf5_writer), intent(inout) :: self    !< The file.
    integer(I4P),       intent(in)    :: parent  !< The group.
@@ -202,6 +205,7 @@ contains
    character(*),       intent(in)    :: path    !< The path, if soft.
    integer(I4P),       intent(out)   :: i       !< The object.
    type(hdf5_error),   intent(inout) :: error   !< The error.
+   integer(I8P),       intent(in), optional :: order !< Its order of creation, if its group keeps it.
 
    self%is_adopting = .true.
    call self%add_node(parent, name, i, error)
@@ -215,16 +219,26 @@ contains
       node%link_path = path
       node%attribute_names = achar(0)
    endassociate
+   if (present(order)) then
+      if (order >= 0_I8P) then
+         self%nodes(i)%order = order
+         self%nodes(parent)%next_order = max(self%nodes(parent)%next_order, order + 1_I8P)
+      endif
+   endif
    endsubroutine adopt
 
-   subroutine keep(self, i, messages, is_group)
+   subroutine keep(self, i, messages, is_group, is_ordered, next_order)
    !< Keep the messages of an object there before, those that its new header has as they are, and what it is.
    class(hdf5_writer), intent(inout) :: self     !< The file.
    integer(I4P),       intent(in)    :: i        !< The object.
    type(byte_writer),  intent(in)    :: messages !< The messages, each with its head as in a header of version 2.
    logical,            intent(in)    :: is_group !< It is a group.
+   logical,            intent(in), optional :: is_ordered !< A group that keeps the order of creation of its links.
+   integer(I8P),       intent(in), optional :: next_order !< The order of creation its next link gets.
 
    self%nodes(i)%kept = messages
+   if (present(is_ordered)) self%nodes(i)%is_ordered = is_ordered
+   if (present(next_order)) self%nodes(i)%next_order = max(self%nodes(i)%next_order, next_order)
    self%nodes(i)%is_group = is_group
    self%nodes(i)%is_loaded = .true.
    endsubroutine keep
@@ -514,6 +528,9 @@ contains
    self%nodes(parent)%last = i
    self%nodes(parent)%links = self%nodes(parent)%links + 1_I4P
    if (.not.self%is_adopting) call self%mark_changed(parent) ! a group there before gets a link: it changes
+   self%nodes(i)%order = self%nodes(parent)%next_order
+   self%nodes(parent)%next_order = self%nodes(parent)%next_order + 1_I8P
+   self%nodes(i)%is_ordered = self%nodes(parent)%is_ordered
    endsubroutine add_node
 
    function find(self, path) result(i)
@@ -1562,24 +1579,36 @@ contains
    type(byte_writer)                 :: link  !< A link.
    integer(I8P)                      :: heap  !< Address of the heap.
    integer(I8P)                      :: tree  !< Address of the B-tree.
+   integer(I8P)                      :: creation !< Address of the B-tree by the order of creation.
    integer(I4P)                      :: j     !< An object of the group.
 
    heap = UNDEFINED_ADDRESS
    tree = UNDEFINED_ADDRESS
-   if (self%nodes(i)%links > COMPACT_MAX) call put_links(self, i, w, base, heap, tree, error)
+   creation = UNDEFINED_ADDRESS
+   if (self%nodes(i)%links > COMPACT_MAX) call put_links(self, i, w, base, heap, tree, error, creation)
    if (error%failed()) return
-   call put_head(m, MESSAGE_LINK_INFO, 18_I8P, 0_I8P)
-   call m%put(0_I8P, 1) ! version
-   call m%put(0_I8P, 1) ! the order of creation is not kept
-   call m%put(heap, 8)
-   call m%put(tree, 8)
+   if (self%nodes(i)%is_ordered) then ! the order of creation kept and indexed: the highest order given, the B-tree by it if dense
+      call put_head(m, MESSAGE_LINK_INFO, 34_I8P, 0_I8P)
+      call m%put(0_I8P, 1)
+      call m%put(3_I8P, 1)
+      call m%put(max(0_I8P, self%nodes(i)%next_order - 1_I8P), 8)
+      call m%put(heap, 8)
+      call m%put(tree, 8)
+      call m%put(creation, 8)
+   else
+      call put_head(m, MESSAGE_LINK_INFO, 18_I8P, 0_I8P)
+      call m%put(0_I8P, 1) ! version
+      call m%put(0_I8P, 1) ! the order of creation is not kept
+      call m%put(heap, 8)
+      call m%put(tree, 8)
+   endif
    call put_head(m, MESSAGE_GROUP_INFO, 2_I8P, 1_I8P)
    call m%put(0_I8P, 2)
    if (self%nodes(i)%links <= COMPACT_MAX) then
       j = self%nodes(i)%first
       do while (j > 0_I4P)
          link%n = 0_I8P
-         call put_link(link, self%nodes(j))
+         call put_link(link, self%nodes(j), self%nodes(i)%is_ordered)
          call put_head(m, MESSAGE_LINK, link%n, 0_I8P)
          call m%put_bytes(link%b, link%n)
          j = self%nodes(j)%next
@@ -1589,24 +1618,28 @@ contains
    call put_header(self%nodes(i), m, w, base)
    endsubroutine put_group
 
-   subroutine put_link(w, node)
-   !< Append the message of a link to an object.
+   subroutine put_link(w, node, track_order)
+   !< Append the message of a link to an object, with its order of creation if the groups keep it.
    type(byte_writer), intent(inout) :: w    !< The message.
    type(writer_node), intent(in)    :: node !< The object.
+   logical,           intent(in)    :: track_order !< The order of creation goes with the link.
    integer(I8P)                     :: n    !< Bytes of the name.
    integer(I8P)                     :: utf8 !< 1 if the name is not ASCII.
    integer(I8P)                     :: wide !< 1 if the number of bytes takes two.
+   integer(I8P)                     :: ordered !< 4 if the order of creation goes with the link.
 
    n = len(node%name, kind=I8P)
    utf8 = character_set(node%name)
    wide = merge(1_I8P, 0_I8P, n > 255_I8P)
    call w%put(1_I8P, 1)                  ! version
-   if (node%link_kind == 1_I4P) then     ! a soft link, there before
-      call w%put(wide + 8_I8P + 16_I8P * utf8, 1)
+   ordered = merge(4_I8P, 0_I8P, track_order)
+   if (node%link_kind == 1_I4P) then     ! a soft link
+      call w%put(wide + 8_I8P + ordered + 16_I8P * utf8, 1)
       call w%put(1_I8P, 1)
    else
-      call w%put(wide + 16_I8P * utf8, 1) ! a hard link
+      call w%put(wide + ordered + 16_I8P * utf8, 1) ! a hard link
    endif
+   if (track_order) call w%put(node%order, 8)
    if (utf8 == 1_I8P) call w%put(utf8, 1)
    call w%put(n, int(1_I8P + wide, I4P))
    call w%put_text(node%name)
@@ -1630,7 +1663,7 @@ contains
    enddo
    endfunction character_set
 
-   subroutine put_links(self, group, w, base, heap_address, tree_address, error)
+   subroutine put_links(self, group, w, base, heap_address, tree_address, error, creation_address)
    !< Append the links of a group as a fractal heap of one block and a B-tree of the hashes of the names.
    class(hdf5_writer), intent(inout) :: self         !< The file.
    integer(I4P),       intent(in)    :: group        !< The group.
@@ -1639,6 +1672,7 @@ contains
    integer(I8P),       intent(out)   :: heap_address !< Address of the heap.
    integer(I8P),       intent(out)   :: tree_address !< Address of the B-tree.
    type(hdf5_error),   intent(inout) :: error        !< The error.
+   integer(I8P),       intent(out)   :: creation_address !< Address of the B-tree by the order of creation, if kept.
    integer(I8P), parameter           :: HEAD = 17_I8P !< Bytes of the block before its checksum.
    integer(I8P), parameter           :: HEAP_HEADER = 142_I8P !< Bytes of the header before its checksum.
    integer(I8P), allocatable         :: hash(:)      !< Hash of each name.
@@ -1649,7 +1683,7 @@ contains
    integer(I8P)                      :: n            !< Links.
    integer(I8P)                      :: size_        !< Bytes of the block.
    integer(I8P)                      :: first        !< Bytes before a structure.
-   integer(I8P)                      :: i            !< Counter.
+   integer(I8P)                      :: i, k         !< Counters.
    integer(I4P)                      :: j            !< An object.
 
    n = self%nodes(group)%links
@@ -1660,7 +1694,7 @@ contains
       node(i) = j
       order(i) = int(i, I4P)
       hash(i) = hash_of_name(self%nodes(j)%name)
-      size_ = size_ + 14_I8P + len(self%nodes(j)%name)
+      size_ = size_ + 14_I8P + len(self%nodes(j)%name) + merge(8_I8P, 0_I8P, self%nodes(group)%is_ordered)
       if (self%nodes(j)%link_kind == 1_I4P) size_ = size_ + 3_I8P + len(self%nodes(j)%link_path)
       j = self%nodes(j)%next
    enddo
@@ -1708,7 +1742,7 @@ contains
    call w%put(0_I8P, 4)                     ! the checksum, for now
    do i = 1_I8P, n
       offset(i) = w%n - first
-      call put_link(w, self%nodes(node(i)))
+      call put_link(w, self%nodes(node(i)), self%nodes(group)%is_ordered)
       bytes(i) = w%n - first - offset(i)
    enddo
    call w%pad(first + size_)
@@ -1716,6 +1750,20 @@ contains
    ! the B-tree
    call sort_links(self, node, hash, order)
    call put_tree(w, base, hash, offset, bytes, order, tree_address)
+   creation_address = UNDEFINED_ADDRESS
+   if (self%nodes(group)%is_ordered) then ! the B-tree by the order of creation: the links are in it already
+      do i = 1_I8P, n ! the records sorted by the order of creation: the links of a group there before come by name
+         hash(i) = self%nodes(node(i))%order
+         k = i
+         do while (k > 1_I8P)
+            if (hash(order(k-1)) <= hash(i)) exit
+            order(k) = order(k-1)
+            k = k - 1_I8P
+         enddo
+         order(k) = int(i, I4P)
+      enddo
+      call put_tree(w, base, hash, offset, bytes, order, creation_address, kind=6_I4P)
+   endif
    endsubroutine put_links
 
    subroutine sort_links(self, node, hash, order)
@@ -1773,7 +1821,7 @@ contains
       endsubroutine sift
    endsubroutine sort_links
 
-   subroutine put_tree(w, base, hash, offset, bytes, order, address)
+   subroutine put_tree(w, base, hash, offset, bytes, order, address, kind)
    !< Append the version 2 B-tree of the links of a group.
    type(byte_writer), intent(inout) :: w         !< The metadata.
    integer(I8P),      intent(in)    :: base      !< Address of the metadata.
@@ -1782,6 +1830,7 @@ contains
    integer(I8P),      intent(in)    :: bytes(:)  !< Bytes of each link.
    integer(I4P),      intent(in)    :: order(:)  !< The links by hash.
    integer(I8P),      intent(out)   :: address   !< Address of the B-tree.
+   integer(I4P),      intent(in), optional :: kind !< 5, the links by the hash of their names (default); 6, by creation.
    integer(I8P)                     :: n         !< Links.
    integer(I8P)                     :: node_size !< Bytes of a node.
    integer(I8P)                     :: capacity(0:LEVELS_MAX) !< Most records of a subtree, by level.
@@ -1793,13 +1842,20 @@ contains
    integer(I8P)                     :: held      !< Its records.
    integer(I8P)                     :: first     !< Bytes before a structure.
    integer(I4P)                     :: depth     !< Levels above the leaves.
+   integer(I4P)                     :: kind_     !< What the records are.
+   integer(I8P)                     :: key       !< Bytes of their key: a hash, or a creation order.
+   integer(I8P)                     :: record_   !< Bytes of a record.
 
+   kind_ = 5_I4P
+   if (present(kind)) kind_ = kind
+   key = merge(8_I8P, 4_I8P, kind_ == 6_I4P)
+   record_ = key + 7_I8P
    n = size(order, kind=I8P)
    node_size = NODE_MIN
-   do while (node_size < NODE_MAX .and. (node_size - 10_I8P) / RECORD < n)
+   do while (node_size < NODE_MAX .and. (node_size - 10_I8P) / record_ < n)
       node_size = 2_I8P * node_size
    enddo
-   most = (node_size - 10_I8P) / RECORD
+   most = (node_size - 10_I8P) / record_
    capacity(0) = most
    count_size = bytes_for(most)
    total_size(0) = 0_I4P
@@ -1807,7 +1863,7 @@ contains
    do while (capacity(depth) < n)
       pointer_ = 8_I8P + count_size + total_size(depth)
       depth = depth + 1_I4P
-      most = (node_size - 10_I8P - pointer_) / (RECORD + pointer_)
+      most = (node_size - 10_I8P - pointer_) / (record_ + pointer_)
       capacity(depth) = (most + 1_I8P) * capacity(depth-1) + most
       total_size(depth) = bytes_for(capacity(depth))
    enddo
@@ -1816,9 +1872,9 @@ contains
    first = w%n
    call w%put_text('BTHD')
    call w%put(0_I8P, 1)
-   call w%put(5_I8P, 1)        ! names of links
+   call w%put(int(kind_, I8P), 1) ! the links, by name or by creation
    call w%put(node_size, 4)
-   call w%put(RECORD, 2)
+   call w%put(record_, 2)
    call w%put(int(depth, I8P), 2)
    call w%put(100_I8P, 1)      ! when a node splits, per cent
    call w%put(40_I8P, 1)       ! when nodes merge
@@ -1871,9 +1927,9 @@ contains
          call w%put_text('BTIN')
       endif
       call w%put(0_I8P, 1)
-      call w%put(5_I8P, 1)
+      call w%put(int(kind_, I8P), 1)
       do k = 1_I8P, records
-         call w%put(hash(order(own(k))), 4)
+         call w%put(hash(order(own(k))), int(key, I4P))
          call w%put(0_I8P, 1)                     ! an object in a block of the heap
          call w%put(offset(order(own(k))), 4)
          call w%put(bytes(order(own(k))), 2)

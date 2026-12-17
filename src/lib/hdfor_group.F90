@@ -20,6 +20,7 @@ public :: group_links
 public :: LINK_HARD, LINK_SOFT
 public :: is_before
 public :: is_group
+public :: link_info
 public :: link_names
 public :: resolve
 public :: sort_names
@@ -37,6 +38,7 @@ type :: group_link
    integer(I8P)              :: address = UNDEFINED_ADDRESS !< Address of the object, if it is hard.
    character(:), allocatable :: name                        !< Its name.
    character(:), allocatable :: path                        !< The path it stands for, if it is soft.
+   integer(I8P)              :: order = -1_I8P              !< Its order of creation, if its group keeps it; -1 if not.
 endtype group_link
 
 type :: name_list
@@ -173,13 +175,15 @@ contains
    link%kind = LINK_NONE
    endsubroutine find_link
 
-   subroutine link_info(context, header, heap, tree, error)
+   subroutine link_info(context, header, heap, tree, error, is_ordered, largest)
    !< Return the heap and the B-tree of the links of a group, undefined if they are in its header.
    type(hdf5_context),  intent(in)         :: context !< The file.
    type(object_header), intent(in), target :: header  !< Header of the group.
    integer(I8P),        intent(out)        :: heap    !< Address of the heap.
    integer(I8P),        intent(out)        :: tree    !< Address of the B-tree.
    type(hdf5_error),    intent(inout)      :: error   !< The error.
+   logical,             intent(out), optional :: is_ordered !< The group keeps the order of creation of its links.
+   integer(I8P),        intent(out), optional :: largest    !< The largest order of creation given, -1 if none.
    type(byte_cursor)                       :: c       !< Reader of the message.
    integer(I8P)                            :: version !< Its version.
    integer(I8P)                            :: flags   !< Its flags.
@@ -187,12 +191,21 @@ contains
 
    heap = UNDEFINED_ADDRESS
    tree = UNDEFINED_ADDRESS
+   if (present(is_ordered)) is_ordered = .false.
+   if (present(largest)) largest = -1_I8P
    i = header%find(MESSAGE_LINK_INFO)
    if (i == 0_I4P) return
    call header%cursor(i, c)
    version = c%get(1)
    flags = c%get(1)
-   if (btest(flags, 0)) call c%skip(8_I8P) ! largest creation index
+   if (present(is_ordered)) is_ordered = btest(flags, 0)
+   if (btest(flags, 0)) then ! the largest order of creation given
+      if (present(largest)) then
+         largest = c%get(8)
+      else
+         call c%skip(8_I8P)
+      endif
+   endif
    heap = c%get_address(context%osize)
    tree = c%get_address(context%osize)
    if (version /= 0_I8P .or. c%short) call error%set(HDF5_ERROR_FORMAT, 'damaged file: the links of the group at address '// &
@@ -213,7 +226,8 @@ contains
    flags = c%get(1)
    link%kind = LINK_HARD
    if (btest(flags, 3)) link%kind = int(c%get(1), I4P)
-   if (btest(flags, 2)) call c%skip(8_I8P) ! creation order
+   link%order = -1_I8P
+   if (btest(flags, 2)) link%order = c%get(8) ! creation order
    if (btest(flags, 4)) call c%skip(1_I8P) ! character set
    n = c%get(int(ishft(1_I8P, iand(flags, 3_I8P)), I4P))
    link%name = c%get_text(n)
@@ -587,6 +601,7 @@ contains
          grown(i)%address = links(i)%address
          grown(i)%name = links(i)%name
          grown(i)%path = links(i)%path
+         grown(i)%order = links(i)%order
       enddo
       call move_alloc(from=grown, to=links)
    endif
@@ -606,6 +621,7 @@ contains
             grown(k)%address = links(k)%address
             grown(k)%name = links(k)%name
             grown(k)%path = links(k)%path
+            grown(k)%order = links(k)%order
          enddo
          call move_alloc(from=grown, to=links)
       endif
@@ -614,6 +630,7 @@ contains
       links(found)%address = link%address
       links(found)%name = link%name
       links(found)%path = link%path
+      links(found)%order = link%order
       endsubroutine add_link
    endsubroutine group_links
 

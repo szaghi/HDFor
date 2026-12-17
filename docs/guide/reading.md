@@ -22,7 +22,7 @@ call file%close
 | `open(filename)` | opens a file that exists, to read it |
 | `close()` | closes it |
 | `has(path)` | true if there is an object at the path |
-| `names(path, list)` | the names of what a group holds, sorted |
+| `names(path, list)` | the names of what a group holds, sorted; with `order='creation'`, in the order they were made |
 | `kind_of(path)` | what is there: `group`, a kind such as `R8P`, `text`, the name of what HDFor does not read, or blank for nothing |
 | `dims(path, list)` | the dimensions of a dataset |
 | `read(path, x)` | reads a dataset into a variable of its kind and shape |

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Write the reference HDF5 files of the tests, src/tests/files/*.h5, and that of the documentation, with h5py.
 
-Usage: build/judges/h5py-3.16/bin/python scripts/make_files.py [grow]   (the environment is made by scripts/judge.py;
-       grow: only chunks_grow.h5)
+Usage: build/judges/h5py-3.16/bin/python scripts/make_files.py [grow|ordered]   (the environment is made by
+       scripts/judge.py; grow: only chunks_grow.h5; ordered: only ordered.h5)
 
 One file for each bound of the file format (h5py's libver): superblocks 0, 2 and 3. All hold the same objects:
 
@@ -275,6 +275,27 @@ def grow_file() -> None:
         fill_grow(f)
 
 
+ORDER = ["zeta", "alpha", "mu", "beta", "omega", "delta"]  # names made in this order: not that of the names
+
+
+def fill_ordered(f: h5py.File) -> None:
+    """Groups that keep the order their links are made in: compact (6 links) and dense (40), and one that does not."""
+    compact = f.create_group("compact", track_order=True)
+    for i, name in enumerate(ORDER):
+        compact.create_dataset(name, data=np.int32(i))
+    compact["soft"] = h5py.SoftLink("/compact/alpha")
+    dense = f.create_group("dense", track_order=True)
+    for i in range(40):
+        dense.create_dataset(f"n{(37 * i) % 40:02d}", data=np.int32(i))  # made in an order that is not that of the names
+    f.create_group("plain", track_order=False).create_dataset("x", data=np.int32(0))
+
+
+def ordered_file() -> None:
+    """Write the reference file of the groups that keep the order of creation, alone: the other files stay as they are."""
+    with h5py.File(FILES / "ordered.h5", "w", libver=BOUNDS["superblock3"], track_order=True) as f:
+        fill_ordered(f)
+
+
 def main() -> None:
     """Write every reference file."""
     documentation_file()
@@ -284,6 +305,7 @@ def main() -> None:
     with h5py.File(FILES / "chunks_limits.h5", "w", libver=BOUNDS["superblock3"]) as f:
         fill_limits(f)
     grow_file()
+    ordered_file()
     for name, libver in BOUNDS.items():
         path = FILES / f"{name}.h5"
         with h5py.File(path, "w", libver=libver) as f:
@@ -298,4 +320,9 @@ def main() -> None:
 if __name__ == "__main__":
     import sys
 
-    grow_file() if sys.argv[1:] == ["grow"] else main()
+    if sys.argv[1:] == ["grow"]:
+        grow_file()
+    elif sys.argv[1:] == ["ordered"]:
+        ordered_file()
+    else:
+        main()

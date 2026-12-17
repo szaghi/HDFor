@@ -21,7 +21,7 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | Method | While | What it does |
 |---|---|---|
 | `open(filename, error, action)` | closed | opens a file that exists, to read it; with `action='readwrite'`, to add to it ([Changing a file](/guide/writing#changing-a-file)) |
-| `create(filename, error, store)` | closed | creates a file, or replaces it, to write it; with `store=mpi_store(comm)`, by every rank of `comm` ([Parallel files](/guide/parallel)) |
+| `create(filename, error, store, track_order)` | closed | creates a file, or replaces it, to write it; with `store=mpi_store(comm)`, by every rank of `comm` ([Parallel files](/guide/parallel)); with `track_order=.true.`, its groups keep the order of creation ([The order of creation](/guide/writing#the-order-of-creation)) |
 | `close(error)` | any | closes the file; not an error if it is closed |
 | `flush(error)` | writing | makes readable what was written so far |
 | `write(path, x, attribute, compression, error)` | writing | writes a dataset, or an attribute |
@@ -38,7 +38,7 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | `read(d, x, error, start, count, stride)` | reading | reads a box of a dataset through its handle `d` ([Parts of a dataset](/guide/reading#parts-of-a-dataset)) |
 | `read(path, x, attribute, error)` | reading | reads into a variable of the same kind and shape |
 | `read_allocatable(path, x, attribute, error)` | reading | reads into an allocatable variable |
-| `names(path, list, error)` | reading | the names of what a group holds, sorted |
+| `names(path, list, error, order)` | reading | the names of what a group holds, sorted; `order='creation'`: in the order they were made, if the group keeps it |
 | `attribute_names(path, list, error)` | reading | the names of the attributes of an object, sorted |
 | `dims(path, list, attribute, error)` | reading | the dimensions, the fastest first |
 | `has(path, attribute)` | reading | true if it is there |

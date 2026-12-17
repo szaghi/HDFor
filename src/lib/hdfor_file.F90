@@ -15,7 +15,7 @@ use hdfor_error, only : conclude, hdf5_error, text_of, HDF5_ERROR_ARGUMENT, HDF5
                         HDF5_ERROR_NOT_FOUND, &
                         HDF5_ERROR_RANK, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE, HDF5_ERROR_UNSUPPORTED, HDF5_OK
 use hdfor_bytes, only : byte_writer, UNDEFINED_ADDRESS
-use hdfor_group, only : group_link, group_links, is_group, link_names, resolve, LINK_HARD, LINK_SOFT
+use hdfor_group, only : group_link, group_links, is_group, link_info, link_names, resolve, LINK_HARD, LINK_SOFT
 use hdfor_header, only : object_header, read_header, MESSAGE_CONTINUATION, MESSAGE_GROUP_INFO, MESSAGE_LAYOUT, &
                          MESSAGE_LINK, MESSAGE_LINK_INFO, MESSAGE_SYMBOL_TABLE
 use hdfor_selection, only : box_of, data_box
@@ -706,13 +706,15 @@ contains
    call conclude(failure, error)
    endsubroutine open
 
-   subroutine create(self, filename, error, store)
+   subroutine create(self, filename, error, store, track_order)
    !< Create a file, to write it. An old one of the same name is replaced. A file written by several ranks is created with the
    !< store of its ranks (`hdfor_mpi`), by every rank.
    class(hdf5_file),  intent(inout)         :: self     !< The file.
    character(*),      intent(in)            :: filename !< Its name.
    type(hdf5_error),  intent(out), optional :: error    !< The error.
    class(byte_store), intent(in),  optional :: store    !< Where the bytes go; a file of the system by default.
+   logical,           intent(in),  optional :: track_order !< The groups keep the order their links are made in (false by
+                                                           !< default): `names(..., order='creation')` lists them in it.
    type(hdf5_error)                         :: failure  !< The error, local var.
 
    call self%close(failure)
@@ -723,6 +725,7 @@ contains
    endif
    call self%writer%store%create(filename, failure)
    call self%writer%start
+   if (present(track_order)) self%writer%nodes(1)%is_ordered = track_order
    self%state = WRITING
    opened = opened + 1_I8P
    self%serial = opened
@@ -1110,6 +1113,9 @@ contains
    type(object_header), target      :: header   !< Its header.
    type(group_link), allocatable    :: links(:) !< Its links, if it is a group.
    type(byte_writer)                :: kept     !< The messages kept.
+   integer(I8P)                     :: heap, tree !< Where its links are, not used.
+   integer(I8P)                     :: largest  !< The largest order of creation of its links.
+   logical                          :: is_ordered !< It keeps the order of creation of its links.
    integer(I4P)                     :: j, k     !< Counters.
    logical                          :: is_group_ !< It is a group.
 
@@ -1123,7 +1129,10 @@ contains
    is_group_ = .false.
    if (.not.error%failed()) then
       is_group_ = is_group(header)
-      if (is_group_) call group_links(self%context, header, links, error)
+      is_ordered = .false.
+      largest = -1_I8P
+      if (is_group_) call link_info(self%context, header, heap, tree, error, is_ordered, largest)
+      if (is_group_ .and. .not.error%failed()) call group_links(self%context, header, links, error)
    endif
    call move_alloc(from=self%context%store, to=self%writer%store)
    if (error%failed()) return
@@ -1131,9 +1140,10 @@ contains
       do j = 1_I4P, size(links, kind=I4P)
          select case(links(j)%kind)
          case(LINK_HARD)
-            call self%writer%adopt(i, links(j)%name, 0_I4P, links(j)%address, '', k, error)
+            call self%writer%adopt(i, links(j)%name, 0_I4P, links(j)%address, '', k, error, links(j)%order)
          case(LINK_SOFT)
-            call self%writer%adopt(i, links(j)%name, 1_I4P, UNDEFINED_ADDRESS, links(j)%path, k, error)
+            call self%writer%adopt(i, links(j)%name, 1_I4P, UNDEFINED_ADDRESS, links(j)%path, k, error, &
+                                   links(j)%order)
          case default
             call error%set(HDF5_ERROR_UNSUPPORTED, 'a group with an external link: it is not changed ('// &
                            links(j)%name//')')
@@ -1152,7 +1162,7 @@ contains
          if (m%n > 0_I8P) call kept%put_bytes(header%bytes%b(m%at+1:m%at+m%n), m%n)
       endassociate
    enddo
-   call self%writer%keep(i, kept, is_group_)
+   call self%writer%keep(i, kept, is_group_, is_ordered, largest + 1_I8P)
    endsubroutine load
 
    subroutine create_group(self, path, error)
@@ -1353,18 +1363,32 @@ contains
    call conclude(failure, error)
    endsubroutine file_attribute_names
 
-   subroutine names(self, path, list, error)
-   !< Return the names of what a group holds, sorted.
+   subroutine names(self, path, list, error, order)
+   !< Return the names of what a group holds, sorted; with `order='creation'`, in the order they were made, if the group keeps it.
    class(hdf5_file),          intent(inout)         :: self    !< The file.
    character(*),              intent(in)            :: path    !< Path of the group.
    character(:), allocatable, intent(out)           :: list(:) !< The names.
    type(hdf5_error),          intent(out), optional :: error   !< The error.
+   character(*),              intent(in),  optional :: order   !< 'name' (the default) or 'creation'.
    type(object_header), target                      :: header  !< Header of the group.
    type(hdf5_error)                                 :: failure !< The error, local var.
+   logical                                          :: by_creation !< In the order of creation.
 
-   call self%locate(path, header, failure)
+   by_creation = .false.
+   if (present(order)) then
+      select case(trim(order))
+      case('name')
+      case('creation')
+         by_creation = .true.
+      case default
+         call failure%set(HDF5_ERROR_ARGUMENT, "an order is 'name' or 'creation', not '"//trim(order)//"'")
+      endselect
+   endif
+   if (.not.failure%failed()) call self%locate(path, header, failure)
    if (.not.failure%failed()) then
-      if (is_group(header)) then
+      if (is_group(header) .and. by_creation) then
+         call names_by_creation(self%context, header, list, failure)
+      elseif (is_group(header)) then
          call link_names(self%context, header, list, failure)
       else
          call failure%set(HDF5_ERROR_NOT_FOUND, 'not a group: '//trim(path))
@@ -1373,6 +1397,45 @@ contains
    if (.not.allocated(list)) allocate(character(1) :: list(0))
    call conclude(failure, error)
    endsubroutine names
+
+   subroutine names_by_creation(context, header, list, error)
+   !< Return the names of the links of a group in the order they were made; an error if the group does not keep it.
+   type(hdf5_context),        intent(inout)      :: context    !< The file.
+   type(object_header),       intent(in), target :: header     !< Header of the group.
+   character(:), allocatable, intent(out)        :: list(:)    !< The names.
+   type(hdf5_error),          intent(inout)      :: error      !< The error.
+   type(group_link), allocatable                 :: links(:)   !< The links.
+   integer(I4P), allocatable                     :: by(:)      !< The links, by order of creation.
+   integer(I8P)                                  :: heap, tree !< Where the links are, not used.
+   logical                                       :: is_ordered !< The group keeps the order.
+   integer(I4P)                                  :: longest    !< The longest name.
+   integer(I4P)                                  :: i, j, k    !< Counters.
+
+   call link_info(context, header, heap, tree, error, is_ordered)
+   if (error%failed()) return
+   if (.not.is_ordered) then
+      call error%set(HDF5_ERROR_UNSUPPORTED, 'the group does not keep the order its links were made in')
+      return
+   endif
+   call group_links(context, header, links, error)
+   if (error%failed()) return
+   allocate(by(size(links)))
+   longest = 1_I4P
+   do i = 1_I4P, size(links, kind=I4P) ! insertion: the links come almost in order
+      longest = max(longest, len(links(i)%name, kind=I4P))
+      k = i
+      do j = i - 1_I4P, 1_I4P, -1_I4P
+         if (links(by(j))%order <= links(i)%order) exit
+         by(j+1) = by(j)
+         k = j
+      enddo
+      by(k) = i
+   enddo
+   allocate(character(longest) :: list(size(links)))
+   do i = 1_I4P, size(links, kind=I4P)
+      list(i) = links(by(i))%name
+   enddo
+   endsubroutine names_by_creation
 
    ! text
    subroutine prepare_text(self, path, rank, source, texts, error, attribute)

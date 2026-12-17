@@ -10,7 +10,7 @@ checks that each has exactly one row here:
 python3 scripts/check_api_map.py --hdf5 /path/to/hdf5 --vtkfortran /path/to/VTKFortran
 ```
 
-642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **134** have a call today, **170** come with a step, **338** have none.
+642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **138** have a call today, **166** come with a step, **338** have none.
 
 ## How HDFor's calls are shaped
 
@@ -479,18 +479,18 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pmodify_filter_f` | `compression=`, `filters=` | step 4.3 | the filters HDFor has, chosen by keyword; `f%compression(d)` |
 | `h5premove_filter_f` | `compression=`, `filters=` | step 4.3 | the filters HDFor has, chosen by keyword; `f%compression(d)` |
 | `h5pget_attr_phase_change_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
-| `h5pset_attr_creation_order_f` | always on | step 2.5 | creation order kept for every group and object HDFor writes |
+| `h5pset_attr_creation_order_f` | `f%attribute_names(path, list, order='creation')` | step 6.3 | the order of creation of attributes, with that of the objects |
 | `h5pset_shared_mesg_nindexes_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
 | `h5pset_shared_mesg_index_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
-| `h5pget_attr_creation_order_f` | always on | step 2.5 | creation order kept for every group and object HDFor writes |
+| `h5pget_attr_creation_order_f` | `f%attribute_names(path, list, order='creation')` | step 6.3 | the order of creation of attributes, with that of the objects |
 | `h5pget_libver_bounds_f` | `layout=` of `create` | step 4.5 | the format's versions and sizes, chosen per file |
 | `h5pset_libver_bounds_f` | `layout=` of `create` | step 4.5 | the format's versions and sizes, chosen per file |
-| `h5pset_link_creation_order_f` | always on | step 2.5 | creation order kept for every group and object HDFor writes |
+| `h5pset_link_creation_order_f` | `f%create(name, track_order=.true.)` | today | for every group of the file; the groups of a file changed keep theirs |
 | `h5pget_link_phase_change_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
 | `h5pget_obj_track_times_f` | — | none | HDFor writes no times: the same data give the same bytes |
 | `h5pset_obj_track_times_f` | — | none | HDFor writes no times: the same data give the same bytes |
 | `h5pset_create_inter_group_f` | always on | today | writing at a path creates its groups |
-| `h5pget_link_creation_order_f` | always on | step 2.5 | creation order kept for every group and object HDFor writes |
+| `h5pget_link_creation_order_f` | `f%create(name, track_order=.true.)` | today | for every group of the file; the groups of a file changed keep theirs |
 | `h5pset_char_encoding_f` | `encoding=` | step 2.6 |  |
 | `h5pget_char_encoding_f` | `encoding=` | step 2.6 |  |
 | `h5pset_copy_object_f` | keywords of `f%copy` | step 2.5 |  |
@@ -762,7 +762,7 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 | `H5Gopen2` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
 | `H5Lcreate_soft` | `f%link(path, target)` | today |  |
 | `H5Lexists` | `f%has(path)` | today |  |
-| `H5Lget_name_by_idx` | `f%names(path)` | step 2.5 | in creation order |
+| `H5Lget_name_by_idx` | `f%names(path, list, order='creation')` | today | every name, in the order of creation or by name |
 | `H5Lget_val` | `f%link_target(path, target)` | today |  |
 | `H5Ocopy` | `f%copy(path, to)` | step 2.5 |  |
 | `H5P_CLS_DATASET_CREATE_ID_g` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
@@ -773,7 +773,7 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 | `H5Pget_layout` | — | step 2.8 | as `H5Dget_create_plist` |
 | `H5Pset_chunk` | — | none | HDFor chooses the chunks: about 1 MB, 64 kB for a dataset that grows; the reader takes any |
 | `H5Pset_deflate` | `f%write(path, x, compression=level)` | today |  |
-| `H5Pset_link_creation_order` | always on | step 2.5 |  |
+| `H5Pset_link_creation_order` | `f%create(name, track_order=.true.)` | today | for every group of the file |
 | `H5Sclose` | — | none | a dataspace is the shape of the Fortran array, or `dims=`; HDFor has no dataspace object |
 | `H5Screate` | — | none | a dataspace is the shape of the Fortran array, or `dims=`; HDFor has no dataspace object |
 | `H5Screate_simple` | — | none | a dataspace is the shape of the Fortran array, or `dims=`; HDFor has no dataspace object |

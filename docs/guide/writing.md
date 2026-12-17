@@ -110,6 +110,18 @@ anywhere yet; the groups above the name are made. Every reader follows it, HDFor
 call f%link('/latest/pressure', '/steps/step_200/pressure', error)
 ```
 
+## The order of creation
+
+A file created with `track_order=.true.` has groups that keep the order their links are made in, as h5py's
+`track_order=True` does; `names(path, list, error, order='creation')` lists them in it, and so do h5py and `h5dump -q
+creation_order`. The groups of a file changed keep it if they had it, those of the library too.
+
+```fortran
+call f%create('run.h5', error, track_order=.true.)
+...
+call f%names('/steps', list, error, order='creation')   ! the steps in the order they were written
+```
+
 ## Changing a file
 
 A file that exists, written by HDFor or by the HDF5 library, is opened with `action='readwrite'` to add to it: groups, datasets,
