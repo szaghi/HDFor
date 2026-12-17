@@ -44,10 +44,16 @@ metadata. A compressed dataset must be written by the `flush` or `close` that fo
 
 ## Errors
 
-An error on one rank, a write by a rank that does not own the dataset for one, is returned to that rank at once. At the
-next `flush` or `close` every rank gets an error, and the file is not finished: no rank waits for another. The same
-happens when the ranks have not declared the same: the ranks compare a hash of what they declared before anything is
-written. A file that is not finished has no superblock, and no HDF5 tool takes it for a good one.
+An error is returned at once to the rank that made it. What it does to the file depends on what failed, not on the
+number of ranks:
+
+- a write refused before any byte is written (a rank that does not own the dataset, another kind or shape) leaves the
+  file sound: the rank has the error, and may write again; a dataset never written reads as zeros;
+- a write that fails while writing (the disk full), and a declaration refused or different on one rank (the ranks compare a
+  hash of what they declared before anything is written), leave the file not finished: at the next `flush` or `close`
+  every rank gets an error, and no rank waits for another.
+
+A file that is not finished has no superblock, and no HDF5 tool takes it for a good one.
 
 The writes of rank 0 at `flush` and `close` can fail too, the disk full: the ranks agree again once the metadata are
 written, once they are in the file, and after the superblock, so that every rank gets the error and the superblock is
@@ -76,8 +82,8 @@ Intel MPI:
 - the file of all the ranks holds, value by value and bit by bit, what each rank writes in a file of its own, and every
   judge reads it (h5py with HDF5 1.14 and 2.0, pyfive);
 - a rank with nothing to write is accepted;
-- a write by a rank that does not own the dataset, and a declaration that differs on one rank, are an error on every
-  rank, in 20 runs of 20, the slowest in 1.5 s;
+- a write by a rank that does not own the dataset is refused on that rank and leaves the file sound; a declaration that
+  differs on one rank is an error on every rank, in 20 runs of 20, the slowest in 1.5 s;
 - with `HDFOR_TEST_LARGE=1`, a file of 4.8 GB, 18 datasets of 256 MiB: every value read back, and the peak memory of a
   rank below two datasets, its array and the MPI library: no copy.
 

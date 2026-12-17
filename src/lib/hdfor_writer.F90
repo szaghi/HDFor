@@ -12,7 +12,7 @@ use hdfor_bytes, only : byte_writer, is_host_little, swap_bytes, to_i1p, UNDEFIN
 use hdfor_checksum, only : lookup3
 use hdfor_datatype, only : data_shape, element_type, encode_shape, encode_type, RANK_MAX
 use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_ARGUMENT, HDF5_ERROR_EXISTS, HDF5_ERROR_KIND, HDF5_ERROR_NOT_FOUND, &
-                        HDF5_ERROR_SHAPE, HDF5_ERROR_STATE
+                        HDF5_ERROR_IO, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE
 use hdfor_filter, only : apply_filters, encode_filters
 use hdfor_group, only : first_name, hash_of_name, is_before
 use hdfor_header, only : MESSAGE_ATTRIBUTE, MESSAGE_DATASPACE, MESSAGE_DATATYPE, MESSAGE_FILL, MESSAGE_FILTERS, &
@@ -97,7 +97,7 @@ type :: hdf5_writer
    integer(I4P)                   :: nodes_number = 0_I4P !< Groups and datasets.
    type(writer_node), allocatable :: nodes(:)    !< The groups and datasets, a group before what it holds.
    integer(I4P), allocatable      :: table(:)    !< Hash table of the nodes, by parent and name.
-   logical                        :: is_broken = .false. !< A write has failed on this rank.
+   logical                        :: is_broken = .false. !< A declaration was refused, or a write failed while writing.
    logical                        :: is_abandoned = .false. !< The program gave the file up, on this rank.
    integer(I8P)                   :: mark = 0_I8P !< Hash of what was declared so far: groups, datasets, attributes.
    contains
@@ -800,9 +800,11 @@ contains
    if (.not.allocated(self%store)) return ! no file being written: the caller has its error
    if (self%is_abandoned .and. .not.error%failed()) call error%set(HDF5_ERROR_STATE, 'the file is abandoned: it is not '// &
                                                                    'finished')
+   if (self%is_broken .and. .not.error%failed()) call error%set(HDF5_ERROR_STATE, 'a declaration was refused, or a '// &
+                                                                'write failed while writing: the file is not finished')
+   call self%store%agree(error%failed(), error) ! on any rank: the file is not finished, on every rank
+   if (error%failed()) return
    if (self%store%ranks() > 1_I4P) then
-      call self%store%agree(self%is_broken .or. error%failed(), error)
-      if (error%failed()) return
       ! the ranks declared the same if each byte of the hash is the same on all: (sum b)^2 = ranks * sum b^2
       b = [(iand(ishft(self%mark, -8 * k), 255_I8P), k=0, 3)]
       s = self%store%total_I8P([b, b * b])
@@ -1412,20 +1414,20 @@ contains
             enddo
             call self%check_declared(node, path, element, shape_, error, compression)
          endif
-         if (.not.error%failed() .and. shape_%n > 0_I8P) then
+         if (error%failed()) return ! refused before any byte: the file stays sound, the caller has the error
+         if (shape_%n > 0_I8P) then
             call self%store%select_writer(self%store%rank())
             call self%store%write_I1P(self%nodes(node)%data, bytes, size(bytes, kind=I8P), error)
             call self%store%select_writer(0_I4P)
          endif
          self%nodes(node)%is_written = .not.error%failed()
-         if (error%failed()) self%is_broken = .true.
+         if (error%failed()) self%is_broken = .true. ! failed while writing
          return
       endif
    endif
    if (self%store%ranks() > 1_I4P) then
       call error%set(HDF5_ERROR_STATE, 'declare '//trim(path)//' on every rank before its texts are written: '// &
                      'the file is written by several ranks')
-      self%is_broken = .true.
       return
    endif
    if (is_chunked(shape_, compression)) then
@@ -1437,11 +1439,15 @@ contains
          data(1:held*element%n) = bytes(first*element%n+1:(first+held)*element%n)
          data(held*element%n+1:) = 0_I1P
          call self%put_chunk(plan, i, data, element%n, compression, packed, error)
+         if (error%failed()) exit
       enddo
-      call self%end_chunks(node, plan, error)
+      if (.not.error%failed()) call self%end_chunks(node, plan, error)
+      if (error%failed()) self%is_broken = .true. ! failed while writing
    else
       call add_piece(self, path, element, shape_, address, error)
+      if (error%failed()) return ! refused: nothing added
       call self%store%write_I1P(address, bytes, size(bytes, kind=I8P), error)
+      if (error%failed()) self%is_broken = .true. ! failed while writing
    endif
    endsubroutine writer_write_text
 #define KIND_NAME 'I1P'

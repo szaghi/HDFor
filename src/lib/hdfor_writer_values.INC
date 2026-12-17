@@ -45,10 +45,7 @@
    if (node > 0_I4P) then
       if (self%nodes(node)%is_declared) then ! its place is known: the data go there, or wait compressed
          call self%check_declared(node, path, element, shape_, error, compression)
-         if (error%failed()) then
-            self%is_broken = .true.
-            return
-         endif
+         if (error%failed()) return ! refused before any byte: the file stays sound, the caller has the error
          if (self%nodes(node)%level > 0_I4P) then
             plan = self%nodes(node)%plan
             allocate(y(plan%elements), bytes(plan%elements*element%n), packed(plan%elements*element%n+4))
@@ -82,7 +79,6 @@
    if (self%store%ranks() > 1_I4P) then
       call error%set(HDF5_ERROR_STATE, 'declare '//trim(path)//' on every rank before its data are written: '// &
                      'the file is written by several ranks')
-      self%is_broken = .true.
       return
    endif
    if (is_chunked(shape_, compression)) then
@@ -98,9 +94,10 @@
             bytes((i-1)*element%n+1:i*element%n) = transfer(y(i:i), bytes(1:0), int(element%n, I4P))
          enddo
          call self%put_chunk(plan, c, bytes, element%n, compression, packed, error)
-         if (error%failed()) return
+         if (error%failed()) exit
       enddo
-      call self%end_chunks(node, plan, error)
+      if (.not.error%failed()) call self%end_chunks(node, plan, error)
+      if (error%failed()) self%is_broken = .true. ! failed while writing: the dataset is in the file, its data are not
       return
    endif
    call add_piece(self, path, element, shape_, address, error)
@@ -113,6 +110,7 @@
       call swap_bytes(y, n)
       call self%store%STORE_WRITE(address, y, n, error)
    endif
+   if (error%failed()) self%is_broken = .true. ! failed while writing: the dataset is in the file, its data are not
    endsubroutine WRITER_WRITE
 #undef KIND_NAME
 #undef VARTYPE

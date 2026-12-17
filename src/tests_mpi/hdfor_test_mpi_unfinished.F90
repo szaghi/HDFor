@@ -5,7 +5,7 @@ module hdfor_test_mpi_unfinished_store
 !< store it is given.
 use hdfor, only : hdf5_error, HDF5_ERROR_IO
 use hdfor_mpi, only : mpi_store
-use penf, only : I1P, I4P, I8P
+use penf, only : I1P, I4P, I8P, R8P
 implicit none
 private
 public :: full_disk
@@ -19,6 +19,7 @@ type, extends(mpi_store) :: full_disk
    !< The store of the ranks on a disk that fills up.
    contains
       procedure, pass(self) :: write_I1P => full_write_I1P !< Write bytes, unless the disk is full.
+      procedure, pass(self) :: write_R8P => full_write_R8P !< Write reals, unless the disk is full.
 endtype full_disk
 
 contains
@@ -36,6 +37,21 @@ contains
    endif
    call self%mpi_store%write_I1P(position, x, n, error)
    endsubroutine full_write_I1P
+
+   subroutine full_write_R8P(self, position, x, n, error)
+   !< Write reals, unless the disk is full.
+   class(full_disk), intent(inout) :: self     !< The store.
+   integer(I8P),     intent(in)    :: position !< Byte of the first one, from 0.
+   integer(I8P),     intent(in)    :: n        !< How many.
+   real(R8P),        intent(in)    :: x(n)     !< The reals.
+   type(hdf5_error), intent(inout) :: error    !< The error.
+
+   if (self%rank() == 0_I4P .and. (position + 8_I8P * n > limit)) then
+      call error%set(HDF5_ERROR_IO, 'no space left on the device (test)')
+      return
+   endif
+   call self%mpi_store%write_R8P(position, x, n, error)
+   endsubroutine full_write_R8P
 endmodule hdfor_test_mpi_unfinished_store
 
 program hdfor_test_mpi_unfinished
@@ -69,6 +85,8 @@ call test_full(.true., 'hdfor_written_mpi_unfinished_close.h5')
 call test_full(.false., 'hdfor_written_mpi_unfinished_flush.h5')
 call test_superblock('hdfor_written_mpi_unfinished_superblock.h5')
 call test_abandon('hdfor_written_mpi_unfinished_abandon.h5')
+call test_full_at_data('hdfor_written_mpi_unfinished_data.h5')
+call test_refused('hdfor_written_mpi_unfinished_refused.h5')
 call test_text('hdfor_written_mpi_unfinished_text.h5')
 call MPI_Allreduce(failures, all_failures, 1, MPI_INTEGER, MPI_SUM, MPI_COMM_WORLD)
 if (me == 0 .and. all_failures == 0) print '(A,I0,A,I0,A)', 'hdfor_test_mpi_unfinished: ok (', checks, ' checks, ', ranks, &
@@ -191,6 +209,51 @@ contains
    call delete(filename)
    endsubroutine test_abandon
 
+   subroutine test_full_at_data(filename)
+   !< The disk is full on rank 0 when it writes its data: its write fails while writing, and close fails on every rank.
+   character(*), intent(in) :: filename !< The file.
+   type(hdf5_file)          :: f        !< The file.
+   type(hdf5_error)         :: error    !< The error.
+   real(R8P)                :: x(1000)  !< The data.
+   integer(I4P)             :: r        !< Counter.
+   character(8)             :: name     !< Name of a dataset.
+
+   limit = 1000_I8P ! no dataset of rank 0 fits
+   call f%create(filename, error, store=disk())
+   do r = 0, ranks - 1
+      write(name, '(A,I0)') '/rank_', r
+      call f%declare(trim(name), 0._R8P, [1000_I8P], error, owner=r)
+   enddo
+   x = 1._R8P
+   write(name, '(A,I0)') '/rank_', me
+   call f%write(trim(name), x, error)
+   if (me == 0) call check(error%code == HDF5_ERROR_IO, 'full at data: the write of rank 0 fails: '//trim(error%message))
+   call f%close(error)
+   call check(error%failed(), 'full at data: close fails on every rank')
+   call check(.not.signed(filename), 'full at data: no signature')
+   limit = huge(1_I8P)
+   call delete(filename)
+   endsubroutine test_full_at_data
+
+   subroutine test_refused(filename)
+   !< A write refused before any byte, on the last rank (another shape): the file stays sound on every rank.
+   character(*), intent(in) :: filename !< The file.
+   type(hdf5_file)          :: f        !< The file.
+   type(hdf5_error)         :: error    !< The error.
+
+   call f%create(filename, error, store=mpi_store(MPI_COMM_WORLD%MPI_VAL))
+   call write_data(f)
+   call f%declare('/late', 0._R8P, [5_I8P], error, owner=ranks - 1)
+   if (me == ranks - 1) then
+      call f%write('/late', [1._R8P, 2._R8P], error)
+      call check(error%code == HDF5_ERROR_SHAPE, 'refused: another shape: '//trim(error%message))
+   endif
+   call f%close(error)
+   call check(.not.error%failed(), 'refused: close succeeds on every rank: '//trim(error%message))
+   call check(signed(filename), 'refused: a good file')
+   call delete(filename)
+   endsubroutine test_refused
+
    subroutine test_text(filename)
    !< Text declared by every rank, written by its owner, the last rank; text not declared, refused.
    character(*), intent(in) :: filename !< The file.
@@ -221,7 +284,7 @@ contains
    call f%write('/names', [character(12) :: 'block'], error)
    call check(error%code == HDF5_ERROR_STATE, 'text not declared, refused: '//trim(error%message))
    call f%close(error)
-   call check(error%failed(), 'text not declared: close fails on every rank')
+   call check(.not.error%failed(), 'text not declared: refused before any byte, close succeeds: '//trim(error%message))
    call delete(filename)
    endsubroutine test_text
 endprogram hdfor_test_mpi_unfinished

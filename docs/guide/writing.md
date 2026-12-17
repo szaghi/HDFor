@@ -39,8 +39,9 @@ takes any kind and rank; with its name and shape it must fit in 64 kB, and a lar
 killed: it holds exactly what was there at the last `flush`. The program goes on writing after it, and each `flush` leaves behind the
 metadata of the one before, about 150 bytes for each dataset: one after every time step is fine, one after every dataset is not.
 
-A file that cannot be finished, the disk full or the program's own failure told with `abandon`, does not get its superblock:
-`flush` or `close` returns the error, and no reader takes the file for a good one.
+A file that cannot be finished, a write failed while writing (the disk full) or the program's own failure told with
+`abandon`, does not get its superblock: `flush` or `close` returns the error, and no reader takes the file for a good one. A
+write refused before any byte is written (another kind or shape) only returns its error: the file stays sound.
 
 ## Declaring a dataset before its data
 

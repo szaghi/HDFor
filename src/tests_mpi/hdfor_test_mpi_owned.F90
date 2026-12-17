@@ -170,7 +170,7 @@ contains
    endsubroutine test_owned
 
    subroutine test_wrong_owner(filename)
-   !< A rank writes a dataset it does not own: an error there, and an error on every rank at `close`, within 10 s.
+   !< A rank writes a dataset it does not own: refused there, before any byte; the file stays sound, and `close` succeeds.
    character(*), intent(in) :: filename !< Name of the file.
    type(hdf5_file)          :: f        !< The file.
    type(hdf5_error)         :: error    !< The error.
@@ -187,7 +187,7 @@ contains
    endif
    if (me == 1) call f%write('/x', x, error)
    call f%close(error)
-   call check(error%failed(), filename//': close fails on every rank when one rank has failed')
+   call check(error%code == HDF5_OK, filename//': a write refused leaves the file sound: '//trim(error%message))
    call check(MPI_Wtime() - start < 10._R8P, filename//': within 10 s')
    call delete(filename)
    endsubroutine test_wrong_owner

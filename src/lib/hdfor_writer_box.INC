@@ -30,16 +30,14 @@
    integer(I8P)                      :: long      !< Elements of a chunk along it.
    integer(I8P)                      :: parts     !< Chunks along it.
    integer(I8P)                      :: elements  !< Elements of a chunk.
+   integer(I8P)                      :: done      !< Elements written so far.
    integer(I8P)                      :: e         !< Counter.
    integer(I4P)                      :: r         !< Rank.
    integer(I4P)                      :: k         !< Counter.
 
    width = storage_size(x, kind=I8P) / 8_I8P
    call self%check_box(i, path, KIND_NAME, width, error)
-   if (error%failed()) then
-      self%is_broken = .true.
-      return
-   endif
+   if (error%failed()) return ! refused before any byte: the file stays sound, the caller has the error
    self%nodes(i)%is_boxed = .true.
    if (box%n == 0_I8P) return
    r = box%rank
@@ -61,6 +59,7 @@
    endif
    j = 0_I8P
    to = 0_I8P
+   done = 0_I8P
    rows: do
       from = box%start(1)
       do k = 2_I4P, r
@@ -79,6 +78,7 @@
             enddo
          endif
          if (error%failed()) exit rows
+         done = done + m
       else ! in chunks: each element to its chunk
          do e = 1_I8P, m
             at = from + (e - 1_I8P) * box%stride(1)
@@ -102,6 +102,7 @@
             y(1) = x(to+e)
             if (.not.is_host_little()) call swap_bytes(y, 1_I8P)
             self%nodes(i)%held(c)%raw(p*width+1:(p+1)*width) = transfer(y, self%nodes(i)%held(c)%raw(1:0), int(width, I4P))
+            done = done + 1_I8P
             if (self%nodes(i)%held(c)%got(p+1) == 0_I1P) then
                self%nodes(i)%held(c)%got(p+1) = 1_I1P
                self%nodes(i)%held(c)%filled = self%nodes(i)%held(c)%filled + 1_I8P
@@ -125,7 +126,7 @@
       enddo
    enddo rows
    if (self%nodes(i)%level == 0_I4P) call self%store%select_writer(0_I4P)
-   if (error%failed()) self%is_broken = .true.
+   if (error%failed() .and. (done > 0_I8P .or. error%code == HDF5_ERROR_IO)) self%is_broken = .true. ! written in part
    endsubroutine WRITER_BOX
 #undef KIND_NAME
 #undef VARTYPE
