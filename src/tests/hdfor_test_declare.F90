@@ -194,9 +194,13 @@ contains
    type(hdf5_error)         :: error    !< The error.
    character(10)            :: names(3) !< The texts read back.
    character(:), allocatable :: title   !< A text read back.
+   character(:), allocatable :: mold    !< The model of the texts.
+   integer                   :: length  !< Their length less one.
 
    call f%create(filename, error)
-   call f%declare('/names', repeat(' ', 10), [3_I8P], error)
+   length = 9 + int(len(filename) / 1000) ! 9, but known only at run time
+   mold = repeat(' ', length + 1)         ! through a variable: nvfortran 26.9 gives repeat() in the call the length 1 (#3)
+   call f%declare('/names', mold, [3_I8P], error)
    call check(.not.error%failed(), 'text declared: '//trim(error%message))
    call f%declare('/title', 'model of 16 chars', [integer(I8P) ::], error)
    call check(.not.error%failed(), 'a single text declared: '//trim(error%message))

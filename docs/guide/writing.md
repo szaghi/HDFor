@@ -55,7 +55,9 @@ call f%write('/pressure', p, error)
 ```
 
 The data must have the kind and the shape declared, and are written once, whole or [by parts](#parts-of-a-dataset). Text is
-declared with a text as model: its length is that of the texts of the dataset, and shorter ones are padded with blanks. A dataset declared with `compression=` keeps its
+declared with a text as model: its length is that of the texts of the dataset, and shorter ones are padded with blanks. A
+length known only at run time goes through a variable, `mold = repeat(' ', length)`: nvfortran 26.9 gives `repeat(' ',
+length)` written in the call the length 1 (szaghi/HDFor#3). A dataset declared with `compression=` keeps its
 chunks, compressed, until `flush` or `close`; it must be written by then. A dataset declared and never written reads as zeros.
 
 It is how the ranks of an MPI program write [one file together](./parallel): every rank declares every dataset, in the same

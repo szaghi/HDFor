@@ -30,7 +30,9 @@ call f%close(error)                                         ! every rank
 - **The owner alone writes the data of a dataset**, once, when it likes, by MPI-IO, with no copy kept. A rank that owns
   nothing writes nothing. A dataset that is not declared cannot be written in a file of several ranks, text included:
   text is declared with a text as model, whose length is that of every text of the dataset
-  (`declare('/names', repeat(' ', 32), [n], error, owner=r)`).
+  (`declare('/names', repeat(' ', 32), [n], error, owner=r)`). With nvfortran 26.9 a model of a length known only at run
+  time goes as a variable: `mold = repeat(' ', length)`, then `declare(..., mold, ...)`; `repeat(' ', length)` given
+  directly arrives with length 1, and the writes that follow are refused (szaghi/HDFor#3).
 - **`create`, `flush` and `close` are collective**: every rank calls them. There the ranks agree first.
 - **Rank 0 writes the metadata**, at `flush` and `close`.
 

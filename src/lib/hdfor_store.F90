@@ -222,6 +222,10 @@ contains
    integer(I4P)                       :: iostat !< Status of the statement.
 
    if (.not.self%is_open) return
+   ! the bytes the runtime still holds go first, or are dropped if they cannot: nvfortran 26.9 frees twice a unit whose CLOSE
+   ! meets bytes it cannot write (a full disk), and the program aborts at its end (szaghi/HDFor#3, B3)
+   flush(self%unit, iostat=iostat)
+   if (iostat /= 0_I4P) call error%set(HDF5_ERROR_IO, 'cannot write '//trim(self%filename))
    close(self%unit, iostat=iostat)
    self%is_open = .false.
    if (iostat /= 0_I4P) call error%set(HDF5_ERROR_IO, 'cannot close '//trim(self%filename))
