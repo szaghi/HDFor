@@ -4,6 +4,23 @@ All notable changes to this project are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.6.0] — 2026-12-17
+### Added
+- Read numbers in another kind
+
+- Write integers unsigned
+
+- Read text of variable length
+
+- Write text of variable length, and UTF-8
+
+- **mpi**: Shared datasets
+
+
+### Documentation
+- Read the text Python writes, in the cookbook
+
+
 ## [0.5.0] — 2026-12-17
 ### Added
 - Open a file to add to it
