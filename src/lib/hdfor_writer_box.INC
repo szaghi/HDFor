@@ -24,7 +24,6 @@
    integer(I8P)                      :: part      !< Part of that dimension where it is.
    integer(I8P)                      :: c         !< Its chunk.
    integer(I8P)                      :: p         !< Elements of the chunk before it.
-   integer(I8P)                      :: first     !< Elements of the dataset before a chunk.
    integer(I8P)                      :: row_      !< Elements of the dimensions before the one divided in chunks.
    integer(I8P)                      :: along     !< Elements of the dimension divided.
    integer(I8P)                      :: long      !< Elements of a chunk along it.
@@ -46,11 +45,10 @@
       step(k) = step(k-1) * self%nodes(i)%shape%dims(k-1)
    enddo
    m = box%count(1)
-   if (self%nodes(i)%level == 0_I4P) then
+   if (.not.allocated(self%nodes(i)%held)) then ! in one piece
       allocate(row(m))
       call self%store%select_writer(self%store%rank())
    else
-      if (.not.allocated(self%nodes(i)%held)) allocate(self%nodes(i)%held(self%nodes(i)%plan%n))
       row_ = self%nodes(i)%plan%row
       along = self%nodes(i)%shape%dims(self%nodes(i)%plan%split)
       long = self%nodes(i)%plan%dims(self%nodes(i)%plan%split)
@@ -65,7 +63,7 @@
       do k = 2_I4P, r
          from = from + (box%start(k) + j(k) * box%stride(k)) * step(k)
       enddo
-      if (self%nodes(i)%level == 0_I4P) then ! in one piece: a row at once, or an element at once with a stride
+      if (.not.allocated(self%nodes(i)%held)) then ! in one piece: a row at once, or an element at once with a stride
          row = x(to+1:to+m)
          if (.not.is_host_little()) call swap_bytes(row, m)
          if (box%stride(1) == 1_I8P) then
@@ -87,7 +85,7 @@
             part = s / long
             c = (q / along) * parts + part + 1_I8P
             p = (s - part * long) * row_ + mod(at, row_)
-            if (allocated(self%nodes(i)%held(c)%b)) then
+            if (self%nodes(i)%held(c)%is_final) then
                call error%set(HDF5_ERROR_EXISTS, 'a box of '//trim(path)//' reaches a chunk that is complete and '// &
                               'compressed already')
                exit rows
@@ -97,12 +95,13 @@
                self%nodes(i)%held(c)%raw = 0_I1P
                self%nodes(i)%held(c)%got = 0_I1P
                self%nodes(i)%held(c)%filled = 0_I8P
-               call chunk_place(self%nodes(i)%plan, self%nodes(i)%shape%dims(1:r), c, first, self%nodes(i)%held(c)%need)
+               call self%chunk_need(i, c, self%nodes(i)%held(c)%need)
             endif
             y(1) = x(to+e)
             if (.not.is_host_little()) call swap_bytes(y, 1_I8P)
             self%nodes(i)%held(c)%raw(p*width+1:(p+1)*width) = transfer(y, self%nodes(i)%held(c)%raw(1:0), int(width, I4P))
             done = done + 1_I8P
+            self%nodes(i)%held(c)%is_dirty = .true.
             if (self%nodes(i)%held(c)%got(p+1) == 0_I1P) then
                self%nodes(i)%held(c)%got(p+1) = 1_I1P
                self%nodes(i)%held(c)%filled = self%nodes(i)%held(c)%filled + 1_I8P
@@ -125,7 +124,7 @@
          k = k + 1_I4P
       enddo
    enddo rows
-   if (self%nodes(i)%level == 0_I4P) call self%store%select_writer(0_I4P)
+   if (.not.allocated(self%nodes(i)%held)) call self%store%select_writer(0_I4P)
    if (error%failed() .and. (done > 0_I8P .or. error%code == HDF5_ERROR_IO)) self%is_broken = .true. ! written in part
    endsubroutine WRITER_BOX
 #undef KIND_NAME

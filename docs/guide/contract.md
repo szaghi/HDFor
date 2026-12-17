@@ -62,7 +62,7 @@ A group of at most 8 links is written with the links in its header; a larger one
 | Structure | Section | Read | Written |
 |---|---|---|---|
 | `dataspace 1 scalar`, `dataspace 1 simple` | IV.A.2.b | yes, up to rank 7 | no |
-| `dataspace 2 scalar`, `dataspace 2 simple` | IV.A.2.b | yes, up to rank 7 | yes |
+| `dataspace 2 scalar`, `dataspace 2 simple` | IV.A.2.b | yes, up to rank 7 | yes, with the dimensions it can grow to for a dataset that grows |
 | `dataspace 2 null` | IV.A.2.b | as a dataset without elements | no |
 | `datatype 1 integer`, `datatype 2 integer`, `datatype 3 integer` | IV.A.2.d | signed, of 1, 2, 4 and 8 bytes, either byte order | version 1, little-endian |
 | `datatype 1 real`, `datatype 2 real`, `datatype 3 real` | IV.A.2.d | IEEE, of 4 and 8 bytes, either byte order | version 1, little-endian |

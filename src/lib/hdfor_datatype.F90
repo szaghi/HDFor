@@ -33,6 +33,7 @@ type :: data_shape
    integer(I8P) :: most(RANK_MAX) = 1_I8P  !< What they can grow to, `UNDEFINED_ADDRESS` if without limit.
    integer(I8P) :: n = 1_I8P               !< Its elements.
    logical      :: is_null = .false.       !< It has no elements and no shape.
+   logical      :: has_most = .false.      !< What its dimensions can grow to is told (`most`): a dataset that grows.
 endtype data_shape
 contains
    subroutine decode_type(c, element, error)
@@ -219,10 +220,15 @@ contains
 
    call w%put(2_I8P, 1)
    call w%put(int(shape_%rank, I8P), 1)
-   call w%put(0_I8P, 1)
+   call w%put(merge(1_I8P, 0_I8P, shape_%has_most), 1) ! the dimensions it can grow to follow
    call w%put(int(min(1_I4P, shape_%rank), I8P), 1) ! scalar or simple
    do i = shape_%rank, 1_I4P, -1_I4P
       call w%put(shape_%dims(i), 8)
    enddo
+   if (shape_%has_most) then
+      do i = shape_%rank, 1_I4P, -1_I4P
+         call w%put(shape_%most(i), 8) ! all the bits set: without limit
+      enddo
+   endif
    endsubroutine encode_shape
 endmodule hdfor_datatype

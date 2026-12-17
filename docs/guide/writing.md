@@ -73,6 +73,32 @@ once. Compressed, its elements wait in their chunk until the chunk is complete, 
 box that reaches it again is an error. At `flush` or `close`, the chunks still incomplete are completed with zeros. A
 dataset written by parts is not written whole as well.
 
+## Datasets that grow
+
+A dataset declared with `max_dims` grows along its last dimension, up to `max_dims`, or without limit with
+`HDF5_UNLIMITED`: a time series, a step at a time. `append` adds to it a slice (an array of one dimension less) or as many
+slices as the last dimension of the array; `extend` makes it larger, and boxes fill the part grown.
+
+```fortran
+call f%declare('/temperature', 0._R8P, [nx, ny, 0_I8P], error, max_dims=[nx, ny, HDF5_UNLIMITED])
+d = f%dataset('/temperature')
+do step = 1, steps
+   ! ... the field t(nx,ny) of the step is computed ...
+   call f%append(d, t, error)
+   if (mod(step, 100) == 0) call f%flush(error)   ! readable up to here, even if the program is killed
+enddo
+```
+
+A dataset that grows is in chunks, compressed with `compression=` or not, of about 64 kB: a chunk goes to the file as soon as
+its last element is written. `flush` writes also a copy of each chunk filled in part, with zeros where nothing is written yet,
+and the index of the chunks again: after it the file is whole, as it was then, and the series goes on growing; the next copy
+of the chunk goes elsewhere, the file is never written over. Only the last dimension grows, and a text does not. In a file
+written by several ranks `extend` and `append` are called by every rank, with the same dimensions: they change the metadata;
+the owner's array is written.
+
+The datasets that grow are written as the HDF5 library of every version reads them (layout 3, chunks listed by a version 1
+B-tree); HDFor reads also those of the newer format, listed by an extensible array or a version 2 B-tree.
+
 ## What is in the file
 
 The data go to the file as they come, each dataset one piece, aligned to 8 bytes, little-endian. The metadata (names, kinds,

@@ -11,6 +11,7 @@
    character(*),       intent(in), optional :: attribute !< Name of the attribute.
    integer(I4P),       intent(in), optional :: compression !< Level of compression, 0 (none) to 9.
    type(chunk_plan)                         :: plan      !< How the dataset is divided.
+   type(data_box)                           :: whole     !< The whole of a dataset that grows, as a box.
    integer(I1P), allocatable                :: packed(:) !< A chunk as it goes to the file.
    integer(I8P)                             :: first     !< Elements before a chunk.
    integer(I8P)                             :: held      !< Its elements.
@@ -44,9 +45,21 @@
    node = self%find(path)
    if (node > 0_I4P) then
       if (self%nodes(node)%is_declared) then ! its place is known: the data go there, or wait compressed
+         if (self%nodes(node)%grows) then ! a dataset that grows takes its whole as a box: it may grow, and take more
+            if (shape_%rank /= self%nodes(node)%shape%rank .or. &
+                any(shape_%dims(1:shape_%rank) /= self%nodes(node)%shape%dims(1:shape_%rank))) then
+               call error%set(HDF5_ERROR_SHAPE, trim(path)//' is written with another shape than it has')
+               return
+            endif
+            whole%rank = shape_%rank
+            whole%count(1:shape_%rank) = shape_%dims(1:shape_%rank)
+            whole%n = n
+            call WRITER_BOX(self, node, path, whole, x, error)
+            return
+         endif
          call self%check_declared(node, path, element, shape_, error, compression)
          if (error%failed()) return ! refused before any byte: the file stays sound, the caller has the error
-         if (self%nodes(node)%level > 0_I4P) then
+         if (allocated(self%nodes(node)%held)) then
             plan = self%nodes(node)%plan
             allocate(y(plan%elements), bytes(plan%elements*element%n), packed(plan%elements*element%n+4))
             do c = 1_I8P, plan%n
@@ -115,4 +128,5 @@
 #undef KIND_NAME
 #undef VARTYPE
 #undef WRITER_WRITE
+#undef WRITER_BOX
 #undef STORE_WRITE

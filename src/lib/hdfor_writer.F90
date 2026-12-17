@@ -34,6 +34,8 @@ integer(I8P), parameter :: NODE_MIN    = 512_I8P   !< Bytes of the smallest node
 integer(I8P), parameter :: NODE_MAX    = 65536_I8P !< Bytes of the largest node.
 integer(I8P), parameter :: HEAP_MAX    = 2147483648_I8P !< Bytes of the largest heap block the HDF5 library reads.
 integer(I8P), parameter :: CHUNK_BYTES = 1048576_I8P !< Most bytes of a chunk, unless an element is larger.
+integer(I8P), parameter :: GROWING_CHUNK_BYTES = 65536_I8P !< The same for a dataset that grows: each flush writes a copy of its
+                                                           !< chunks filled in part, so they are kept small.
 integer(I4P), parameter :: CHILDREN    = 64_I4P    !< Most children of a node of the B-tree of the chunks: the format's default.
 integer(I4P), parameter :: LEVELS_MAX  = 8_I4P     !< Most levels of a B-tree: more records than any heap holds.
 
@@ -59,7 +61,9 @@ type :: held_chunk
    integer(I1P), allocatable :: raw(:)      !< Its bytes, while boxes fill it.
    integer(I1P), allocatable :: got(:)      !< 1 for each element written, while boxes fill it.
    integer(I8P)              :: filled = 0_I8P !< Elements written.
-   integer(I8P)              :: need = 0_I8P   !< Elements of the chunk in the dataset.
+   integer(I8P)              :: need = 0_I8P   !< Elements of the chunk in the dataset, at its largest.
+   logical                   :: is_final = .false. !< Complete: compressed, and not to be written again.
+   logical                   :: is_dirty = .false. !< Filled in part, and changed since it last went to the file.
 endtype held_chunk
 
 type :: writer_node
@@ -82,7 +86,7 @@ type :: writer_node
    logical                   :: is_declared = .false. !< Its data are written after it is added.
    logical                   :: is_written = .false.  !< Its data are written.
    logical                   :: is_boxed = .false.    !< Some of its data are written by boxes.
-   logical                   :: is_placed = .false.   !< Its chunks are in the file, and their index.
+   logical                   :: grows = .false.       !< It can grow: its last dimension, while the file is open.
    integer(I4P)              :: owner = 0_I4P         !< The rank that writes its data.
    integer(I8P)              :: data = UNDEFINED_ADDRESS !< Address of its data, if they are in one piece.
    integer(I4P)              :: level = 0_I4P         !< Level of compression; 0, in one piece.
@@ -104,6 +108,7 @@ type :: hdf5_writer
       procedure, pass(self) :: add_group   !< Add a group, and those above it.
       procedure, pass(self) :: commit      !< Agree with the other ranks, then write the metadata and the superblock.
       procedure, pass(self) :: declare     !< Add a dataset whose data are written later, by one rank.
+      procedure, pass(self) :: extend      !< Make a dataset that grows larger: its last dimension.
       procedure, pass(self) :: find        !< Find an object.
       procedure, pass(self) :: finish      !< Write the metadata and the superblock.
       procedure, pass(self) :: start       !< Start an empty file.
@@ -111,7 +116,7 @@ type :: hdf5_writer
       procedure, pass(self), private :: add_dataset   !< Add a dataset.
       procedure, pass(self), private :: check_declared !< Check a write into a declared dataset.
       procedure, pass(self), private :: check_box     !< Check a write of a box into a declared dataset.
-      procedure, pass(self), private :: fill_chunks   !< Complete the chunks that boxes have filled in part.
+      procedure, pass(self), private :: chunk_need    !< Return the elements of a chunk in the dataset, at its largest.
       procedure, pass(self), private :: hold_chunk    !< Keep a compressed chunk until it is placed.
       procedure, pass(self), private :: note          !< Add a record to the hash of what was declared.
       procedure, pass(self), private :: settle        !< Place the chunks that wait.
@@ -388,37 +393,58 @@ contains
    endif
    endsubroutine check_compression
 
-   subroutine start_chunks(self, path, element, shape_, level, i, plan, error)
-   !< Add a dataset in chunks, and divide it.
-   class(hdf5_writer), intent(inout) :: self    !< The file.
-   character(*),       intent(in)    :: path    !< Path of the dataset.
-   type(element_type), intent(in)    :: element !< What an element is.
-   type(data_shape),   intent(in)    :: shape_  !< Its shape.
-   integer(I4P),       intent(in)    :: level   !< Level of compression.
-   integer(I4P),       intent(out)   :: i       !< The dataset.
-   type(chunk_plan),   intent(out)   :: plan    !< How it is divided.
-   type(hdf5_error),   intent(inout) :: error   !< The error.
-   integer(I8P)                      :: most    !< Most elements of a chunk.
-   integer(I4P)                      :: k       !< Counter.
+   subroutine start_chunks(self, path, element, shape_, level, i, plan, error, grows)
+   !< Add a dataset in chunks, and divide it. One that grows is divided as if it had already grown: its chunks take as many
+   !< elements of the last dimension as their size allows, not only those it has now.
+   class(hdf5_writer), intent(inout)        :: self    !< The file.
+   character(*),       intent(in)           :: path    !< Path of the dataset.
+   type(element_type), intent(in)           :: element !< What an element is.
+   type(data_shape),   intent(in)           :: shape_  !< Its shape.
+   integer(I4P),       intent(in)           :: level   !< Level of compression; 0, no filters.
+   integer(I4P),       intent(out)          :: i       !< The dataset.
+   type(chunk_plan),   intent(out)          :: plan    !< How it is divided.
+   type(hdf5_error),   intent(inout)        :: error   !< The error.
+   logical,            intent(in), optional :: grows   !< It grows, along its last dimension.
+   integer(I8P)                             :: most    !< Most elements of a chunk.
+   integer(I8P)                             :: along   !< Elements of a dimension, as far as the chunks go.
+   integer(I4P)                             :: k       !< Counter.
+   logical                                  :: grows_  !< It grows, local var.
 
+   grows_ = .false.
+   if (present(grows)) grows_ = grows
    call self%add_dataset(path, element, shape_, i, error)
    if (error%failed()) return
-   call encode_filters(self%nodes(i)%filters, element%n, level)
+   if (level > 0_I4P) call encode_filters(self%nodes(i)%filters, element%n, level)
    plan%rank = shape_%rank
-   most = max(1_I8P, CHUNK_BYTES / element%n)
+   most = max(1_I8P, merge(GROWING_CHUNK_BYTES, CHUNK_BYTES, grows_) / element%n)
    do k = 1_I4P, plan%rank
       plan%split = k
-      plan%dims(k) = min(shape_%dims(k), max(1_I8P, most / plan%row))
-      if (plan%dims(k) < shape_%dims(k) .or. k == plan%rank) exit
+      along = shape_%dims(k)
+      if (grows_ .and. k == plan%rank) along = ishft(huge(1_I8P), -1)
+      plan%dims(k) = max(1_I8P, min(along, most / plan%row))
+      if (plan%dims(k) < along .or. k == plan%rank) exit
       plan%row = plan%row * shape_%dims(k)
    enddo
    k = plan%split
    plan%elements = plan%row * plan%dims(k)
-   plan%parts = (shape_%dims(k) + plan%dims(k) - 1_I8P) / plan%dims(k)
-   plan%n = plan%parts * (shape_%n / (plan%row * shape_%dims(k)))
+   call count_chunks(plan, shape_)
    allocate(plan%address(plan%n), plan%bytes(plan%n), plan%mask(plan%n))
+   plan%address = UNDEFINED_ADDRESS
+   plan%bytes = 0_I8P
+   plan%mask = 0_I8P
    endsubroutine start_chunks
 
+   pure subroutine count_chunks(plan, shape_)
+   !< Count the chunks of a plan for the dimensions of a shape.
+   type(chunk_plan), intent(inout) :: plan   !< How the dataset is divided.
+   type(data_shape), intent(in)    :: shape_ !< Its shape now.
+   integer(I4P)                    :: k      !< The dimension divided.
+
+   k = plan%split
+   plan%parts = (shape_%dims(k) + plan%dims(k) - 1_I8P) / plan%dims(k)
+   plan%n = 0_I8P
+   if (shape_%n > 0_I8P) plan%n = plan%parts * (shape_%n / (plan%row * shape_%dims(k)))
+   endsubroutine count_chunks
    pure subroutine chunk_place(plan, dims, c, first, held)
    !< Return where the elements of a chunk are in the array.
    type(chunk_plan), intent(in)  :: plan  !< How the dataset is divided.
@@ -473,12 +499,20 @@ contains
    if (error%failed()) return
    base = (self%n + 7_I8P) / 8_I8P * 8_I8P
    node_size = 24_I8P + CHILDREN * 8_I8P + (CHILDREN + 1_I8P) * (8_I8P + 8_I8P * (plan%rank + 1_I4P))
-   n = plan%n
+   n = count(plan%address(1:plan%n) /= UNDEFINED_ADDRESS) ! the chunks in the file: those never written are left out
    allocate(address(n), first(n+1))
-   address = plan%address
-   do j = 1_I8P, n + 1_I8P
-      first(j) = j
+   n = 0_I8P
+   do j = 1_I8P, plan%n
+      if (plan%address(j) == UNDEFINED_ADDRESS) cycle
+      n = n + 1_I8P
+      address(n) = plan%address(j)
+      first(n) = j
    enddo
+   first(n+1) = plan%n + 1_I8P
+   if (n == 0_I8P) then ! no chunk yet: an index nowhere
+      call put_layout(UNDEFINED_ADDRESS)
+      return
+   endif
    level = 0_I4P
    do
       nodes = (n + CHILDREN - 1_I8P) / CHILDREN
@@ -487,7 +521,7 @@ contains
          address_up(j) = base + w%n + (j - 1_I8P) * node_size
          first_up(j) = first((j-1_I8P)*CHILDREN+1_I8P)
       enddo
-      first_up(nodes+1) = plan%n + 1_I8P
+      first_up(nodes+1) = first(n+1)
       do j = 1_I8P, nodes
          used = min(int(CHILDREN, I8P), n - (j - 1_I8P) * CHILDREN)
          call w%put_text('TREE')
@@ -508,7 +542,11 @@ contains
             call put_key(first(c))
             call w%put(address(c), 8)
          enddo
-         call put_key(first((j-1_I8P)*CHILDREN+used+1_I8P))
+         if (j < nodes .or. first((j-1_I8P)*CHILDREN+used+1_I8P) <= plan%n) then
+            call put_key(first((j-1_I8P)*CHILDREN+used+1_I8P))
+         else
+            call put_key(plan%n + 1_I8P) ! after the last chunk of the dataset
+         endif
          call w%pad(address_up(j) - base + node_size)
       enddo
       call move_alloc(from=address_up, to=address)
@@ -519,17 +557,24 @@ contains
    enddo
    call self%store%write_I1P(base, w%b, w%n, error)
    self%n = base + w%n
-   associate(layout => self%nodes(i)%layout)
-      call layout%put(3_I8P, 1) ! version
-      call layout%put(2_I8P, 1) ! chunks
-      call layout%put(int(plan%rank + 1_I4P, I8P), 1)
-      call layout%put(address(1), 8)
-      do k = plan%rank, 1_I4P, -1_I4P
-         call layout%put(plan%dims(k), 4)
-      enddo
-      call layout%put(self%nodes(i)%element%n, 4)
-   endassociate
+   call put_layout(address(1))
    contains
+      subroutine put_layout(root)
+      !< Append the layout message: chunks of version 3, listed by the B-tree at `root`.
+      integer(I8P), intent(in) :: root !< Address of the root of the B-tree, `UNDEFINED_ADDRESS` if there is none.
+
+      associate(layout => self%nodes(i)%layout)
+         call layout%put(3_I8P, 1) ! version
+         call layout%put(2_I8P, 1) ! chunks
+         call layout%put(int(plan%rank + 1_I4P, I8P), 1)
+         call layout%put(root, 8)
+         do k = plan%rank, 1_I4P, -1_I4P
+            call layout%put(plan%dims(k), 4)
+         enddo
+         call layout%put(self%nodes(i)%element%n, 4)
+      endassociate
+      endsubroutine put_layout
+
       subroutine put_key(chunk)
       !< Append the key of a chunk: its bytes, its mask, the elements before it. The one after the last has no bytes, and comes
       !< after it along each dimension.
@@ -622,9 +667,11 @@ contains
 
    ! the metadata
    ! datasets declared, and the ranks
-   subroutine declare(self, path, element, shape_, owner, error, compression)
+   subroutine declare(self, path, element, shape_, owner, error, compression, most)
    !< Add a dataset whose data are written later, by the rank `owner`. In a file written by several ranks, every rank declares
-   !< every dataset, in the same order and with the same arguments: each rank then knows where every dataset goes.
+   !< every dataset, in the same order and with the same arguments: each rank then knows where every dataset goes. With `most`,
+   !< the dataset grows: its last dimension, up to `most` of it, or without limit if that is `UNDEFINED_ADDRESS`; it goes in
+   !< chunks, compressed or not.
    class(hdf5_writer), intent(inout)        :: self        !< The file.
    character(*),       intent(in)           :: path        !< Path of the dataset.
    type(element_type), intent(in)           :: element     !< What an element is.
@@ -632,11 +679,36 @@ contains
    integer(I4P),       intent(in)           :: owner       !< The rank that writes its data.
    type(hdf5_error),   intent(inout)        :: error       !< The error.
    integer(I4P),       intent(in), optional :: compression !< Level of compression, 0 (none) to 9.
+   integer(I8P),       intent(in), optional :: most(:)     !< What the dimensions can grow to: the last one only.
    type(chunk_plan)                         :: plan        !< How it is divided, if it goes in chunks.
    type(byte_writer)                        :: record      !< What is declared, for the hash.
+   type(data_shape)                         :: grown       !< Its shape, with what it can grow to.
    integer(I8P)                             :: address     !< Address of its data, in one piece.
-   integer(I4P)                             :: i           !< The dataset.
+   integer(I4P)                             :: level       !< Level of compression, local var.
+   integer(I4P)                             :: i, k        !< The dataset; counter.
 
+   grown = shape_
+   if (present(most)) then
+      k = shape_%rank
+      if (element%name == 'text') then
+         call error%set(HDF5_ERROR_ARGUMENT, trim(path)//': a text dataset does not grow')
+      elseif (k < 1_I4P .or. size(most) /= k) then
+         call error%set(HDF5_ERROR_ARGUMENT, trim(path)//': max_dims has '//text_of(size(most, kind=I8P))// &
+                        ' entries for a dataset of rank '//text_of(int(k, I8P)))
+      elseif (any(most(1:k-1) /= shape_%dims(1:k-1))) then
+         call error%set(HDF5_ERROR_ARGUMENT, trim(path)//': only the last dimension grows; the others have max_dims '// &
+                        'equal to dims')
+      elseif (most(k) /= UNDEFINED_ADDRESS .and. most(k) < shape_%dims(k)) then
+         call error%set(HDF5_ERROR_ARGUMENT, trim(path)//': max_dims below dims')
+      else
+         grown%has_most = .true.
+         grown%most(1:k) = most
+      endif
+      if (error%failed()) then
+         self%is_broken = .true.
+         return
+      endif
+   endif
    call check_compression(compression, .false., error)
    if (.not.error%failed() .and. (owner < 0_I4P .or. owner >= self%store%ranks())) &
       call error%set(HDF5_ERROR_ARGUMENT, 'the owner of '//trim(path)//' is rank '//text_of(int(owner, I8P))// &
@@ -645,14 +717,18 @@ contains
       self%is_broken = .true.
       return
    endif
-   if (is_chunked(shape_, compression)) then
-      call self%start_chunks(path, element, shape_, compression, i, plan, error)
+   if (is_chunked(shape_, compression) .or. grown%has_most) then
+      level = 0_I4P
+      if (present(compression)) level = compression
+      call self%start_chunks(path, element, grown, level, i, plan, error, grows=grown%has_most)
       if (error%failed()) then
          self%is_broken = .true.
          return
       endif
       self%nodes(i)%plan = plan
-      self%nodes(i)%level = compression
+      self%nodes(i)%level = level
+      self%nodes(i)%grows = grown%has_most
+      allocate(self%nodes(i)%held(plan%n))
    else
       call add_piece(self, path, element, shape_, address, error)
       if (error%failed()) then
@@ -673,8 +749,101 @@ contains
    enddo
    call record%put(int(owner, I8P), 4)
    if (present(compression)) call record%put(int(compression, I8P), 1)
+   if (grown%has_most) call record%put(grown%most(grown%rank), 8)
    call self%note(record)
    endsubroutine declare
+
+   subroutine extend(self, i, dims, error)
+   !< Make a dataset that grows larger: its last dimension, the others as they are. In a file written by several ranks every rank
+   !< extends it, with the same dimensions: they are metadata.
+   class(hdf5_writer), intent(inout) :: self    !< The file.
+   integer(I4P),       intent(in)    :: i       !< The dataset.
+   integer(I8P),       intent(in)    :: dims(:) !< Its new dimensions.
+   type(hdf5_error),   intent(inout) :: error   !< The error.
+   type(held_chunk), allocatable     :: held(:) !< Room for the chunks, as many as it will have.
+   integer(I8P), allocatable         :: one(:)  !< Room for a list of the plan.
+   type(byte_writer)                 :: record  !< What is extended, for the hash.
+   integer(I8P)                      :: m       !< Chunks before.
+   integer(I8P)                      :: c       !< Counter.
+   integer(I4P)                      :: r       !< Rank.
+
+   associate(node => self%nodes(i))
+      r = node%shape%rank
+      if (.not.node%grows) then
+         call error%set(HDF5_ERROR_STATE, node%name//' does not grow: declare it with max_dims')
+      elseif (size(dims) /= r) then
+         call error%set(HDF5_ERROR_ARGUMENT, node%name//' has rank '//text_of(int(r, I8P))//', not '// &
+                        text_of(size(dims, kind=I8P)))
+      elseif (any(dims(1:r-1) /= node%shape%dims(1:r-1))) then
+         call error%set(HDF5_ERROR_SHAPE, node%name//' grows only along its last dimension')
+      elseif (dims(r) < node%shape%dims(r)) then
+         call error%set(HDF5_ERROR_SHAPE, node%name//' does not shrink: it has '//text_of(node%shape%dims(r))// &
+                        ' along its last dimension')
+      elseif (node%shape%most(r) /= UNDEFINED_ADDRESS .and. dims(r) > node%shape%most(r)) then
+         call error%set(HDF5_ERROR_SHAPE, node%name//' grows up to '//text_of(node%shape%most(r))// &
+                        ' along its last dimension')
+      endif
+   endassociate
+   if (error%failed()) then
+      self%is_broken = .true. ! a change of the metadata that the other ranks may not see
+      return
+   endif
+   associate(node => self%nodes(i))
+      node%shape%dims(r) = dims(r)
+      node%shape%n = product(node%shape%dims(1:r))
+      m = node%plan%n
+      call count_chunks(node%plan, node%shape)
+      if (node%plan%n > m) then ! the new chunks come after the others, whatever dimension is divided
+         allocate(one(node%plan%n))
+         one(1:m) = node%plan%address(1:m)
+         one(m+1:) = UNDEFINED_ADDRESS
+         call move_alloc(from=one, to=node%plan%address)
+         allocate(one(node%plan%n))
+         one(1:m) = node%plan%bytes(1:m)
+         one(m+1:) = 0_I8P
+         call move_alloc(from=one, to=node%plan%bytes)
+         allocate(one(node%plan%n))
+         one(1:m) = node%plan%mask(1:m)
+         one(m+1:) = 0_I8P
+         call move_alloc(from=one, to=node%plan%mask)
+         allocate(held(node%plan%n))
+         do c = 1_I8P, m ! the chunks kept move, they are not copied
+            call move_alloc(from=node%held(c)%b, to=held(c)%b)
+            call move_alloc(from=node%held(c)%raw, to=held(c)%raw)
+            call move_alloc(from=node%held(c)%got, to=held(c)%got)
+            held(c)%filled = node%held(c)%filled
+            held(c)%need = node%held(c)%need
+            held(c)%is_final = node%held(c)%is_final
+            held(c)%is_dirty = node%held(c)%is_dirty
+         enddo
+         call move_alloc(from=held, to=node%held)
+      endif
+   endassociate
+   call record%put(3_I8P, 1)
+   call record%put_text(self%nodes(i)%name//achar(0))
+   call record%put(dims(r), 8)
+   call self%note(record)
+   endsubroutine extend
+
+   subroutine chunk_need(self, i, c, need)
+   !< Return the elements of a chunk in its dataset, at its largest: a chunk of a dataset that grows is complete when every element
+   !< it can have is written, not only those the dataset has now.
+   class(hdf5_writer), intent(in)  :: self   !< The file.
+   integer(I4P),       intent(in)  :: i      !< The dataset.
+   integer(I8P),       intent(in)  :: c      !< The chunk, from 1.
+   integer(I8P),       intent(out) :: need   !< Its elements.
+   integer(I8P)                    :: largest(RANK_MAX) !< The dimensions of the dataset at its largest.
+   integer(I8P)                    :: first  !< Elements before the chunk.
+   integer(I4P)                    :: r      !< Rank.
+
+   r = self%nodes(i)%shape%rank
+   largest = self%nodes(i)%shape%dims
+   if (self%nodes(i)%grows) then
+      largest(r) = self%nodes(i)%shape%most(r)
+      if (largest(r) == UNDEFINED_ADDRESS) largest(r) = ishft(huge(1_I8P), -1)
+   endif
+   call chunk_place(self%nodes(i)%plan, largest(1:r), c, first, need)
+   endsubroutine chunk_need
 
    subroutine check_declared(self, i, path, element, shape_, error, compression)
    !< Check a write into a declared dataset: its rank, its kind, its shape, once.
@@ -705,22 +874,45 @@ contains
    endsubroutine check_declared
 
    subroutine hold_chunk(self, i, c, bytes, packed)
-   !< Compress a chunk of a declared dataset, and keep it until the chunks are placed.
+   !< Compress a complete chunk of a declared dataset, and make it final. In a file of one rank it goes to the file at once; in a
+   !< file of several ranks it waits, compressed, until the chunks are placed (`settle`), every rank agreeing where.
    class(hdf5_writer),               intent(inout) :: self      !< The file.
    integer(I4P),                     intent(in)    :: i         !< The dataset.
    integer(I8P),                     intent(in)    :: c         !< The chunk, from 1.
    integer(I1P),                     intent(in)    :: bytes(:)  !< Its data.
    integer(I1P), target, contiguous, intent(inout) :: packed(:) !< Room for the chunk compressed.
-   integer(I8P)                                    :: m         !< Bytes of the chunk compressed.
+   type(hdf5_error)                                :: error     !< The error of a write, kept in the dataset.
 
-   associate(node => self%nodes(i))
-      call apply_filters(bytes, size(bytes, kind=I8P), node%element%n, node%level, packed, m, node%plan%mask(c))
-      node%plan%bytes(c) = m
-      if (.not.allocated(node%held)) allocate(node%held(node%plan%n))
-      node%held(c)%b = packed(1:m)
-   endassociate
+   call pack_chunk(self%nodes(i), c, bytes, packed)
+   self%nodes(i)%held(c)%is_final = .true.
+   self%nodes(i)%held(c)%is_dirty = .false.
+   if (self%store%ranks() == 1_I4P) then
+      self%nodes(i)%plan%address(c) = self%n
+      call self%store%write_I1P(self%n, self%nodes(i)%held(c)%b, self%nodes(i)%plan%bytes(c), error)
+      self%n = self%n + self%nodes(i)%plan%bytes(c)
+      deallocate(self%nodes(i)%held(c)%b)
+      if (error%failed()) self%is_broken = .true. ! failed while writing: the file is not finished
+   endif
    endsubroutine hold_chunk
 
+   subroutine pack_chunk(node, c, bytes, packed)
+   !< Take a chunk through the filters of its dataset, if it has, and keep it as it goes to the file.
+   type(writer_node),                intent(inout) :: node      !< The dataset.
+   integer(I8P),                     intent(in)    :: c         !< The chunk, from 1.
+   integer(I1P),                     intent(in)    :: bytes(:)  !< Its data.
+   integer(I1P), target, contiguous, intent(inout) :: packed(:) !< Room for the chunk compressed.
+   integer(I8P)                                    :: m         !< Bytes of the chunk as it goes to the file.
+
+   if (node%level > 0_I4P) then
+      call apply_filters(bytes, size(bytes, kind=I8P), node%element%n, node%level, packed, m, node%plan%mask(c))
+      node%held(c)%b = packed(1:m)
+   else
+      m = size(bytes, kind=I8P)
+      node%plan%mask(c) = 0_I8P
+      node%held(c)%b = bytes
+   endif
+   node%plan%bytes(c) = m
+   endsubroutine pack_chunk
    subroutine check_box(self, i, path, name, width, error)
    !< Check a write of a box into a declared dataset: its rank, its kind, before its data are written whole or placed.
    class(hdf5_writer), intent(in)    :: self  !< The file.
@@ -738,9 +930,6 @@ contains
                         ', not by rank '//text_of(int(self%store%rank(), I8P)))
       elseif (node%is_written) then
          call error%set(HDF5_ERROR_EXISTS, 'the data of '//trim(path)//' are written already')
-      elseif (node%is_placed) then
-         call error%set(HDF5_ERROR_STATE, 'the chunks of '//trim(path)//' are in the file: its boxes go before the file '// &
-                        'is flushed')
       elseif (node%element%name /= name .or. node%element%n /= width) then
          call error%set(HDF5_ERROR_KIND, trim(path)//' is declared of kind '//trim(node%element%name)//', written as '// &
                         trim(name))
@@ -748,36 +937,6 @@ contains
    endassociate
    endsubroutine check_box
 
-   subroutine fill_chunks(self, i)
-   !< Complete the chunks of a declared dataset written by boxes: those filled in part, and those no box reached, have zeros
-   !< where nothing was written. Then they are compressed, as the others.
-   class(hdf5_writer), intent(inout) :: self      !< The file.
-   integer(I4P),       intent(in)    :: i         !< The dataset.
-   integer(I1P), allocatable         :: zeros(:)  !< A chunk never written.
-   integer(I1P), allocatable         :: raw(:)    !< A chunk filled in part.
-   integer(I1P), allocatable         :: packed(:) !< Room for a chunk compressed.
-   integer(I8P)                      :: bytes     !< Bytes of a chunk.
-   integer(I8P)                      :: c         !< Counter.
-
-   bytes = self%nodes(i)%plan%elements * self%nodes(i)%element%n
-   allocate(packed(bytes + 4_I8P))
-   if (.not.allocated(self%nodes(i)%held)) allocate(self%nodes(i)%held(self%nodes(i)%plan%n))
-   do c = 1_I8P, self%nodes(i)%plan%n
-      if (allocated(self%nodes(i)%held(c)%b)) cycle
-      if (allocated(self%nodes(i)%held(c)%raw)) then
-         call move_alloc(from=self%nodes(i)%held(c)%raw, to=raw) ! out of the dataset, which hold_chunk changes
-         deallocate(self%nodes(i)%held(c)%got)
-         call self%hold_chunk(i, c, raw, packed)
-      else
-         if (.not.allocated(zeros)) then
-            allocate(zeros(bytes))
-            zeros = 0_I1P
-         endif
-         call self%hold_chunk(i, c, zeros, packed)
-      endif
-   enddo
-   self%nodes(i)%is_written = .true.
-   endsubroutine fill_chunks
 
    subroutine note(self, record)
    !< Add a record to the hash of what was declared: the ranks of a file must declare the same.
@@ -823,78 +982,104 @@ contains
 
    subroutine settle(self, error)
    !< Place the chunks of the declared datasets that wait, in the order they were declared: every rank places them the same way,
-   !< from the sizes that the owners give, and only the owner writes them.
+   !< from the sizes that the owners give, and only the owner writes them. A chunk waits when it is complete and not yet in the
+   !< file (several ranks), or when it is filled in part and changed since it last went to the file: then a copy goes, with zeros
+   !< where nothing is written yet, and the chunk stays open; the next copy goes elsewhere, the file is never written over. The
+   !< index of the chunks of each such dataset is written again, after them.
    class(hdf5_writer), intent(inout) :: self     !< The file.
    type(hdf5_error),   intent(inout) :: error    !< The error.
-   integer(I8P), allocatable         :: sizes(:) !< Bytes, then filters left out, of every chunk that waits.
+   integer(I8P), allocatable         :: sizes(:) !< Bytes, then filters left out, of every chunk; then 1 if the dataset has data.
+   integer(I1P), allocatable         :: packed(:) !< Room for a chunk compressed.
+   integer(I1P), allocatable         :: raw(:)   !< A chunk filled in part.
    type(chunk_plan)                  :: plan     !< The chunks of a dataset.
-   integer(I8P)                      :: total    !< Chunks that wait.
+   integer(I8P)                      :: total    !< Chunks of the declared datasets in chunks.
    integer(I8P)                      :: k        !< Chunks before those of a dataset.
    integer(I8P)                      :: c        !< Counter.
    integer(I4P)                      :: i        !< Counter.
+   integer(I4P)                      :: d        !< Datasets in chunks before one.
+   integer(I4P)                      :: datasets !< Declared datasets in chunks.
 
    total = 0_I8P
+   datasets = 0_I4P
    do i = 1_I4P, self%nodes_number
       if (.not.waits(i)) cycle
-      if (self%nodes(i)%is_boxed .and. .not.self%nodes(i)%is_written) call self%fill_chunks(i)
       total = total + self%nodes(i)%plan%n
+      datasets = datasets + 1_I4P
    enddo
-   if (total == 0_I8P) return
-   allocate(sizes(2_I8P * total))
+   if (datasets == 0_I4P) return
+   allocate(sizes(2_I8P * total + datasets))
    sizes = 0_I8P
    k = 0_I8P
+   d = 0_I4P
    do i = 1_I4P, self%nodes_number
       if (.not.waits(i)) cycle
-      associate(plan_ => self%nodes(i)%plan)
-         if (self%nodes(i)%is_written) then
-            sizes(k+1:k+plan_%n) = plan_%bytes
-            sizes(total+k+1:total+k+plan_%n) = plan_%mask
+      associate(node => self%nodes(i))
+         if (node%owner == self%store%rank()) then
+            do c = 1_I8P, node%plan%n
+               if (allocated(node%held(c)%raw) .and. node%held(c)%is_dirty .and. .not.allocated(node%held(c)%b)) then
+                  if (.not.allocated(packed)) allocate(packed(node%plan%elements * node%element%n + 4_I8P))
+                  call move_alloc(from=node%held(c)%raw, to=raw) ! out of the dataset, which pack_chunk changes
+                  call pack_chunk(node, c, raw, packed)          ! a copy of a chunk filled in part
+                  call move_alloc(from=raw, to=node%held(c)%raw)
+               endif
+               if (allocated(node%held(c)%b)) then
+                  sizes(k+c) = node%plan%bytes(c)
+                  sizes(total+k+c) = node%plan%mask(c)
+               endif
+            enddo
+            if (allocated(packed)) deallocate(packed)
+            if (node%is_written .or. node%is_boxed) sizes(2_I8P*total+d+1_I8P) = 1_I8P
          endif
-         k = k + plan_%n
+         k = k + node%plan%n
+         d = d + 1_I4P
       endassociate
    enddo
    sizes = self%store%total_I8P(sizes)
    k = 0_I8P
+   d = 0_I4P
    do i = 1_I4P, self%nodes_number
       if (.not.waits(i)) cycle
-      plan = self%nodes(i)%plan
-      if (any(sizes(k+1:k+plan%n) == 0_I8P)) then
-         call error%set(HDF5_ERROR_STATE, 'the data of '//self%nodes(i)%name//', declared compressed, are not written: '// &
-                        'they must be before the file is flushed or closed')
-         return
-      endif
-      plan%bytes = sizes(k+1:k+plan%n)
-      plan%mask = sizes(total+k+1:total+k+plan%n)
-      do c = 1_I8P, plan%n
-         plan%address(c) = self%n
-         self%n = self%n + plan%bytes(c)
-      enddo
-      if (self%nodes(i)%owner == self%store%rank()) then
-         call self%store%select_writer(self%store%rank())
-         do c = 1_I8P, plan%n
-            call self%store%write_I1P(plan%address(c), self%nodes(i)%held(c)%b, plan%bytes(c), error)
-            if (error%failed()) exit
-         enddo
-         call self%store%select_writer(0_I4P)
-         deallocate(self%nodes(i)%held)
-      endif
-      if (error%failed()) return
-      self%nodes(i)%plan = plan
-      call self%end_chunks(i, plan, error)
-      if (error%failed()) return
-      self%nodes(i)%is_placed = .true.
-      k = k + plan%n
+      associate(node => self%nodes(i))
+         if (.not.node%grows .and. sizes(2_I8P*total+d+1_I8P) == 0_I8P) then
+            call error%set(HDF5_ERROR_STATE, 'the data of '//node%name//', declared compressed, are not written: '// &
+                           'they must be before the file is flushed or closed')
+            return
+         endif
+         if (any(sizes(k+1:k+node%plan%n) > 0_I8P)) then
+            if (node%owner == self%store%rank()) call self%store%select_writer(self%store%rank())
+            do c = 1_I8P, node%plan%n
+               if (sizes(k+c) == 0_I8P) cycle
+               node%plan%address(c) = self%n
+               node%plan%bytes(c) = sizes(k+c)
+               node%plan%mask(c) = sizes(total+k+c)
+               if (node%owner == self%store%rank()) then
+                  call self%store%write_I1P(self%n, node%held(c)%b, sizes(k+c), error)
+                  deallocate(node%held(c)%b)
+                  node%held(c)%is_dirty = .false.
+               endif
+               self%n = self%n + sizes(k+c)
+               if (error%failed()) exit
+            enddo
+            call self%store%select_writer(0_I4P)
+         endif
+         if (error%failed()) return
+         node%layout%n = 0_I8P ! the index is written again, with the chunks in the file now
+         plan = node%plan
+         call self%end_chunks(i, plan, error)
+         if (error%failed()) return
+         k = k + node%plan%n
+         d = d + 1_I4P
+      endassociate
    enddo
    contains
       pure function waits(j)
-      !< Return true if a dataset has chunks that wait to be placed.
+      !< Return true if a dataset is declared and in chunks: its chunks are placed here, and its index written.
       integer(I4P), intent(in) :: j     !< The dataset.
-      logical                  :: waits !< It has.
+      logical                  :: waits !< It is.
 
-      waits = self%nodes(j)%is_declared .and. self%nodes(j)%level > 0_I4P .and. .not.self%nodes(j)%is_placed
+      waits = self%nodes(j)%is_declared .and. allocated(self%nodes(j)%held)
       endfunction waits
    endsubroutine settle
-
    subroutine finish(self, error, closing)
    !< Write the metadata after the data, then the superblock.
    class(hdf5_writer), intent(inout)        :: self    !< The file.
@@ -1453,31 +1638,37 @@ contains
 #define KIND_NAME 'I1P'
 #define VARTYPE integer(I1P)
 #define WRITER_WRITE writer_write_I1P
+#define WRITER_BOX writer_box_I1P
 #define STORE_WRITE write_I1P
 #include "hdfor_writer_values.INC"
 #define KIND_NAME 'I2P'
 #define VARTYPE integer(I2P)
 #define WRITER_WRITE writer_write_I2P
+#define WRITER_BOX writer_box_I2P
 #define STORE_WRITE write_I2P
 #include "hdfor_writer_values.INC"
 #define KIND_NAME 'I4P'
 #define VARTYPE integer(I4P)
 #define WRITER_WRITE writer_write_I4P
+#define WRITER_BOX writer_box_I4P
 #define STORE_WRITE write_I4P
 #include "hdfor_writer_values.INC"
 #define KIND_NAME 'I8P'
 #define VARTYPE integer(I8P)
 #define WRITER_WRITE writer_write_I8P
+#define WRITER_BOX writer_box_I8P
 #define STORE_WRITE write_I8P
 #include "hdfor_writer_values.INC"
 #define KIND_NAME 'R4P'
 #define VARTYPE real(R4P)
 #define WRITER_WRITE writer_write_R4P
+#define WRITER_BOX writer_box_R4P
 #define STORE_WRITE write_R4P
 #include "hdfor_writer_values.INC"
 #define KIND_NAME 'R8P'
 #define VARTYPE real(R8P)
 #define WRITER_WRITE writer_write_R8P
+#define WRITER_BOX writer_box_R8P
 #define STORE_WRITE write_R8P
 #include "hdfor_writer_values.INC"
 #define KIND_NAME 'I1P'

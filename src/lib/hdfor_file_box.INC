@@ -332,7 +332,335 @@
    if (.not.failure%failed()) call self%writer%WRITER_BOX(d%node, d%path, box, x, failure)
    call conclude(failure, error)
    endsubroutine WRITE_BOX_7D
+   subroutine APPEND_0D(self, d, x, error)
+   !< Append an array of rank 0 to a declared dataset that grows: one slice of it if the array has one dimension less, as many as
+   !< its last dimension says if it has as many. Every rank of the file appends (the dataset grows on every rank); the owner's
+   !< array is written.
+   class(hdf5_file),   intent(inout)         :: self    !< The file.
+   type(hdf5_dataset), intent(in)            :: d       !< The dataset.
+   VARTYPE,            intent(in)            :: x !< The elements appended.
+   type(hdf5_error),   intent(out), optional :: error   !< The error.
+   integer(I8P)                              :: held(0) !< Shape of the array.
+   integer(I8P)                              :: dims(7) !< The dimensions of the dataset.
+   integer(I8P)                              :: start(7) !< Where the array goes.
+   type(data_box)                            :: box     !< The box.
+   type(hdf5_error)                          :: failure !< The error, local var.
+   integer(I4P)                              :: r       !< Rank of the dataset.
+
+   held = [integer(I8P) ::]
+   call check_handle(self, d, WRITING, KIND_NAME, failure)
+   if (.not.failure%failed()) then
+      r = self%writer%nodes(d%node)%shape%rank
+      dims(1:r) = self%writer%nodes(d%node)%shape%dims(1:r)
+      if (0 /= r .and. 0 /= r - 1) then
+         call failure%set(HDF5_ERROR_RANK, 'an array of rank 0 appended to '//d%path//', of rank '//text_of(int(r, I8P)))
+      else
+         start(1:r) = 1_I8P
+         start(r) = dims(r) + 1_I8P
+         if (0 == r) then
+            dims(r) = dims(r) + 1_I8P
+         else
+            dims(r) = dims(r) + 1_I8P
+         endif
+         call self%writer%extend(d%node, dims(1:r), failure)
+      endif
+   endif
+   if (.not.failure%failed() .and. self%writer%store%rank() == self%writer%nodes(d%node)%owner) then
+      call box_of(dims(1:r), held, box, failure, start=start(1:r))
+      if (.not.failure%failed()) call self%writer%WRITER_BOX(d%node, d%path, box, [x], failure)
+   endif
+   call conclude(failure, error)
+   endsubroutine APPEND_0D
+
+   subroutine APPEND_1D(self, d, x, error)
+   !< Append an array of rank 1 to a declared dataset that grows: one slice of it if the array has one dimension less, as many as
+   !< its last dimension says if it has as many. Every rank of the file appends (the dataset grows on every rank); the owner's
+   !< array is written.
+   class(hdf5_file),   intent(inout)         :: self    !< The file.
+   type(hdf5_dataset), intent(in)            :: d       !< The dataset.
+   VARTYPE,            intent(in)            :: x(:) !< The elements appended.
+   type(hdf5_error),   intent(out), optional :: error   !< The error.
+   integer(I8P)                              :: held(1) !< Shape of the array.
+   integer(I8P)                              :: dims(7) !< The dimensions of the dataset.
+   integer(I8P)                              :: start(7) !< Where the array goes.
+   type(data_box)                            :: box     !< The box.
+   type(hdf5_error)                          :: failure !< The error, local var.
+   integer(I4P)                              :: r       !< Rank of the dataset.
+
+   held = shape(x, kind=I8P)
+   call check_handle(self, d, WRITING, KIND_NAME, failure)
+   if (.not.failure%failed()) then
+      r = self%writer%nodes(d%node)%shape%rank
+      dims(1:r) = self%writer%nodes(d%node)%shape%dims(1:r)
+      if (1 /= r .and. 1 /= r - 1) then
+         call failure%set(HDF5_ERROR_RANK, 'an array of rank 1 appended to '//d%path//', of rank '//text_of(int(r, I8P)))
+      else
+         start(1:r) = 1_I8P
+         start(r) = dims(r) + 1_I8P
+         if (1 == r) then
+            dims(r) = dims(r) + held(1)
+         else
+            dims(r) = dims(r) + 1_I8P
+         endif
+         call self%writer%extend(d%node, dims(1:r), failure)
+      endif
+   endif
+   if (.not.failure%failed() .and. self%writer%store%rank() == self%writer%nodes(d%node)%owner) then
+      call box_of(dims(1:r), held, box, failure, start=start(1:r))
+      if (.not.failure%failed()) call self%writer%WRITER_BOX(d%node, d%path, box, x, failure)
+   endif
+   call conclude(failure, error)
+   endsubroutine APPEND_1D
+
+   subroutine APPEND_2D(self, d, x, error)
+   !< Append an array of rank 2 to a declared dataset that grows: one slice of it if the array has one dimension less, as many as
+   !< its last dimension says if it has as many. Every rank of the file appends (the dataset grows on every rank); the owner's
+   !< array is written.
+   class(hdf5_file),   intent(inout)         :: self    !< The file.
+   type(hdf5_dataset), intent(in)            :: d       !< The dataset.
+   VARTYPE,            intent(in)            :: x(:,:) !< The elements appended.
+   type(hdf5_error),   intent(out), optional :: error   !< The error.
+   integer(I8P)                              :: held(2) !< Shape of the array.
+   integer(I8P)                              :: dims(7) !< The dimensions of the dataset.
+   integer(I8P)                              :: start(7) !< Where the array goes.
+   type(data_box)                            :: box     !< The box.
+   type(hdf5_error)                          :: failure !< The error, local var.
+   integer(I4P)                              :: r       !< Rank of the dataset.
+
+   held = shape(x, kind=I8P)
+   call check_handle(self, d, WRITING, KIND_NAME, failure)
+   if (.not.failure%failed()) then
+      r = self%writer%nodes(d%node)%shape%rank
+      dims(1:r) = self%writer%nodes(d%node)%shape%dims(1:r)
+      if (2 /= r .and. 2 /= r - 1) then
+         call failure%set(HDF5_ERROR_RANK, 'an array of rank 2 appended to '//d%path//', of rank '//text_of(int(r, I8P)))
+      else
+         start(1:r) = 1_I8P
+         start(r) = dims(r) + 1_I8P
+         if (2 == r) then
+            dims(r) = dims(r) + held(2)
+         else
+            dims(r) = dims(r) + 1_I8P
+         endif
+         call self%writer%extend(d%node, dims(1:r), failure)
+      endif
+   endif
+   if (.not.failure%failed() .and. self%writer%store%rank() == self%writer%nodes(d%node)%owner) then
+      call box_of(dims(1:r), held, box, failure, start=start(1:r))
+      if (.not.failure%failed()) call self%writer%WRITER_BOX(d%node, d%path, box, x, failure)
+   endif
+   call conclude(failure, error)
+   endsubroutine APPEND_2D
+
+   subroutine APPEND_3D(self, d, x, error)
+   !< Append an array of rank 3 to a declared dataset that grows: one slice of it if the array has one dimension less, as many as
+   !< its last dimension says if it has as many. Every rank of the file appends (the dataset grows on every rank); the owner's
+   !< array is written.
+   class(hdf5_file),   intent(inout)         :: self    !< The file.
+   type(hdf5_dataset), intent(in)            :: d       !< The dataset.
+   VARTYPE,            intent(in)            :: x(:,:,:) !< The elements appended.
+   type(hdf5_error),   intent(out), optional :: error   !< The error.
+   integer(I8P)                              :: held(3) !< Shape of the array.
+   integer(I8P)                              :: dims(7) !< The dimensions of the dataset.
+   integer(I8P)                              :: start(7) !< Where the array goes.
+   type(data_box)                            :: box     !< The box.
+   type(hdf5_error)                          :: failure !< The error, local var.
+   integer(I4P)                              :: r       !< Rank of the dataset.
+
+   held = shape(x, kind=I8P)
+   call check_handle(self, d, WRITING, KIND_NAME, failure)
+   if (.not.failure%failed()) then
+      r = self%writer%nodes(d%node)%shape%rank
+      dims(1:r) = self%writer%nodes(d%node)%shape%dims(1:r)
+      if (3 /= r .and. 3 /= r - 1) then
+         call failure%set(HDF5_ERROR_RANK, 'an array of rank 3 appended to '//d%path//', of rank '//text_of(int(r, I8P)))
+      else
+         start(1:r) = 1_I8P
+         start(r) = dims(r) + 1_I8P
+         if (3 == r) then
+            dims(r) = dims(r) + held(3)
+         else
+            dims(r) = dims(r) + 1_I8P
+         endif
+         call self%writer%extend(d%node, dims(1:r), failure)
+      endif
+   endif
+   if (.not.failure%failed() .and. self%writer%store%rank() == self%writer%nodes(d%node)%owner) then
+      call box_of(dims(1:r), held, box, failure, start=start(1:r))
+      if (.not.failure%failed()) call self%writer%WRITER_BOX(d%node, d%path, box, x, failure)
+   endif
+   call conclude(failure, error)
+   endsubroutine APPEND_3D
+
+   subroutine APPEND_4D(self, d, x, error)
+   !< Append an array of rank 4 to a declared dataset that grows: one slice of it if the array has one dimension less, as many as
+   !< its last dimension says if it has as many. Every rank of the file appends (the dataset grows on every rank); the owner's
+   !< array is written.
+   class(hdf5_file),   intent(inout)         :: self    !< The file.
+   type(hdf5_dataset), intent(in)            :: d       !< The dataset.
+   VARTYPE,            intent(in)            :: x(:,:,:,:) !< The elements appended.
+   type(hdf5_error),   intent(out), optional :: error   !< The error.
+   integer(I8P)                              :: held(4) !< Shape of the array.
+   integer(I8P)                              :: dims(7) !< The dimensions of the dataset.
+   integer(I8P)                              :: start(7) !< Where the array goes.
+   type(data_box)                            :: box     !< The box.
+   type(hdf5_error)                          :: failure !< The error, local var.
+   integer(I4P)                              :: r       !< Rank of the dataset.
+
+   held = shape(x, kind=I8P)
+   call check_handle(self, d, WRITING, KIND_NAME, failure)
+   if (.not.failure%failed()) then
+      r = self%writer%nodes(d%node)%shape%rank
+      dims(1:r) = self%writer%nodes(d%node)%shape%dims(1:r)
+      if (4 /= r .and. 4 /= r - 1) then
+         call failure%set(HDF5_ERROR_RANK, 'an array of rank 4 appended to '//d%path//', of rank '//text_of(int(r, I8P)))
+      else
+         start(1:r) = 1_I8P
+         start(r) = dims(r) + 1_I8P
+         if (4 == r) then
+            dims(r) = dims(r) + held(4)
+         else
+            dims(r) = dims(r) + 1_I8P
+         endif
+         call self%writer%extend(d%node, dims(1:r), failure)
+      endif
+   endif
+   if (.not.failure%failed() .and. self%writer%store%rank() == self%writer%nodes(d%node)%owner) then
+      call box_of(dims(1:r), held, box, failure, start=start(1:r))
+      if (.not.failure%failed()) call self%writer%WRITER_BOX(d%node, d%path, box, x, failure)
+   endif
+   call conclude(failure, error)
+   endsubroutine APPEND_4D
+
+   subroutine APPEND_5D(self, d, x, error)
+   !< Append an array of rank 5 to a declared dataset that grows: one slice of it if the array has one dimension less, as many as
+   !< its last dimension says if it has as many. Every rank of the file appends (the dataset grows on every rank); the owner's
+   !< array is written.
+   class(hdf5_file),   intent(inout)         :: self    !< The file.
+   type(hdf5_dataset), intent(in)            :: d       !< The dataset.
+   VARTYPE,            intent(in)            :: x(:,:,:,:,:) !< The elements appended.
+   type(hdf5_error),   intent(out), optional :: error   !< The error.
+   integer(I8P)                              :: held(5) !< Shape of the array.
+   integer(I8P)                              :: dims(7) !< The dimensions of the dataset.
+   integer(I8P)                              :: start(7) !< Where the array goes.
+   type(data_box)                            :: box     !< The box.
+   type(hdf5_error)                          :: failure !< The error, local var.
+   integer(I4P)                              :: r       !< Rank of the dataset.
+
+   held = shape(x, kind=I8P)
+   call check_handle(self, d, WRITING, KIND_NAME, failure)
+   if (.not.failure%failed()) then
+      r = self%writer%nodes(d%node)%shape%rank
+      dims(1:r) = self%writer%nodes(d%node)%shape%dims(1:r)
+      if (5 /= r .and. 5 /= r - 1) then
+         call failure%set(HDF5_ERROR_RANK, 'an array of rank 5 appended to '//d%path//', of rank '//text_of(int(r, I8P)))
+      else
+         start(1:r) = 1_I8P
+         start(r) = dims(r) + 1_I8P
+         if (5 == r) then
+            dims(r) = dims(r) + held(5)
+         else
+            dims(r) = dims(r) + 1_I8P
+         endif
+         call self%writer%extend(d%node, dims(1:r), failure)
+      endif
+   endif
+   if (.not.failure%failed() .and. self%writer%store%rank() == self%writer%nodes(d%node)%owner) then
+      call box_of(dims(1:r), held, box, failure, start=start(1:r))
+      if (.not.failure%failed()) call self%writer%WRITER_BOX(d%node, d%path, box, x, failure)
+   endif
+   call conclude(failure, error)
+   endsubroutine APPEND_5D
+
+   subroutine APPEND_6D(self, d, x, error)
+   !< Append an array of rank 6 to a declared dataset that grows: one slice of it if the array has one dimension less, as many as
+   !< its last dimension says if it has as many. Every rank of the file appends (the dataset grows on every rank); the owner's
+   !< array is written.
+   class(hdf5_file),   intent(inout)         :: self    !< The file.
+   type(hdf5_dataset), intent(in)            :: d       !< The dataset.
+   VARTYPE,            intent(in)            :: x(:,:,:,:,:,:) !< The elements appended.
+   type(hdf5_error),   intent(out), optional :: error   !< The error.
+   integer(I8P)                              :: held(6) !< Shape of the array.
+   integer(I8P)                              :: dims(7) !< The dimensions of the dataset.
+   integer(I8P)                              :: start(7) !< Where the array goes.
+   type(data_box)                            :: box     !< The box.
+   type(hdf5_error)                          :: failure !< The error, local var.
+   integer(I4P)                              :: r       !< Rank of the dataset.
+
+   held = shape(x, kind=I8P)
+   call check_handle(self, d, WRITING, KIND_NAME, failure)
+   if (.not.failure%failed()) then
+      r = self%writer%nodes(d%node)%shape%rank
+      dims(1:r) = self%writer%nodes(d%node)%shape%dims(1:r)
+      if (6 /= r .and. 6 /= r - 1) then
+         call failure%set(HDF5_ERROR_RANK, 'an array of rank 6 appended to '//d%path//', of rank '//text_of(int(r, I8P)))
+      else
+         start(1:r) = 1_I8P
+         start(r) = dims(r) + 1_I8P
+         if (6 == r) then
+            dims(r) = dims(r) + held(6)
+         else
+            dims(r) = dims(r) + 1_I8P
+         endif
+         call self%writer%extend(d%node, dims(1:r), failure)
+      endif
+   endif
+   if (.not.failure%failed() .and. self%writer%store%rank() == self%writer%nodes(d%node)%owner) then
+      call box_of(dims(1:r), held, box, failure, start=start(1:r))
+      if (.not.failure%failed()) call self%writer%WRITER_BOX(d%node, d%path, box, x, failure)
+   endif
+   call conclude(failure, error)
+   endsubroutine APPEND_6D
+
+   subroutine APPEND_7D(self, d, x, error)
+   !< Append an array of rank 7 to a declared dataset that grows: one slice of it if the array has one dimension less, as many as
+   !< its last dimension says if it has as many. Every rank of the file appends (the dataset grows on every rank); the owner's
+   !< array is written.
+   class(hdf5_file),   intent(inout)         :: self    !< The file.
+   type(hdf5_dataset), intent(in)            :: d       !< The dataset.
+   VARTYPE,            intent(in)            :: x(:,:,:,:,:,:,:) !< The elements appended.
+   type(hdf5_error),   intent(out), optional :: error   !< The error.
+   integer(I8P)                              :: held(7) !< Shape of the array.
+   integer(I8P)                              :: dims(7) !< The dimensions of the dataset.
+   integer(I8P)                              :: start(7) !< Where the array goes.
+   type(data_box)                            :: box     !< The box.
+   type(hdf5_error)                          :: failure !< The error, local var.
+   integer(I4P)                              :: r       !< Rank of the dataset.
+
+   held = shape(x, kind=I8P)
+   call check_handle(self, d, WRITING, KIND_NAME, failure)
+   if (.not.failure%failed()) then
+      r = self%writer%nodes(d%node)%shape%rank
+      dims(1:r) = self%writer%nodes(d%node)%shape%dims(1:r)
+      if (7 /= r .and. 7 /= r - 1) then
+         call failure%set(HDF5_ERROR_RANK, 'an array of rank 7 appended to '//d%path//', of rank '//text_of(int(r, I8P)))
+      else
+         start(1:r) = 1_I8P
+         start(r) = dims(r) + 1_I8P
+         if (7 == r) then
+            dims(r) = dims(r) + held(7)
+         else
+            dims(r) = dims(r) + 1_I8P
+         endif
+         call self%writer%extend(d%node, dims(1:r), failure)
+      endif
+   endif
+   if (.not.failure%failed() .and. self%writer%store%rank() == self%writer%nodes(d%node)%owner) then
+      call box_of(dims(1:r), held, box, failure, start=start(1:r))
+      if (.not.failure%failed()) call self%writer%WRITER_BOX(d%node, d%path, box, x, failure)
+   endif
+   call conclude(failure, error)
+   endsubroutine APPEND_7D
+
 #undef KIND_NAME
+#undef APPEND_0D
+#undef APPEND_1D
+#undef APPEND_2D
+#undef APPEND_3D
+#undef APPEND_4D
+#undef APPEND_5D
+#undef APPEND_6D
+#undef APPEND_7D
 #undef VARTYPE
 #undef BOX_VALUES
 #undef WRITER_BOX

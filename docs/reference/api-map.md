@@ -10,7 +10,7 @@ checks that each has exactly one row here:
 python3 scripts/check_api_map.py --hdf5 /path/to/hdf5 --vtkfortran /path/to/VTKFortran
 ```
 
-642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **117** have a call today, **192** come with a step, **333** have none.
+642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **121** have a call today, **183** come with a step, **338** have none.
 
 ## How HDFor's calls are shaped
 
@@ -20,8 +20,8 @@ are each opened, used and closed. HDFor keeps what they do and drops the model (
 - **Paths, not identifiers.** `f%write(path, x)` creates the groups, the dataset, its type and its shape from `x`,
   and writes it; `f%read(path, x)` reads it back. An attribute is the same call with `attribute=name`.
 - **A handle where there is a state.** `d = f%dataset(path)` finds a dataset once; the file then reads and writes its
-  parts through it, `f%read(d, x, start=, count=, stride=)`, and in later steps grows it (`f%extend(d, dims)`,
-  `f%append(d, x)`, 2.3) and writes it collectively (2.7). It is a value, with nothing to close, and serves the file it
+  parts through it, `f%read(d, x, start=, count=, stride=)`, grows it (`f%extend(d, dims)`,
+  `f%append(d, x)`), and in a later step writes it collectively (2.7). It is a value, with nothing to close, and serves the file it
   came from while that file stays open.
 - **Keywords, not property lists.** `compression=`, `chunks=`, `action=`, `store=`: what a list would set is an
   optional argument of the call that uses it, with the default most callers want.
@@ -97,7 +97,7 @@ Paths for whole datasets; a handle, `d = f%dataset(path)`, for parts, growth and
 
 | Routine | HDFor | Status | Note |
 |---|---|---|---|
-| `h5dextend_f` | `f%extend(d, dims)` | step 2.3 |  |
+| `h5dextend_f` | `f%extend(d, dims)` | today | the last dimension, up to `max_dims` |
 | `h5dwrite_f` | `f%write(path, x)`; parts: `f%write(d, x, start=, count=, stride=)` | today |  |
 | `h5dread_f` | `f%read(path, x)`, `f%read_allocatable(path, x)`; parts: `f%read(d, x, start=, ...)` | today |  |
 | `h5dread_vl_f` | `f%read(path, x)` with `x` of `type(hdf5_ragged)` | step 3.5 | texts in 2.6, numbers in 3.5 |
@@ -108,7 +108,7 @@ Paths for whole datasets; a handle, `d = f%dataset(path)`, for parts, growth and
 | `h5dclose_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
 | `h5dclose_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5dget_type_f` | `f%kind_of(path)` | today |  |
-| `h5dget_create_plist_f` | `f%chunks(d)`, `f%compression(d)` | step 2.3 | the chunk shape and filters it was made with |
+| `h5dget_create_plist_f` | `f%info(path)` | step 6.3 | the chunk shape and filters it was made with |
 | `h5dget_storage_size_f` | `f%info(path)` | step 6.3 |  |
 | `h5dvlen_get_max_len_f` | — | none | a variable-length text is read into an allocatable of the right length (2.6) |
 | `h5dget_space_status_f` | `f%info(path)` | step 6.3 |  |
@@ -132,13 +132,13 @@ Paths for whole datasets; a handle, `d = f%dataset(path)`, for parts, growth and
 | `h5dopen_f` | `d = f%dataset(path)` | today | a handle where there is a state: parts, growth, collective |
 | `h5dopen_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5dont_atexit_f` | — | none | no library state: nothing to start, stop, collect or tune |
-| `h5doappend_f` | `f%append(d, x)` | step 2.3 |  |
+| `h5doappend_f` | `f%append(d, x)` | today | along the last dimension |
 
 ### H5DS: Dimension scales (high level)
 
 | Routine | HDFor | Status | Note |
 |---|---|---|---|
-| `h5dset_extent_f` | `f%extend(d, dims)` | step 2.3 |  |
+| `h5dset_extent_f` | `f%extend(d, dims)` | today | the last dimension, up to `max_dims` |
 | `h5dset_extent_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5dsset_scale_f` | `f%scale(path, dimension, scale)` | step 4.2 | dimension scales, as netCDF-4 uses them |
 | `h5dsattach_scale_f` | `f%scale(path, dimension, scale)` | step 4.2 | dimension scales, as netCDF-4 uses them |
@@ -399,8 +399,8 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pget_class_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `h5pcopy_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `h5pclose_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
-| `h5pset_chunk_f` | `f%write(path, x, chunks=)`; `f%chunks(d)` | step 2.3 | chunked or not; today chunks come with compression |
-| `h5pget_chunk_f` | `f%write(path, x, chunks=)`; `f%chunks(d)` | step 2.3 | chunked or not; today chunks come with compression |
+| `h5pset_chunk_f` | — | none | HDFor chooses the chunks: about 1 MB, 64 kB for a dataset that grows; the reader takes any |
+| `h5pget_chunk_f` | — | none | HDFor chooses the chunks: about 1 MB, 64 kB for a dataset that grows; the reader takes any |
 | `h5pset_deflate_f` | `f%write(path, x, compression=level)` | today | shuffle, deflate and Fletcher-32 together |
 | `h5pget_version_f` | `layout=` of `create` | step 4.5 | the format's versions and sizes, chosen per file |
 | `h5pset_userblock_f` | — | none | a user block before the superblock: no reader of HDFor's users writes one |
@@ -429,8 +429,8 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pset_fapl_split_f` | — | none | a file driver of the library: HDFor has one store per kind of I/O (`stream_store`, `mpi_store`) |
 | `h5pset_gc_references_f` | — | none | no library state: nothing to start, stop, collect or tune |
 | `h5pget_gc_references_f` | — | none | no library state: nothing to start, stop, collect or tune |
-| `h5pset_layout_f` | `f%write(path, x, chunks=)`; `f%chunks(d)` | step 2.3 | chunked or not; today chunks come with compression |
-| `h5pget_layout_f` | `f%write(path, x, chunks=)`; `f%chunks(d)` | step 2.3 | chunked or not; today chunks come with compression |
+| `h5pset_layout_f` | — | none | HDFor chooses the chunks: about 1 MB, 64 kB for a dataset that grows; the reader takes any |
+| `h5pget_layout_f` | — | none | HDFor chooses the chunks: about 1 MB, 64 kB for a dataset that grows; the reader takes any |
 | `h5pset_filter_f` | `compression=`, `filters=` | step 4.3 | the filters HDFor has, chosen by keyword; `f%compression(d)` |
 | `h5pget_nfilters_f` | `compression=`, `filters=` | step 4.3 | the filters HDFor has, chosen by keyword; `f%compression(d)` |
 | `h5pget_filter_f` | `compression=`, `filters=` | step 4.3 | the filters HDFor has, chosen by keyword; `f%compression(d)` |
@@ -745,12 +745,12 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 | `H5Awrite` | `f%write(path, x, attribute=name)` | today |  |
 | `H5Dclose` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
 | `H5Dcreate2` | `f%write(path, x)`; `f%declare(path, mold, dims)` | today |  |
-| `H5Dget_create_plist` | `f%chunks(d)` | step 2.3 |  |
+| `H5Dget_create_plist` | — | step 2.8 | the chunk shape VTKFortran asks: the port drops it or keeps it as metadata of its own |
 | `H5Dget_space` | `f%dims(path)` | today |  |
 | `H5Dget_type` | `f%kind_of(path)` | today |  |
 | `H5Dopen2` | `d = f%dataset(path)` | today |  |
 | `H5Dread` | `f%read(d, x, start=, count=)` | today |  |
-| `H5Dset_extent` | `f%extend(d, dims)`, `f%append(d, x)` | step 2.3 |  |
+| `H5Dset_extent` | `f%extend(d, dims)`, `f%append(d, x)` | today |  |
 | `H5Dwrite` | `f%write(d, x, start=, count=)` | today | of a declared dataset |
 | `H5Eset_auto2` | — | none | HDFor never prints: every call returns its error in `error=` |
 | `H5Fclose` | `f%close(error)` | today |  |
@@ -769,9 +769,9 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 | `H5P_CLS_GROUP_CREATE_ID_g` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `H5Pclose` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `H5Pcreate` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
-| `H5Pget_chunk` | `f%chunks(d)` | step 2.3 |  |
-| `H5Pget_layout` | `f%chunks(d)` | step 2.3 | none: contiguous |
-| `H5Pset_chunk` | `f%write(path, x, chunks=)` | step 2.3 |  |
+| `H5Pget_chunk` | — | step 2.8 | as `H5Dget_create_plist` |
+| `H5Pget_layout` | — | step 2.8 | as `H5Dget_create_plist` |
+| `H5Pset_chunk` | — | none | HDFor chooses the chunks: about 1 MB, 64 kB for a dataset that grows; the reader takes any |
 | `H5Pset_deflate` | `f%write(path, x, compression=level)` | today |  |
 | `H5Pset_link_creation_order` | always on | step 2.5 |  |
 | `H5Sclose` | — | none | a dataspace is the shape of the Fortran array, or `dims=`; HDFor has no dataspace object |

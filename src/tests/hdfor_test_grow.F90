@@ -7,14 +7,24 @@ program hdfor_test_grow
 !< ways. Every kind, without and with filters, holes, a dataset grown one row at a time, the array with its coordinates swizzled,
 !< paged, and a B-tree two levels deep: each is read whole and by boxes, and compared with the values that wrote it. The file is
 !< read from the root of the repository.
+!< Then a time series of 1,000 steps of a field of 64 x 64 is written one step at a time, in one piece and compressed, flushed
+!< every 100 steps; a copy taken after the flush at step 500 reads as those 500 steps, and the whole reads equal to the same array
+!< written at once. Then the refusals. With HDFOR_TEST_OUTPUT the files written stay in that directory.
 use hdfor
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
 implicit none
 character(*), parameter :: REFERENCE = 'src/tests/files/chunks_grow.h5' !< The reference file.
 integer(I4P)            :: checks = 0   !< Checks done.
 integer(I4P)            :: failures = 0 !< Checks failed.
+character(512)          :: argument     !< Value of an environment variable.
+character(:), allocatable :: output     !< Directory of the files written: they stay there, for scripts/judge.py.
 
 call test_read(REFERENCE)
+call get_environment_variable('HDFOR_TEST_OUTPUT', argument)
+output = ''
+if (argument /= '') output = trim(argument)//'/'
+call test_series(output//'hdfor_written_grow.h5', output//'hdfor_written_grow_at_500.h5')
+call test_grow_errors(output//'hdfor_written_grow_errors.h5')
 if (failures > 0) error stop 'hdfor_test_grow: failed'
 print '(A,I0,A)', 'hdfor_test_grow: ok (', checks, ' checks)'
 contains
@@ -141,6 +151,167 @@ contains
               all(reshape(d2, [90000]) == values_I1P([(i, i=0_I8P, 89999_I8P)])), '/btree2/plain/deep '//trim(error%message))
    call f%close(error)
    endsubroutine test_read
+   pure function field(t) result(x)
+   !< The field of a step.
+   integer(I4P), intent(in) :: t       !< The step, from 1.
+   real(R8P)                :: x(64,64) !< The field.
+   integer(I4P)             :: i, j    !< Counters.
+
+   do j = 1, 64
+      do i = 1, 64
+         x(i,j) = sin(0.01_R8P * real(i + 64 * j, R8P)) + 0.5_R8P * real(t, R8P)
+      enddo
+   enddo
+   endfunction field
+
+   subroutine test_series(filename, copy)
+   !< A time series written one step at a time, flushed every 100 steps; a copy of the file after the flush at step 500.
+   character(*), intent(in) :: filename !< The file.
+   character(*), intent(in) :: copy     !< The copy.
+   type(hdf5_file)          :: f        !< The file.
+   type(hdf5_error)         :: error    !< The error.
+   type(hdf5_dataset)       :: plain, packed, steps !< The datasets that grow.
+   real(R8P), allocatable   :: all_(:,:,:), back(:,:,:) !< The series written at once, and read back.
+   integer(I4P), allocatable :: numbers(:) !< The steps read back.
+   integer(I4P)             :: t        !< The step.
+   logical                  :: is_right !< Every step is written.
+
+   call f%create(filename, error)
+   call f%declare('/series/plain', 0._R8P, [64_I8P, 64_I8P, 0_I8P], error, max_dims=[64_I8P, 64_I8P, HDF5_UNLIMITED])
+   call check(.not.error%failed(), 'series: declared, in one piece '//trim(error%message))
+   call f%declare('/series/packed', 0._R8P, [64_I8P, 64_I8P, 0_I8P], error, compression=1_I4P, &
+                  max_dims=[64_I8P, 64_I8P, HDF5_UNLIMITED])
+   call check(.not.error%failed(), 'series: declared, compressed '//trim(error%message))
+   call f%declare('/series/steps', 0_I4P, [0_I8P], error, max_dims=[HDF5_UNLIMITED])
+   plain = f%dataset('/series/plain', error)
+   packed = f%dataset('/series/packed', error)
+   steps = f%dataset('/series/steps', error)
+   is_right = .not.error%failed()
+   allocate(all_(64,64,1000))
+   do t = 1, 1000
+      all_(:,:,t) = field(t)
+      call f%append(plain, all_(:,:,t), error)
+      is_right = is_right .and. .not.error%failed()
+      call f%append(packed, all_(:,:,t), error)
+      is_right = is_right .and. .not.error%failed()
+      call f%append(steps, t, error)
+      is_right = is_right .and. .not.error%failed()
+      if (mod(t, 100) == 0) then
+         call f%flush(error)
+         is_right = is_right .and. .not.error%failed()
+         if (t == 500) call copy_file(filename, copy)
+      endif
+      if (.not.is_right) exit
+   enddo
+   call check(is_right, 'series: 1,000 steps appended, one at a time '//trim(error%message))
+   call f%write('/series/at_once', all_, error)
+   call f%close(error)
+   call check(.not.error%failed(), 'series: closed '//trim(error%message))
+   call f%open(copy, error)
+   call f%read_allocatable('/series/plain', back, error)
+   call check(.not.error%failed() .and. all(shape(back) == [64, 64, 500]) .and. all(back == all_(:,:,1:500)), &
+              'series: the copy after the flush at step 500 holds 500 steps '//trim(error%message))
+   call f%read_allocatable('/series/packed', back, error)
+   call check(.not.error%failed() .and. all(shape(back) == [64, 64, 500]) .and. all(back == all_(:,:,1:500)), &
+              'series: the copy, compressed '//trim(error%message))
+   call f%close(error)
+   call f%open(filename, error)
+   call f%read_allocatable('/series/plain', back, error)
+   call check(.not.error%failed() .and. all(shape(back) == [64, 64, 1000]) .and. all(back == all_), &
+              'series: equal to the array written at once '//trim(error%message))
+   call f%read_allocatable('/series/packed', back, error)
+   call check(.not.error%failed() .and. all(shape(back) == [64, 64, 1000]) .and. all(back == all_), &
+              'series: compressed, equal to the array written at once '//trim(error%message))
+   call f%read_allocatable('/series/steps', numbers, error)
+   call check(.not.error%failed() .and. size(numbers) == 1000 .and. all(numbers == [(t, t=1, 1000)]), &
+              'series: 1,000 numbers appended one by one '//trim(error%message))
+   call f%close(error)
+   if (output == '') call delete(filename)
+   if (output == '') call delete(copy)
+   endsubroutine test_series
+
+   subroutine test_grow_errors(filename)
+   !< What is refused, and boxes in the part grown.
+   character(*), intent(in) :: filename !< The file.
+   type(hdf5_file)          :: f        !< The file.
+   type(hdf5_error)         :: error    !< The error.
+   type(hdf5_dataset)       :: d, fixed, limited !< Datasets.
+   integer(I4P)             :: k(4,10)  !< A dataset read back.
+   integer(I4P)             :: expected(4,10) !< Its values.
+   integer(I4P)             :: n        !< Counter.
+
+   call f%create(filename, error)
+   call f%declare('/wrong', 0_I4P, [4_I8P, 3_I8P], error, max_dims=[5_I8P, 3_I8P])
+   call check(error%code == HDF5_ERROR_ARGUMENT, 'grows along another dimension than the last: '//trim(error%message))
+   call f%close(error)
+   call f%create(filename, error)
+   call f%declare('/text', 'abc', [3_I8P], error, max_dims=[HDF5_UNLIMITED])
+   call check(error%code == HDF5_ERROR_ARGUMENT, 'a text that grows: '//trim(error%message))
+   call f%close(error)
+   call f%create(filename, error)
+   call f%declare('/fixed', 0_I4P, [4_I8P, 3_I8P], error)
+   call f%declare('/limited', 0_I4P, [4_I8P, 3_I8P], error, max_dims=[4_I8P, 5_I8P])
+   call f%declare('/boxes', 0_I4P, [4_I8P, 3_I8P], error, max_dims=[4_I8P, HDF5_UNLIMITED])
+   fixed = f%dataset('/fixed', error)
+   limited = f%dataset('/limited', error)
+   d = f%dataset('/boxes', error)
+   call f%extend(fixed, [4_I8P, 6_I8P], error)
+   call check(error%code == HDF5_ERROR_STATE, 'a dataset that does not grow: '//trim(error%message))
+   call f%close(error)
+   call f%create(filename, error)
+   call f%declare('/limited', 0_I4P, [4_I8P, 3_I8P], error, max_dims=[4_I8P, 5_I8P])
+   call f%declare('/boxes', 0_I4P, [4_I8P, 3_I8P], error, max_dims=[4_I8P, HDF5_UNLIMITED])
+   limited = f%dataset('/limited', error)
+   d = f%dataset('/boxes', error)
+   call f%extend(limited, [4_I8P, 6_I8P], error)
+   call check(error%code == HDF5_ERROR_SHAPE, 'beyond its limit: '//trim(error%message))
+   call f%close(error)
+   call f%create(filename, error)
+   call f%declare('/boxes', 0_I4P, [4_I8P, 3_I8P], error, max_dims=[4_I8P, HDF5_UNLIMITED])
+   d = f%dataset('/boxes', error)
+   call f%extend(d, [4_I8P, 2_I8P], error)
+   call check(error%code == HDF5_ERROR_SHAPE, 'shrunk: '//trim(error%message))
+   call f%close(error)
+   call f%create(filename, error)
+   call f%declare('/boxes', 0_I4P, [4_I8P, 3_I8P], error, max_dims=[4_I8P, HDF5_UNLIMITED])
+   d = f%dataset('/boxes', error)
+   call f%append(d, reshape([(1_I4P, n=1, 8)], [2, 2, 2]), error)
+   call check(error%code == HDF5_ERROR_RANK, 'appended with another rank: '//trim(error%message))
+   call f%extend(d, [4_I8P, 10_I8P], error)
+   call check(.not.error%failed(), 'extended '//trim(error%message))
+   call f%write(d, reshape([(n, n=1, 8)], [4, 2]), error, start=[1_I8P, 5_I8P])
+   call check(.not.error%failed(), 'a box in the part grown '//trim(error%message))
+   call f%close(error)
+   call check(.not.error%failed(), 'closed '//trim(error%message))
+   call f%open(filename, error)
+   call f%read('/boxes', k, error)
+   expected = 0_I4P
+   expected(:,5:6) = reshape([(n, n=1, 8)], [4, 2])
+   call check(.not.error%failed() .and. all(k == expected), 'the box in the part grown, zeros elsewhere '//trim(error%message))
+   call f%close(error)
+   if (output == '') call delete(filename)
+   endsubroutine test_grow_errors
+
+   subroutine copy_file(from, to)
+   !< Copy a file while HDFor has it open, as the system sees it: what a program killed at that moment would leave. By the system's
+   !< cp: Fortran may not connect a file open on a unit to another one (nvfortran refuses it).
+   character(*), intent(in) :: from  !< The file.
+   character(*), intent(in) :: to    !< The copy.
+   integer(I4P)             :: status !< Exit status of the copy.
+
+   call execute_command_line('cp '//from//' '//to, exitstat=status)
+   call check(status == 0_I4P, 'copied with cp: '//from)
+   endsubroutine copy_file
+
+   subroutine delete(filename)
+   !< Delete a file.
+   character(*), intent(in) :: filename !< The file.
+   integer(I4P)             :: unit     !< Its unit.
+   integer(I4P)             :: ios      !< Status.
+
+   open(newunit=unit, file=filename, status='old', iostat=ios)
+   if (ios == 0_I4P) close(unit, status='delete')
+   endsubroutine delete
 #define KIND_NAME 'R8P'
 #define VARTYPE real(R8P)
 #define READ_KIND read_kind_R8P

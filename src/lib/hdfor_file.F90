@@ -24,6 +24,9 @@ implicit none
 private
 public :: hdf5_dataset
 public :: hdf5_file
+public :: HDF5_UNLIMITED
+
+integer(I8P), parameter :: HDF5_UNLIMITED = -1_I8P !< In `max_dims`, a dimension without limit.
 
 integer(I4P), parameter :: CLOSED  = 0_I4P !< The file is not open.
 integer(I4P), parameter :: READING = 1_I4P !< The file is open to be read.
@@ -57,6 +60,7 @@ type :: hdf5_file
       procedure, pass(self) :: create_group !< Create a group, and those above it.
       procedure, pass(self) :: dataset !< Return the handle of a dataset, to read or write its parts.
       procedure, pass(self) :: declare !< Add a dataset whose data are written later, by one rank.
+      procedure, pass(self) :: extend  !< Make a declared dataset that grows larger.
       procedure, pass(self) :: dims    !< Return the dimensions of a dataset or of an attribute.
       procedure, pass(self) :: flush   !< Make what was written so far readable.
       procedure, pass(self) :: has     !< Return true if there is an object at a path.
@@ -207,6 +211,55 @@ type :: hdf5_file
                  read_allocatable_I1P_7D, &
                  read_allocatable_text_0D, &
                  read_allocatable_text_1D !< Read a dataset or an attribute into a variable that takes its shape.
+      generic :: append => &
+                 append_R8P_0D, &
+                 append_R8P_1D, &
+                 append_R8P_2D, &
+                 append_R8P_3D, &
+                 append_R8P_4D, &
+                 append_R8P_5D, &
+                 append_R8P_6D, &
+                 append_R8P_7D, &
+                 append_R4P_0D, &
+                 append_R4P_1D, &
+                 append_R4P_2D, &
+                 append_R4P_3D, &
+                 append_R4P_4D, &
+                 append_R4P_5D, &
+                 append_R4P_6D, &
+                 append_R4P_7D, &
+                 append_I8P_0D, &
+                 append_I8P_1D, &
+                 append_I8P_2D, &
+                 append_I8P_3D, &
+                 append_I8P_4D, &
+                 append_I8P_5D, &
+                 append_I8P_6D, &
+                 append_I8P_7D, &
+                 append_I4P_0D, &
+                 append_I4P_1D, &
+                 append_I4P_2D, &
+                 append_I4P_3D, &
+                 append_I4P_4D, &
+                 append_I4P_5D, &
+                 append_I4P_6D, &
+                 append_I4P_7D, &
+                 append_I2P_0D, &
+                 append_I2P_1D, &
+                 append_I2P_2D, &
+                 append_I2P_3D, &
+                 append_I2P_4D, &
+                 append_I2P_5D, &
+                 append_I2P_6D, &
+                 append_I2P_7D, &
+                 append_I1P_0D, &
+                 append_I1P_1D, &
+                 append_I1P_2D, &
+                 append_I1P_3D, &
+                 append_I1P_4D, &
+                 append_I1P_5D, &
+                 append_I1P_6D, &
+                 append_I1P_7D !< Append to a dataset that grows, along its last dimension.
       generic :: write => &
                  write_box_R8P_0D, &
                  write_box_R8P_1D, &
@@ -548,6 +601,54 @@ type :: hdf5_file
       procedure, pass(self), private :: write_box_I1P_6D !< Write a box, kind I1P, rank 6.
       procedure, pass(self), private :: read_box_I1P_7D !< Read a box, kind I1P, rank 7.
       procedure, pass(self), private :: write_box_I1P_7D !< Write a box, kind I1P, rank 7.
+      procedure, pass(self), private :: append_R8P_0D !< Append, kind R8P, rank 0.
+      procedure, pass(self), private :: append_R8P_1D !< Append, kind R8P, rank 1.
+      procedure, pass(self), private :: append_R8P_2D !< Append, kind R8P, rank 2.
+      procedure, pass(self), private :: append_R8P_3D !< Append, kind R8P, rank 3.
+      procedure, pass(self), private :: append_R8P_4D !< Append, kind R8P, rank 4.
+      procedure, pass(self), private :: append_R8P_5D !< Append, kind R8P, rank 5.
+      procedure, pass(self), private :: append_R8P_6D !< Append, kind R8P, rank 6.
+      procedure, pass(self), private :: append_R8P_7D !< Append, kind R8P, rank 7.
+      procedure, pass(self), private :: append_R4P_0D !< Append, kind R4P, rank 0.
+      procedure, pass(self), private :: append_R4P_1D !< Append, kind R4P, rank 1.
+      procedure, pass(self), private :: append_R4P_2D !< Append, kind R4P, rank 2.
+      procedure, pass(self), private :: append_R4P_3D !< Append, kind R4P, rank 3.
+      procedure, pass(self), private :: append_R4P_4D !< Append, kind R4P, rank 4.
+      procedure, pass(self), private :: append_R4P_5D !< Append, kind R4P, rank 5.
+      procedure, pass(self), private :: append_R4P_6D !< Append, kind R4P, rank 6.
+      procedure, pass(self), private :: append_R4P_7D !< Append, kind R4P, rank 7.
+      procedure, pass(self), private :: append_I8P_0D !< Append, kind I8P, rank 0.
+      procedure, pass(self), private :: append_I8P_1D !< Append, kind I8P, rank 1.
+      procedure, pass(self), private :: append_I8P_2D !< Append, kind I8P, rank 2.
+      procedure, pass(self), private :: append_I8P_3D !< Append, kind I8P, rank 3.
+      procedure, pass(self), private :: append_I8P_4D !< Append, kind I8P, rank 4.
+      procedure, pass(self), private :: append_I8P_5D !< Append, kind I8P, rank 5.
+      procedure, pass(self), private :: append_I8P_6D !< Append, kind I8P, rank 6.
+      procedure, pass(self), private :: append_I8P_7D !< Append, kind I8P, rank 7.
+      procedure, pass(self), private :: append_I4P_0D !< Append, kind I4P, rank 0.
+      procedure, pass(self), private :: append_I4P_1D !< Append, kind I4P, rank 1.
+      procedure, pass(self), private :: append_I4P_2D !< Append, kind I4P, rank 2.
+      procedure, pass(self), private :: append_I4P_3D !< Append, kind I4P, rank 3.
+      procedure, pass(self), private :: append_I4P_4D !< Append, kind I4P, rank 4.
+      procedure, pass(self), private :: append_I4P_5D !< Append, kind I4P, rank 5.
+      procedure, pass(self), private :: append_I4P_6D !< Append, kind I4P, rank 6.
+      procedure, pass(self), private :: append_I4P_7D !< Append, kind I4P, rank 7.
+      procedure, pass(self), private :: append_I2P_0D !< Append, kind I2P, rank 0.
+      procedure, pass(self), private :: append_I2P_1D !< Append, kind I2P, rank 1.
+      procedure, pass(self), private :: append_I2P_2D !< Append, kind I2P, rank 2.
+      procedure, pass(self), private :: append_I2P_3D !< Append, kind I2P, rank 3.
+      procedure, pass(self), private :: append_I2P_4D !< Append, kind I2P, rank 4.
+      procedure, pass(self), private :: append_I2P_5D !< Append, kind I2P, rank 5.
+      procedure, pass(self), private :: append_I2P_6D !< Append, kind I2P, rank 6.
+      procedure, pass(self), private :: append_I2P_7D !< Append, kind I2P, rank 7.
+      procedure, pass(self), private :: append_I1P_0D !< Append, kind I1P, rank 0.
+      procedure, pass(self), private :: append_I1P_1D !< Append, kind I1P, rank 1.
+      procedure, pass(self), private :: append_I1P_2D !< Append, kind I1P, rank 2.
+      procedure, pass(self), private :: append_I1P_3D !< Append, kind I1P, rank 3.
+      procedure, pass(self), private :: append_I1P_4D !< Append, kind I1P, rank 4.
+      procedure, pass(self), private :: append_I1P_5D !< Append, kind I1P, rank 5.
+      procedure, pass(self), private :: append_I1P_6D !< Append, kind I1P, rank 6.
+      procedure, pass(self), private :: append_I1P_7D !< Append, kind I1P, rank 7.
 endtype hdf5_file
 contains
    subroutine open(self, filename, error)
@@ -592,7 +693,7 @@ contains
    call conclude(failure, error)
    endsubroutine create
 
-   subroutine declare(self, path, mold, dims, error, owner, compression)
+   subroutine declare(self, path, mold, dims, error, owner, compression, max_dims)
    !< Add a dataset whose data are written later by `write`, by the rank `owner` (0 by default). Its kind is that of `mold`, its
    !< dimensions `dims`, the fastest first. In a file written by several ranks every rank declares every dataset, in the same
    !< order and with the same arguments; then the owner alone writes the data, when it likes, and no copy of them is kept.
@@ -604,6 +705,8 @@ contains
    type(hdf5_error), intent(out), optional :: error       !< The error.
    integer(I4P),     intent(in),  optional :: owner       !< The rank that writes its data, 0 by default.
    integer(I4P),     intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
+   integer(I8P),     intent(in),  optional :: max_dims(:) !< What the dimensions can grow to: the last one only, up to it or,
+                                                          !< `HDF5_UNLIMITED`, without limit; the others as `dims`.
    type(hdf5_error)                        :: failure     !< The error, local var.
    type(element_type)                      :: element     !< What an element is.
    integer(I4P)                            :: owner_      !< The rank that writes its data, local var.
@@ -644,7 +747,7 @@ contains
    if (.not.failure%failed()) then
       owner_ = 0_I4P
       if (present(owner)) owner_ = owner
-      call self%writer%declare(path, element, shape_of(dims), owner_, failure, compression)
+      call self%writer%declare(path, element, shape_of(dims), owner_, failure, compression, max_dims)
    endif
    call conclude(failure, error)
    endsubroutine declare
@@ -695,6 +798,20 @@ contains
    endif
    call conclude(failure, error)
    endfunction dataset
+
+   subroutine extend(self, d, dims, error)
+   !< Make a declared dataset that grows larger, through its handle: its last dimension, up to what `max_dims` allows. In a file
+   !< written by several ranks every rank extends it, with the same dimensions.
+   class(hdf5_file),   intent(inout)         :: self    !< The file.
+   type(hdf5_dataset), intent(in)            :: d       !< The dataset.
+   integer(I8P),       intent(in)            :: dims(:) !< Its new dimensions.
+   type(hdf5_error),   intent(out), optional :: error   !< The error.
+   type(hdf5_error)                          :: failure !< The error, local var.
+
+   call check_handle(self, d, WRITING, '', failure)
+   if (.not.failure%failed()) call self%writer%extend(d%node, dims, failure)
+   call conclude(failure, error)
+   endsubroutine extend
 
    subroutine check_handle(self, d, state, kind_, error)
    !< Check that a handle serves this file as it is open now, for reading or for writing, and the kind of its dataset.
@@ -1306,6 +1423,14 @@ contains
 #define VARTYPE real(R8P)
 #define BOX_VALUES box_values_R8P
 #define WRITER_BOX box_R8P
+#define APPEND_0D append_R8P_0D
+#define APPEND_1D append_R8P_1D
+#define APPEND_2D append_R8P_2D
+#define APPEND_3D append_R8P_3D
+#define APPEND_4D append_R8P_4D
+#define APPEND_5D append_R8P_5D
+#define APPEND_6D append_R8P_6D
+#define APPEND_7D append_R8P_7D
 #define READ_BOX_0D read_box_R8P_0D
 #define WRITE_BOX_0D write_box_R8P_0D
 #define READ_BOX_1D read_box_R8P_1D
@@ -1327,6 +1452,14 @@ contains
 #define VARTYPE real(R4P)
 #define BOX_VALUES box_values_R4P
 #define WRITER_BOX box_R4P
+#define APPEND_0D append_R4P_0D
+#define APPEND_1D append_R4P_1D
+#define APPEND_2D append_R4P_2D
+#define APPEND_3D append_R4P_3D
+#define APPEND_4D append_R4P_4D
+#define APPEND_5D append_R4P_5D
+#define APPEND_6D append_R4P_6D
+#define APPEND_7D append_R4P_7D
 #define READ_BOX_0D read_box_R4P_0D
 #define WRITE_BOX_0D write_box_R4P_0D
 #define READ_BOX_1D read_box_R4P_1D
@@ -1348,6 +1481,14 @@ contains
 #define VARTYPE integer(I8P)
 #define BOX_VALUES box_values_I8P
 #define WRITER_BOX box_I8P
+#define APPEND_0D append_I8P_0D
+#define APPEND_1D append_I8P_1D
+#define APPEND_2D append_I8P_2D
+#define APPEND_3D append_I8P_3D
+#define APPEND_4D append_I8P_4D
+#define APPEND_5D append_I8P_5D
+#define APPEND_6D append_I8P_6D
+#define APPEND_7D append_I8P_7D
 #define READ_BOX_0D read_box_I8P_0D
 #define WRITE_BOX_0D write_box_I8P_0D
 #define READ_BOX_1D read_box_I8P_1D
@@ -1369,6 +1510,14 @@ contains
 #define VARTYPE integer(I4P)
 #define BOX_VALUES box_values_I4P
 #define WRITER_BOX box_I4P
+#define APPEND_0D append_I4P_0D
+#define APPEND_1D append_I4P_1D
+#define APPEND_2D append_I4P_2D
+#define APPEND_3D append_I4P_3D
+#define APPEND_4D append_I4P_4D
+#define APPEND_5D append_I4P_5D
+#define APPEND_6D append_I4P_6D
+#define APPEND_7D append_I4P_7D
 #define READ_BOX_0D read_box_I4P_0D
 #define WRITE_BOX_0D write_box_I4P_0D
 #define READ_BOX_1D read_box_I4P_1D
@@ -1390,6 +1539,14 @@ contains
 #define VARTYPE integer(I2P)
 #define BOX_VALUES box_values_I2P
 #define WRITER_BOX box_I2P
+#define APPEND_0D append_I2P_0D
+#define APPEND_1D append_I2P_1D
+#define APPEND_2D append_I2P_2D
+#define APPEND_3D append_I2P_3D
+#define APPEND_4D append_I2P_4D
+#define APPEND_5D append_I2P_5D
+#define APPEND_6D append_I2P_6D
+#define APPEND_7D append_I2P_7D
 #define READ_BOX_0D read_box_I2P_0D
 #define WRITE_BOX_0D write_box_I2P_0D
 #define READ_BOX_1D read_box_I2P_1D
@@ -1411,6 +1568,14 @@ contains
 #define VARTYPE integer(I1P)
 #define BOX_VALUES box_values_I1P
 #define WRITER_BOX box_I1P
+#define APPEND_0D append_I1P_0D
+#define APPEND_1D append_I1P_1D
+#define APPEND_2D append_I1P_2D
+#define APPEND_3D append_I1P_3D
+#define APPEND_4D append_I1P_4D
+#define APPEND_5D append_I1P_5D
+#define APPEND_6D append_I1P_6D
+#define APPEND_7D append_I1P_7D
 #define READ_BOX_0D read_box_I1P_0D
 #define WRITE_BOX_0D write_box_I1P_0D
 #define READ_BOX_1D read_box_I1P_1D
