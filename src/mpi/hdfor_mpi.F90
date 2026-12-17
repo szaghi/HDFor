@@ -42,6 +42,7 @@ type, extends(byte_store) :: mpi_store
    contains
       procedure, pass(self) :: close     => mpi_close     !< Close the file, every rank.
       procedure, pass(self) :: flush     => mpi_flush     !< Hand every byte written to the file system, every rank.
+      procedure, pass(self) :: flush_at_close => mpi_flush_at_close !< No sync: `close` follows, as in HDF5's MPI-IO driver.
       procedure, pass(self) :: create    => mpi_create    !< Create an empty file, replacing an old one, every rank.
       procedure, pass(self) :: open      => mpi_open      !< Open a file that exists, to read it, every rank.
       procedure, pass(self) :: bytes     => mpi_bytes     !< Return the size of the file, bytes.
@@ -190,6 +191,16 @@ contains
    call MPI_File_sync(self%handle, ierror)
    if (ierror /= MPI_SUCCESS .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot write '//self%filename)
    endsubroutine mpi_flush
+
+   subroutine mpi_flush_at_close(self, error)
+   !< Check the file is open, and do not sync it: `MPI_File_close` follows, and HDF5's MPI-IO driver does not sync then either
+   !< (`H5FD__mpio_flush`: "only sync the file if we are not going to immediately close it"). A sync there costs as much as
+   !< writing the file again.
+   class(mpi_store), intent(inout) :: self  !< The store.
+   type(hdf5_error), intent(inout) :: error !< The error.
+
+   if (.not.self%is_open .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'the file is not open')
+   endsubroutine mpi_flush_at_close
 
    pure function mpi_bytes(self) result(n)
    !< Return the size of the file, bytes: when it was opened, or as far as this rank has written.

@@ -1,0 +1,162 @@
+!< HDFor benchmark: one file written by all the ranks, by HDFor and by parallel HDF5, in turn.
+program hdfor_bench_mpi
+!< HDFor benchmark: one file written by all the ranks, by HDFor and by parallel HDF5, in turn.
+!<
+!< Usage: mpirun -np RANKS hdfor_bench_mpi DIRECTORY BLOCKS REPETITIONS [CELLS]
+!<
+!< A block is 5 datasets of CELLS^3 reals of 8 bytes (38 unless told), owned by one rank, in turn. Both write the same file in the
+!< same way: every rank creates every dataset (HDFor: `declare`; the library: `h5dcreate_f`, collective), the owner writes it
+!< (independent transfers), every rank closes. A repetition is timed from a barrier to the barrier after `close`; the disk is
+!< given the time to finish before each one. Rank 0 prints the medians and the smallest times, seconds. Built by
+!< scripts/bench_mpi.sh: with src/bench/hdfor_bench.F90, the only sources of HDFor that use the HDF5 library.
+use hdf5
+use hdfor, only : hdf5_file, hdf5_error
+use hdfor_mpi, only : mpi_store
+use, intrinsic :: ieee_exceptions, only : ieee_get_halting_mode, ieee_set_halting_mode, ieee_usual
+use mpi_f08
+use penf, only : I4P, I8P, R8P
+implicit none
+integer(I4P), parameter   :: FIELDS = 5_I4P !< Datasets of a block.
+real(R8P), allocatable    :: x(:,:,:,:,:)   !< Values of the blocks of this rank.
+real(R8P), allocatable    :: seconds(:,:)   !< Times of HDFor and of the library.
+character(512)            :: argument       !< An argument.
+character(:), allocatable :: directory      !< Where the files are.
+integer(I4P)              :: N              !< Cells of a block, each way.
+integer(I4P)              :: blocks         !< Blocks of a file.
+integer(I4P)              :: repetitions    !< Repetitions.
+integer(I4P)              :: r              !< Counter.
+integer(I4P)              :: error          !< Status of the library.
+integer                   :: me             !< This rank.
+integer                   :: ranks          !< The ranks.
+logical                   :: halting(3)     !< The floating-point exceptions that stop the program.
+real(R8P)                 :: megabytes      !< Size of the data.
+
+call ieee_get_halting_mode(ieee_usual, halting)
+call ieee_set_halting_mode(ieee_usual, .false.)
+call MPI_Init
+call ieee_set_halting_mode(ieee_usual, halting)
+call MPI_Comm_rank(MPI_COMM_WORLD, me)
+call MPI_Comm_size(MPI_COMM_WORLD, ranks)
+call get_command_argument(1, argument)
+directory = trim(argument)
+call get_command_argument(2, argument)
+read(argument, *) blocks
+call get_command_argument(3, argument)
+read(argument, *) repetitions
+call get_command_argument(4, argument)
+N = 38_I4P
+if (argument /= '') read(argument, *) N
+allocate(x(N,N,N,FIELDS,max(1, owned(me))), seconds(repetitions,2))
+call random_number(x)
+call h5open_f(error)
+! once, not timed: the first writer finds the memory of the page cache still to be allocated
+call library_write(directory//'/bench_mpi_library.h5')
+seconds(1,1) = timed(.true.)
+do r = 1, repetitions
+   seconds(r,1) = timed(.true.)
+   seconds(r,2) = timed(.false.)
+enddo
+call h5close_f(error)
+megabytes = real(N, R8P)**3 * real(FIELDS * blocks, R8P) * 8.e-6_R8P
+if (me == 0) print '(A,I0,A,F8.1,A,2F10.4,A,2F10.4,A,F7.1,A)', 'write, ', ranks, ' ranks, ', megabytes, &
+   ' MB; HDFor median, min', median(seconds(:,1)), minval(seconds(:,1)), '; library', median(seconds(:,2)), &
+   minval(seconds(:,2)), '; median ', 100._R8P * (median(seconds(:,1)) / median(seconds(:,2)) - 1._R8P), ' %'
+call MPI_Finalize
+contains
+   pure function owned(rank) result(n)
+   !< Return the blocks of a rank: block b is owned by rank mod(b - 1, ranks).
+   integer, intent(in) :: rank !< The rank.
+   integer(I4P)        :: n    !< Its blocks.
+
+   n = blocks / ranks
+   if (rank < mod(blocks, ranks)) n = n + 1
+   endfunction owned
+
+   function name_of(b, v) result(name)
+   !< Return the name of a dataset.
+   integer(I4P), intent(in) :: b    !< Block.
+   integer(I4P), intent(in) :: v    !< Field.
+   character(29)            :: name !< Its name.
+
+   write(name, '(A,I9.9,A,I1)') 'block_', b, '-proc000000-q', v
+   endfunction name_of
+
+   function timed(is_hdfor) result(t)
+   !< Write the file once, and return the time from a barrier to the barrier after `close`, seconds.
+   logical, intent(in) :: is_hdfor !< HDFor writes it, or else the library.
+   real(R8P)           :: t        !< The time.
+
+   if (me == 0) call execute_command_line('sync '//directory) ! the disk has nothing left to write
+   call MPI_Barrier(MPI_COMM_WORLD)
+   t = MPI_Wtime()
+   if (is_hdfor) then
+      call hdfor_write(directory//'/bench_mpi.h5')
+   else
+      call library_write(directory//'/bench_mpi_library.h5')
+   endif
+   call MPI_Barrier(MPI_COMM_WORLD)
+   t = MPI_Wtime() - t
+   endfunction timed
+
+   subroutine hdfor_write(filename)
+   !< Write the file with HDFor.
+   character(*), intent(in) :: filename !< Name of the file.
+   type(hdf5_file)          :: f        !< The file.
+   type(hdf5_error)         :: failure  !< The error.
+   integer(I4P)             :: b, v, k  !< Counters.
+
+   call f%create(filename, failure, store=mpi_store(MPI_COMM_WORLD%MPI_VAL))
+   do b = 1, blocks
+      do v = 1, FIELDS
+         call f%declare(name_of(b, v), 0._R8P, [int(N, I8P), int(N, I8P), int(N, I8P)], failure, owner=mod(b - 1, ranks))
+      enddo
+   enddo
+   k = 0
+   do b = me + 1, blocks, ranks
+      k = k + 1
+      do v = 1, FIELDS
+         call f%write(name_of(b, v), x(:,:,:,v,k), failure)
+      enddo
+   enddo
+   call f%close(failure)
+   if (failure%failed()) error stop 'hdfor_bench_mpi: HDFor failed: '//trim(failure%message)
+   endsubroutine hdfor_write
+
+   subroutine library_write(filename)
+   !< Write the file with parallel HDF5.
+   character(*), intent(in) :: filename !< Name of the file.
+   integer(HID_T)           :: file, fapl, space, dset !< Identifiers.
+   integer(HSIZE_T)         :: dims(3)  !< Dimensions.
+   integer(I4P)             :: b, v, k  !< Counters.
+
+   dims = int(N, HSIZE_T)
+   call h5pcreate_f(H5P_FILE_ACCESS_F, fapl, error)
+   call h5pset_fapl_mpio_f(fapl, MPI_COMM_WORLD, MPI_INFO_NULL, error)
+   call h5fcreate_f(filename, H5F_ACC_TRUNC_F, file, error, access_prp=fapl)
+   call h5pclose_f(fapl, error)
+   k = 0
+   do b = 1, blocks
+      if (mod(b - 1, ranks) == me) k = k + 1
+      do v = 1, FIELDS
+         call h5screate_simple_f(3, dims, space, error)
+         call h5dcreate_f(file, name_of(b, v), H5T_NATIVE_DOUBLE, space, dset, error)
+         if (mod(b - 1, ranks) == me) call h5dwrite_f(dset, H5T_NATIVE_DOUBLE, x(:,:,:,v,k), dims, error)
+         call h5dclose_f(dset, error)
+         call h5sclose_f(space, error)
+      enddo
+   enddo
+   call h5fclose_f(file, error)
+   endsubroutine library_write
+
+   function median(t) result(m)
+   !< Return the median of some times.
+   real(R8P), intent(in) :: t(:) !< The times.
+   real(R8P)             :: m    !< Their median.
+   integer(I4P)          :: i    !< Counter.
+
+   m = t(1)
+   do i = 1, size(t)
+      if (count(t < t(i)) <= size(t) / 2 .and. count(t <= t(i)) > size(t) / 2) m = t(i)
+   enddo
+   endfunction median
+endprogram hdfor_bench_mpi

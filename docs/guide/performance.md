@@ -55,6 +55,22 @@ dataset.
 | symbol table, the older layout | 0.027 s | 1.75 s |
 | fractal heap, the newer one | 0.027 s | 0.24 s |
 
+## Parallel files
+
+One file written by 7 ranks, each block owned by one rank in turn: HDFor (`mpi_store`, [Parallel files](./parallel)) against
+parallel HDF5 2.3.0, the same datasets in the same program, `src/bench_mpi/hdfor_bench_mpi.F90`. Both create every dataset
+on every rank and write it from its owner, by independent MPI-IO. gfortran 16.2 and Open MPI 5.0.11, medians of 21
+repetitions, from a barrier to the barrier after `close`, 2026-12-16.
+
+| Where | 77 MB | 615 MB | 2,305 MB |
+|---|---|---|---|
+| memory | 0.026 s, +1.3 % | 0.206 s, +1.6 % | 0.728 s, +4.2 % |
+| disk | 0.019 s, -16.4 % | 0.155 s, -19.5 % | 0.590 s, -12.1 % |
+
+The first version took three times as long as the library: `close` asked MPI-IO to put every byte on the disk twice
+(`MPI_File_sync`), which the library does not do before closing a file. Not measured: more ranks than one machine has, a
+parallel file system.
+
 ## Do it again
 
 ```bash
@@ -62,6 +78,7 @@ HDF5_ROOT=/opt/hdf5 bash scripts/bench.sh write                # gfortran; FAMIL
 HDF5_ROOT=/opt/hdf5 bash scripts/bench.sh read
 CELLS=1 SIZES=20000 HDF5_ROOT=/opt/hdf5 bash scripts/bench.sh write
 bash scripts/bench_lookup.sh
+HDF5_ROOT=/path/to/parallel/hdf5 bash scripts/bench_mpi.sh /dev/shm build/bench_mpi   # NP=7 ranks
 ```
 
 `HDF5_ROOT` is an HDF5 with its Fortran modules, built by the same compiler: the images of

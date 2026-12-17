@@ -41,6 +41,7 @@ type, abstract :: byte_store
       procedure, pass(self) :: select_writer => store_select_writer !< Choose the rank whose writes reach the store.
       procedure, pass(self) :: agree         => store_agree         !< Fail on every rank if one has failed.
       procedure, pass(self) :: total_I8P     => store_total_I8P     !< Return the sums of numbers over the ranks.
+      procedure, pass(self) :: flush_at_close => store_flush_at_close !< Flush, when the store is closed right after.
 endtype byte_store
 
 type, extends(byte_store) :: stream_store
@@ -153,6 +154,15 @@ contains
 
    if (failed .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'a write has failed: the file is not finished')
    endsubroutine store_agree
+
+   subroutine store_flush_at_close(self, error)
+   !< Hand the bytes written so far to the system, when the store is closed right after: `flush`, unless a store skips what its
+   !< `close` does anyway (MPI-IO: no `MPI_File_sync` before `MPI_File_close`, as the MPI-IO driver of the HDF5 library).
+   class(byte_store), intent(inout) :: self  !< The store.
+   type(hdf5_error),  intent(inout) :: error !< The error.
+
+   call self%flush(error)
+   endsubroutine store_flush_at_close
 
    function store_total_I8P(self, x) result(total)
    !< Return the sums of numbers over the ranks: each rank gives its own, zeros where it has none. Every rank calls it.

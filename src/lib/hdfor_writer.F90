@@ -714,11 +714,12 @@ contains
    self%mark = lookup3(record%b, record%n)
    endsubroutine note
 
-   subroutine commit(self, error)
+   subroutine commit(self, error, closing)
    !< Agree with the other ranks, place the chunks that wait, then write the metadata and the superblock. Every rank calls it.
    class(hdf5_writer), intent(inout) :: self  !< The file.
-   type(hdf5_error),   intent(inout) :: error !< The error.
-   integer(I8P)                      :: b(4)  !< The bytes of the hash of what was declared.
+   type(hdf5_error),   intent(inout)        :: error   !< The error.
+   logical,            intent(in), optional :: closing !< The file is closed right after.
+   integer(I8P)                             :: b(4)    !< The bytes of the hash of what was declared.
    integer(I8P)                      :: s(8)  !< Their sums, and those of their squares, over the ranks.
    integer(I4P)                      :: k     !< Counter.
 
@@ -737,7 +738,7 @@ contains
    if (error%failed()) return
    call self%settle(error)
    if (error%failed()) return
-   call self%finish(error)
+   call self%finish(error, closing)
    endsubroutine commit
 
    subroutine settle(self, error)
@@ -812,10 +813,11 @@ contains
       endfunction waits
    endsubroutine settle
 
-   subroutine finish(self, error)
+   subroutine finish(self, error, closing)
    !< Write the metadata after the data, then the superblock.
-   class(hdf5_writer), intent(inout) :: self  !< The file.
-   type(hdf5_error),   intent(inout) :: error !< The error.
+   class(hdf5_writer), intent(inout)        :: self    !< The file.
+   type(hdf5_error),   intent(inout)        :: error   !< The error.
+   logical,            intent(in), optional :: closing !< The file is closed right after.
    type(byte_writer)                 :: w     !< The metadata.
    type(byte_writer)                 :: s     !< The superblock.
    integer(I8P)                      :: base  !< Address of the metadata.
@@ -833,7 +835,7 @@ contains
    enddo
    call self%store%write_I1P(base, w%b, w%n, error)
    self%n = base + w%n
-   call self%store%flush(error) ! the superblock must never be there without what it leads to
+   call flush_store ! the superblock must never be there without what it leads to
    call s%put_bytes(SIGNATURE, 8_I8P)
    call s%put(2_I8P, 1)                  ! version
    call s%put(8_I8P, 1)                  ! bytes of an address
@@ -845,7 +847,20 @@ contains
    call s%put(self%nodes(1)%address, 8)  ! root group
    call s%put(lookup3(s%b, s%n), 4)
    call self%store%write_I1P(0_I8P, s%b, s%n, error)
-   call self%store%flush(error)
+   call flush_store
+   contains
+      subroutine flush_store
+      !< Hand the bytes to the system; before a close, as the store wants it then.
+      logical :: is_closing !< The file is closed right after.
+
+      is_closing = .false.
+      if (present(closing)) is_closing = closing
+      if (is_closing) then
+         call self%store%flush_at_close(error)
+      else
+         call self%store%flush(error)
+      endif
+      endsubroutine flush_store
    endsubroutine finish
 
    subroutine put_head(w, kind, n, flags)

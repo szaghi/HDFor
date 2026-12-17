@@ -47,6 +47,13 @@ next `flush` or `close` every rank gets an error, and the file is not finished: 
 happens when the ranks have not declared the same: the ranks compare a hash of what they declared before anything is
 written. A file that is not finished has no superblock, and no HDF5 tool takes it for a good one.
 
+## `flush` and `close`
+
+`flush` writes the metadata and the superblock, then asks MPI-IO to put every byte on the file system
+(`MPI_File_sync`): after it, the file is whole even if the program dies. `close` does the same but the sync, as the MPI-IO
+driver of the HDF5 library (`H5FD__mpio_flush`: it does not sync a file that is closed right after): the sync costs as
+much as writing the file again, and `MPI_File_close` follows.
+
 ## What is checked
 
 `src/tests_mpi/hdfor_test_mpi_owned.F90`, on 1, 2 and 7 ranks with gfortran and Open MPI, nvfortran and its MPI, ifx and
@@ -77,6 +84,9 @@ fobis build --mode tests-nvf-mpi          # nvfortran and the MPI of the HPC SDK
 fobis build --mode tests-intel-mpi        # ifx and Intel MPI
 bash scripts/run_tests.sh --exe-dir exe-mpi --np 7
 ```
+
+`scripts/bench_mpi.sh` writes the same datasets with HDFor and with parallel HDF5, in the same program
+(`HDF5_ROOT=/path/to/parallel/hdf5 bash scripts/bench_mpi.sh`); the numbers are in [Performance](./performance#parallel-files).
 
 LFortran is left out of the MPI modes. With ifx the MPI mode compiles with `-assume nostd_mod_proc_name`: the
 `-standard-semantics` of the other modes names module procedures as Intel MPI's `mpi_f08` was not compiled.

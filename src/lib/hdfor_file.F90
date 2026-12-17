@@ -465,7 +465,7 @@ contains
 
    if (self%state == READING) call self%context%store%close(failure)
    if (self%state == WRITING) then
-      call self%writer%commit(failure)
+      call self%writer%commit(failure, closing=.true.)
       call self%writer%store%close(failure)
    endif
    call discard(self)
