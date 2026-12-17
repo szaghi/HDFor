@@ -2146,8 +2146,9 @@ contains
    endfunction bytes_for
 
    ! the data
-   subroutine writer_write_text(self, path, shape_, x, error, attribute, compression)
-   !< Write a dataset, or an attribute, of text: fixed length, padded with blanks.
+   subroutine writer_write_text(self, path, shape_, x, error, attribute, compression, variable, encoding)
+   !< Write a dataset, or an attribute, of text: fixed length, padded with blanks; or of variable length, each text without its
+   !< trailing blanks in the global heap.
    class(hdf5_writer), intent(inout)        :: self      !< The file.
    character(*),       intent(in)           :: path      !< Path of the object.
    type(data_shape),   intent(in)           :: shape_    !< Shape of the texts.
@@ -2155,6 +2156,8 @@ contains
    type(hdf5_error),   intent(inout)        :: error     !< The error.
    character(*),       intent(in), optional :: attribute !< Name of the attribute.
    integer(I4P),       intent(in), optional :: compression !< Level of compression, 0 (none) to 9.
+   logical,            intent(in), optional :: variable  !< Text of variable length.
+   integer(I4P),       intent(in), optional :: encoding  !< 0, ASCII; 1, UTF-8.
    type(chunk_plan)                         :: plan      !< How the dataset is divided.
    integer(I1P), allocatable                :: data(:)   !< Data of a chunk.
    integer(I1P), allocatable                :: packed(:) !< A chunk as it goes to the file.
@@ -2169,6 +2172,12 @@ contains
    call check_compression(compression, present(attribute), error)
    if (error%failed()) return
    element%name = 'text'
+   if (present(encoding)) element%encoding = encoding
+   if (present(variable)) element%is_variable = variable
+   if (element%is_variable) then
+      call write_variable
+      return
+   endif
    element%n = max(1_I8P, len(x, kind=I8P)) ! HDF5 has no text of no characters
    allocate(bytes(element%n*shape_%n))
    bytes = 32_I1P
@@ -2234,6 +2243,95 @@ contains
       call self%store%write_I1P(address, bytes, size(bytes, kind=I8P), error)
       if (error%failed()) self%is_broken = .true. ! failed while writing
    endif
+   contains
+      subroutine write_variable()
+      !< Write text of variable length: the texts in collections of the global heap after the end of the file, then the
+      !< elements, each its length, its collection and its object.
+      integer(I8P), parameter :: OBJECTS_MAX = 65535_I8P !< Most objects of a collection: their index has 2 bytes.
+      type(byte_writer)       :: heap   !< A collection.
+      integer(I8P)            :: n      !< Bytes of a text.
+      integer(I8P)            :: used   !< Bytes of a collection taken by its objects.
+      integer(I8P)            :: total  !< Bytes of the collection.
+      integer(I8P)            :: at     !< Its address.
+      integer(I8P)            :: last   !< The last text of the collection.
+      integer(I8P)            :: k      !< Counter.
+
+      if (present(compression)) then
+         if (compression > 0_I4P) then
+            call error%set(HDF5_ERROR_ARGUMENT, trim(path)//': text of variable length is written without compression')
+            return
+         endif
+      endif
+      node = self%find(path)
+      if (node > 0_I4P .and. .not.present(attribute)) then
+         call error%set(HDF5_ERROR_EXISTS, 'there is already '//trim(path)//': text of variable length is not declared')
+         return
+      endif
+      if (self%store%ranks() > 1_I4P .and. .not.present(attribute)) then
+         call error%set(HDF5_ERROR_STATE, trim(path)//': text of variable length is not written in a file written by '// &
+                        'several ranks')
+         return
+      endif
+      element%n = 16_I8P ! its length, the address of its collection and its index
+      allocate(bytes(element%n*shape_%n))
+      j = 1_I8P
+      do while (j <= shape_%n)
+         used = 16_I8P
+         last = j - 1_I8P
+         do while (last < shape_%n .and. last - j + 1_I8P < OBJECTS_MAX)
+            last = last + 1_I8P
+            used = used + 16_I8P + (len_trim(x(last), kind=I8P) + 7_I8P) / 8_I8P * 8_I8P
+         enddo
+         total = max(4096_I8P, used + 16_I8P) ! room for the object of the free space
+         at = (self%n + 7_I8P) / 8_I8P * 8_I8P
+         heap%n = 0_I8P
+         call heap%put_text('GCOL')
+         call heap%put(1_I8P, 1)
+         call heap%put(0_I8P, 3)
+         call heap%put(total, 8)
+         do k = j, last
+            n = len_trim(x(k), kind=I8P)
+            call heap%put(k - j + 1_I8P, 2) ! its index, from 1
+            call heap%put(0_I8P, 2)          ! references: none, as the library writes them
+            call heap%put(0_I8P, 4)
+            call heap%put(n, 8)
+            do i = 1_I8P, n
+               call heap%put(int(iand(ichar(x(k)(i:i)), 255), I8P), 1)
+            enddo
+            call heap%pad(heap%n + mod(8_I8P - mod(n, 8_I8P), 8_I8P))
+            bytes((k-1)*16+1:(k-1)*16+4) = transfer(int(n, I4P), bytes(1:4))
+            bytes((k-1)*16+5:(k-1)*16+12) = transfer(at, bytes(1:8))
+            bytes((k-1)*16+13:(k-1)*16+16) = transfer(int(k - j + 1_I8P, I4P), bytes(1:4))
+         enddo
+         call heap%put(0_I8P, 2)                ! the free space
+         call heap%put(0_I8P, 2)
+         call heap%put(0_I8P, 4)
+         call heap%put(total - used, 8)
+         call heap%pad(total)
+         call self%store%write_I1P(at, heap%b, total, error)
+         if (error%failed()) then
+            self%is_broken = .true.
+            return
+         endif
+         self%n = at + total
+         j = last + 1_I8P
+      enddo
+      if (.not.is_host_little()) then ! the elements are little-endian
+         do k = 1_I8P, shape_%n
+            bytes((k-1)*16+1:(k-1)*16+4) = bytes((k-1)*16+4:(k-1)*16+1:-1)
+            bytes((k-1)*16+5:(k-1)*16+12) = bytes((k-1)*16+12:(k-1)*16+5:-1)
+            bytes((k-1)*16+13:(k-1)*16+16) = bytes((k-1)*16+16:(k-1)*16+13:-1)
+         enddo
+      endif
+      if (present(attribute)) then
+         call self%add_attribute(path, attribute, element, shape_, bytes, error)
+      else
+         call add_piece(self, path, element, shape_, address, error)
+         if (error%failed()) return
+         if (shape_%n > 0_I8P) call self%store%write_I1P(address, bytes, size(bytes, kind=I8P), error)
+         if (error%failed()) self%is_broken = .true. ! failed while writing
+      endif
+      endsubroutine write_variable
    endsubroutine writer_write_text
 #define KIND_NAME 'I1P'
 #define VARTYPE integer(I1P)

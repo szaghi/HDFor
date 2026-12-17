@@ -10,7 +10,7 @@ checks that each has exactly one row here:
 python3 scripts/check_api_map.py --hdf5 /path/to/hdf5 --vtkfortran /path/to/VTKFortran
 ```
 
-642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **147** have a call today, **157** come with a step, **338** have none.
+642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **153** have a call today, **151** come with a step, **338** have none.
 
 ## How HDFor's calls are shaped
 
@@ -491,8 +491,8 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pset_obj_track_times_f` | — | none | HDFor writes no times: the same data give the same bytes |
 | `h5pset_create_inter_group_f` | always on | today | writing at a path creates its groups |
 | `h5pget_link_creation_order_f` | `f%create(name, track_order=.true.)` | today | for every group of the file; the groups of a file changed keep theirs |
-| `h5pset_char_encoding_f` | `encoding=` | step 2.6 |  |
-| `h5pget_char_encoding_f` | `encoding=` | step 2.6 |  |
+| `h5pset_char_encoding_f` | `encoding=` | step 6.3 | the encoding of names of links and attributes: HDFor writes them in ASCII, or UTF-8 when they are not |
+| `h5pget_char_encoding_f` | `encoding=` | step 6.3 | the encoding of names of links and attributes: HDFor writes them in ASCII, or UTF-8 when they are not |
 | `h5pset_copy_object_f` | keywords of `f%copy` | step 6.3 | what is copied with a group (its soft links expanded, ...) comes with groups copied |
 | `h5pget_copy_object_f` | keywords of `f%copy` | step 6.3 | what is copied with a group (its soft links expanded, ...) comes with groups copied |
 | `h5pget_data_transform_f` | — | none | an expression applied on reading or writing: Fortran does it on the array |
@@ -651,10 +651,10 @@ The kind of the Fortran argument is the type.
 | `h5tset_norm_f` | — | none | the kind of the Fortran argument is the type; `f%kind_of(path)` says what an object holds; reals and integers are written as Fortran holds them, n-bit packing is a filter (4.3) |
 | `h5tget_inpad_f` | — | none | the kind of the Fortran argument is the type; `f%kind_of(path)` says what an object holds; reals and integers are written as Fortran holds them, n-bit packing is a filter (4.3) |
 | `h5tset_inpad_f` | — | none | the kind of the Fortran argument is the type; `f%kind_of(path)` says what an object holds; reals and integers are written as Fortran holds them, n-bit packing is a filter (4.3) |
-| `h5tget_cset_f` | `f%write(path, text[, encoding='utf-8'])` | step 2.6 | fixed and variable-length text, its encoding |
-| `h5tset_cset_f` | `f%write(path, text[, encoding='utf-8'])` | step 2.6 | fixed and variable-length text, its encoding |
-| `h5tget_strpad_f` | `f%write(path, text[, encoding='utf-8'])` | step 2.6 | fixed and variable-length text, its encoding |
-| `h5tset_strpad_f` | `f%write(path, text[, encoding='utf-8'])` | step 2.6 | fixed and variable-length text, its encoding |
+| `h5tget_cset_f` | `f%write(path, text, encoding='utf-8')` | today | fixed and variable-length text, its encoding |
+| `h5tset_cset_f` | `f%write(path, text, encoding='utf-8')` | today | fixed and variable-length text, its encoding |
+| `h5tget_strpad_f` | `f%write(path, text)` | today | fixed text padded with blanks, variable text ending at its length; read: any padding |
+| `h5tset_strpad_f` | `f%write(path, text)` | today | fixed text padded with blanks, variable text ending at its length; read: any padding |
 | `h5tget_nmembers_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
 | `h5tget_member_name_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
 | `h5tget_member_offset_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
@@ -674,7 +674,7 @@ The kind of the Fortran argument is the type.
 | `h5tset_tag_f` | `f%read(path, bytes)` | step 3.3 | opaque data as bytes, its tag as text |
 | `h5tget_tag_f` | `f%read(path, bytes)` | step 3.3 | opaque data as bytes, its tag as text |
 | `h5tvlen_create_f` | `type(hdf5_ragged)` | step 3.5 |  |
-| `h5tis_variable_str_f` | `f%write(path, text[, encoding='utf-8'])` | step 2.6 | fixed and variable-length text, its encoding |
+| `h5tis_variable_str_f` | `f%write(path, text, variable=.true.)` | today | variable-length text written and read |
 | `h5tget_member_class_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
 | `h5tcommit_anon_f` | — | none | named datatypes: read where a dataset uses one; HDFor writes the type in each dataset |
 | `h5tcommitted_f` | — | none | named datatypes: read where a dataset uses one; HDFor writes the type in each dataset |
@@ -802,7 +802,7 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 | `H5Tget_size` | `f%kind_of(path)` | today |  |
 | `H5Tis_variable_str` | `f%read(path, text)` | today | variable-length text read into a fixed or an allocatable variable |
 | `H5Tset_size` | — | none | the length of the `character` argument |
-| `H5Tset_strpad` | `f%write(path, text)` | step 2.6 | padding of fixed-length text |
+| `H5Tset_strpad` | `f%write(path, text)` | today | padding of fixed-length text: blanks |
 | `H5Zfilter_avail` | always | today | deflate is HDFor's code |
 | `H5free_memory` | — | none | results are Fortran allocatables |
 | `H5get_libversion` | — | none | the version of HDFor is its release tag |

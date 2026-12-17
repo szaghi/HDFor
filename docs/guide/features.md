@@ -27,7 +27,7 @@ the format, one by one.
 | Hard links (a second name), copies of groups | [planned](https://github.com/szaghi/HDFor/issues/4) |
 | Numbers read in another kind: widening silently, narrowing with `convert=.true.`, overflow an error | done: [Reading a file](./reading#kinds) |
 | Integers written unsigned (`unsigned=.true.`), for VTKHDF | done: [Writing a file](./writing#unsigned-integers) |
-| Text of variable length read, as h5py writes `str`: datasets and attributes | done: [Reading a file](./reading#datasets) |
+| Text of variable length read and written, as h5py writes `str`: datasets and attributes; UTF-8 | done: [Reading](./reading#datasets), [Writing](./writing#text) |
 | Write them | done: [Compression](./compression#writing) |
 | Damaged files refused with an error | done: [Errors](./errors#damaged-files) |
 | One file written by the ranks of an MPI program, each dataset by one rank, compressed or not | done: [Parallel files](./parallel) |

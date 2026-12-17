@@ -33,6 +33,19 @@ takes any kind and rank; with its name and shape it must fit in 64 kB, and a lar
 
 <<< @/examples/output/write_groups.txt{text}
 
+## Text
+
+Text is written with a fixed length, that of the Fortran variable, padded with blanks: h5py reads it as `bytes`. With
+`variable=.true.` it is written of variable length, each text without its trailing blanks, in the global heap: h5py reads it
+as `str`, and so does every tool that reads Python's strings. `encoding='utf-8'` marks either kind as UTF-8 (the default is
+ASCII): the bytes are written as they are. Text of variable length is written whole, datasets and attributes of rank 0 and 1,
+without compression and not by several ranks.
+
+```fortran
+call f%write('/names', names, error, variable=.true., encoding='utf-8')   ! h5py: f['names'].asstr()[()] or str values
+call f%write('/', 'a run of the solver', error, attribute='title', variable=.true.)
+```
+
 ## Unsigned integers
 
 Fortran has no unsigned integers, formats such as VTKHDF want them. With `unsigned=.true.` an integer of 1, 2, 4 or 8 bytes is

@@ -49,7 +49,7 @@ which HDFor does not need.
 | `fractal heap 0`, `fractal heap direct block 0` | III.G | yes | yes |
 | `fractal heap indirect block 0`, `fractal heap huge object`, `fractal heap tiny object` | III.G | yes | no |
 | `filtered fractal heap` | III.G | refused | no |
-| `global heap collection 1` | III.E | yes, for text of variable length | no |
+| `global heap collection 1` | III.E | yes, for text of variable length | yes, for text of variable length |
 | `v2 B-tree type 5` (names of links) | III.A.2 | yes | yes |
 | `v2 B-tree type 8` (names of attributes), `v2 B-tree type 1` (huge objects) | III.A.2 | yes | no |
 | `hard link` | III.C, IV.A.2.g | yes | yes |
@@ -67,10 +67,10 @@ A group of at most 8 links is written with the links in its header; a larger one
 | `dataspace 2 null` | IV.A.2.b | as a dataset without elements | no |
 | `datatype 1 integer`, `datatype 2 integer`, `datatype 3 integer` | IV.A.2.d | signed, of 1, 2, 4 and 8 bytes, either byte order | version 1, little-endian; unsigned with `unsigned=.true.` |
 | `datatype 1 real`, `datatype 2 real`, `datatype 3 real` | IV.A.2.d | IEEE, of 4 and 8 bytes, either byte order | version 1, little-endian |
-| `datatype 1 text`, `datatype 2 text`, `datatype 3 text` | IV.A.2.d | fixed length, any padding | version 1, padded with blanks |
+| `datatype 1 text`, `datatype 2 text`, `datatype 3 text` | IV.A.2.d | fixed length, any padding | version 1, padded with blanks, ASCII or UTF-8 |
 | `datatype 1 compound`, `datatype 2 compound`, `datatype 3 compound`, `datatype 4 compound` | IV.A.2.d | refused | no |
 | `datatype 1 enumeration`, `datatype 2 enumeration`, `datatype 3 enumeration`, `datatype 4 enumeration` | IV.A.2.d | refused | no |
-| `datatype 1 variable-length`, `datatype 3 variable-length`, `datatype 4 variable-length` | IV.A.2.d | text, ASCII or UTF-8, from the global heap (III.E); sequences refused | no |
+| `datatype 1 variable-length`, `datatype 3 variable-length`, `datatype 4 variable-length` | IV.A.2.d | text, ASCII or UTF-8, from the global heap (III.E); sequences refused | version 1, text, with `variable=.true.` |
 | `datatype 1 reference`, `datatype 3 reference`, `datatype 4 reference` | IV.A.2.d | refused | no |
 | `datatype 2 array`, `datatype 3 array`, `datatype 4 array` | IV.A.2.d | refused | no |
 | `datatype 1 opaque`, `datatype 1 bitfield`, `datatype 1 time`, `datatype 5 complex` | IV.A.2.d | refused | no |

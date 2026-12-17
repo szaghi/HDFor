@@ -2015,7 +2015,7 @@ contains
 #define READ_ALLOCATABLE_7D read_allocatable_I1P_7D
 #include "hdfor_file_read.INC"
 
-   subroutine write_text_0D(self, path, x, error, attribute, compression)
+   subroutine write_text_0D(self, path, x, error, attribute, compression, variable, encoding)
    !< Write a text.
    class(hdf5_file), intent(inout)         :: self      !< The file.
    character(*),     intent(in)            :: path      !< Path of the object.
@@ -2023,14 +2023,19 @@ contains
    type(hdf5_error), intent(out), optional :: error     !< The error.
    character(*),     intent(in),  optional :: attribute !< Name of the attribute to write in its place.
    integer(I4P),     intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
+   logical,          intent(in),  optional :: variable  !< Text of variable length, without its trailing blanks.
+   character(*),     intent(in),  optional :: encoding  !< 'ascii' (the default) or 'utf-8'.
    type(hdf5_error)                        :: failure   !< The error, local var.
+   integer(I4P)                            :: code      !< The encoding, as a number.
 
    call check_writing(self, failure, path, attribute)
-   call self%writer%write_text(path, shape_of([integer(I8P) ::]), [x], failure, attribute, compression)
+   call encoding_of(encoding, code, failure)
+   if (.not.failure%failed()) call self%writer%write_text(path, shape_of([integer(I8P) ::]), [x], failure, attribute, &
+                                                          compression, variable, code)
    call conclude(failure, error)
    endsubroutine write_text_0D
 
-   subroutine write_text_1D(self, path, x, error, attribute, compression)
+   subroutine write_text_1D(self, path, x, error, attribute, compression, variable, encoding)
    !< Write an array of text.
    class(hdf5_file), intent(inout)         :: self      !< The file.
    character(*),     intent(in)            :: path      !< Path of the object.
@@ -2038,12 +2043,34 @@ contains
    type(hdf5_error), intent(out), optional :: error     !< The error.
    character(*),     intent(in),  optional :: attribute !< Name of the attribute to write in its place.
    integer(I4P),     intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
+   logical,          intent(in),  optional :: variable  !< Texts of variable length, each without its trailing blanks.
+   character(*),     intent(in),  optional :: encoding  !< 'ascii' (the default) or 'utf-8'.
    type(hdf5_error)                        :: failure   !< The error, local var.
+   integer(I4P)                            :: code      !< The encoding, as a number.
 
    call check_writing(self, failure, path, attribute)
-   call self%writer%write_text(path, shape_of(shape(x, kind=I8P)), x, failure, attribute, compression)
+   call encoding_of(encoding, code, failure)
+   if (.not.failure%failed()) call self%writer%write_text(path, shape_of(shape(x, kind=I8P)), x, failure, attribute, &
+                                                          compression, variable, code)
    call conclude(failure, error)
    endsubroutine write_text_1D
+
+   subroutine encoding_of(encoding, code, error)
+   !< Return the number of an encoding of text: 0, ASCII; 1, UTF-8.
+   character(*),     intent(in), optional :: encoding !< 'ascii' or 'utf-8'; ASCII if absent.
+   integer(I4P),     intent(out)          :: code     !< Its number.
+   type(hdf5_error), intent(inout)        :: error    !< The error.
+
+   code = 0_I4P
+   if (.not.present(encoding)) return
+   select case(trim(encoding))
+   case('ascii', 'ASCII')
+   case('utf-8', 'UTF-8', 'utf8', 'UTF8')
+      code = 1_I4P
+   case default
+      call error%set(HDF5_ERROR_ARGUMENT, "an encoding of text is 'ascii' or 'utf-8', not '"//trim(encoding)//"'")
+   endselect
+   endsubroutine encoding_of
 
    pure function shape_of(dims) result(shape_)
    !< Return the shape of given dimensions.

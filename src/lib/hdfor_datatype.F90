@@ -165,9 +165,20 @@ contains
          call w%put(127_I8P, 4)
       endif
    case default
-      call w%put(19_I8P, 1)                       ! version 1, class 3
-      call w%put(2_I8P, 3)                        ! padded with blanks, ASCII
-      call w%put(element%n, 4)
+      if (element%is_variable) then ! text of variable length: a sequence of bytes, as the library writes it
+         call w%put(25_I8P, 1)                    ! version 1, class 9
+         call w%put(1_I8P + 256_I8P * element%encoding, 3) ! text, ending at its length, ASCII or UTF-8
+         call w%put(element%n, 4)
+         call w%put(16_I8P, 1)                    ! its base: version 1, class 0
+         call w%put(0_I8P, 3)                     ! unsigned, little-endian
+         call w%put(1_I8P, 4)                     ! of 1 byte
+         call w%put(0_I8P, 2)
+         call w%put(8_I8P, 2)
+      else
+         call w%put(19_I8P, 1)                    ! version 1, class 3
+         call w%put(2_I8P + 16_I8P * element%encoding, 3) ! padded with blanks, ASCII or UTF-8
+         call w%put(element%n, 4)
+      endif
    endselect
    endsubroutine encode_type
 
