@@ -28,6 +28,9 @@ HDFor beside the [HDF5 library](https://github.com/HDFGroup/hdf5) with its Fortr
 Choose the HDF5 library when you need any *no* of the first column. Choose HDFor when your program writes and reads arrays,
 and the library is the hardest part of installing it.
 
+Routine by routine, the [map of the official API](../reference/api-map) says what HDFor gives for each of the 567 routines
+of the Fortran interface: a call today, the step of the plan that brings it, or why it has none.
+
 ## fortio
 
 [fortio](https://github.com/lazy-fortran/fortio) (MIT) reads and writes HDF5 from Fortran without the HDF5 library too. Version 0.3.0, seen on 2026-12-15:
