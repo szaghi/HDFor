@@ -74,7 +74,9 @@ A group of at most 8 links is written with the links in its header; a larger one
 | `datatype 2 array`, `datatype 3 array`, `datatype 4 array` | IV.A.2.d | refused | no |
 | `datatype 1 opaque`, `datatype 1 bitfield`, `datatype 1 time`, `datatype 5 complex` | IV.A.2.d | refused | no |
 
-Unsigned integers and reals of 2 bytes have no Fortran kind of their own: they are refused by name.
+Unsigned integers and reals of 2 bytes have no Fortran kind of their own: they are refused by name. The six kinds are
+read into one another as [Reading a file](./reading#kinds) tells: widening silently, any other pair with `convert=.true.`,
+a value that does not fit an error.
 
 ## Attributes
 

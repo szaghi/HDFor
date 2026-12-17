@@ -9,7 +9,10 @@ use hdfor_chunk, only : chunk_list, list_chunks, read_chunk
 use hdfor_dataset, only : attribute_messages, attribute_names, attribute_source, data_source, dataset_source, source_bytes, &
                           source_values_I1P, source_values_I2P, source_values_I4P, source_values_I8P, &
                           source_values_R4P, source_values_R8P, box_values_I1P, box_values_I2P, box_values_I4P, &
-                          box_values_I8P, box_values_R4P, box_values_R8P
+                          box_values_I8P, box_values_R4P, box_values_R8P, &
+                          converted_box_I1P, converted_box_I2P, converted_box_I4P, converted_box_I8P, converted_box_R4P, &
+                          converted_box_R8P, converted_values_I1P, converted_values_I2P, converted_values_I4P, &
+                          converted_values_I8P, converted_values_R4P, converted_values_R8P, is_number, is_widening
 use hdfor_datatype, only : data_shape, element_type
 use hdfor_error, only : conclude, hdf5_error, text_of, HDF5_ERROR_ARGUMENT, HDF5_ERROR_KIND, HDF5_ERROR_MEMORY, &
                         HDF5_ERROR_EXISTS, HDF5_ERROR_NOT_FOUND, &
@@ -857,13 +860,14 @@ contains
    call conclude(failure, error)
    endsubroutine extend
 
-   subroutine check_handle(self, d, state, kind_, error)
+   subroutine check_handle(self, d, state, kind_, error, convert)
    !< Check that a handle serves this file as it is open now, for reading or for writing, and the kind of its dataset.
    class(hdf5_file),   intent(in)    :: self  !< The file.
    type(hdf5_dataset), intent(in)    :: d     !< The handle.
    integer(I4P),       intent(in)    :: state !< What the file must be open for.
    character(*),       intent(in)    :: kind_ !< Kind of the array.
    type(hdf5_error),   intent(inout) :: error !< The error.
+   logical,            intent(in), optional :: convert !< Another kind of number is read also if it is narrower (D5).
 
    if (self%state /= state) then
       call error%set(HDF5_ERROR_STATE, 'the file is not open to be '//trim(merge('read   ', 'written', state == READING)))
@@ -877,8 +881,9 @@ contains
       if (.not.d%source%element%is_known) then
          call error%set(HDF5_ERROR_UNSUPPORTED, d%path//' is of a kind that HDFor does not read: '// &
                         trim(d%source%element%name)//' of '//text_of(d%source%element%n)//' bytes')
-      elseif (d%source%element%name /= kind_) then
-         call error%set(HDF5_ERROR_KIND, d%path//' is '//trim(d%source%element%name)//', not '//kind_)
+      elseif (.not.is_readable_as(d%source%element%name, kind_, convert)) then
+         call error%set(HDF5_ERROR_KIND, d%path//' is '//trim(d%source%element%name)//', not '//kind_// &
+                        kind_hint(d%source%element%name, kind_))
       endif
    endif
    endsubroutine check_handle
@@ -1448,7 +1453,7 @@ contains
    call read_header(self%context, address, header, error)
    endsubroutine locate
 
-   subroutine prepare(self, path, kind_, rank, source, error, attribute, dims)
+   subroutine prepare(self, path, kind_, rank, source, error, attribute, dims, convert)
    !< Find the data of a dataset or of an attribute, and check that they have the kind, the rank and the shape asked.
    class(hdf5_file),  intent(inout)        :: self      !< The file.
    character(*),      intent(in)           :: path      !< Path of the object.
@@ -1458,6 +1463,7 @@ contains
    type(hdf5_error),  intent(inout)        :: error     !< The error.
    character(*),      intent(in), optional :: attribute !< Name of the attribute.
    integer(I8P),      intent(in), optional :: dims(:)   !< Dimensions asked.
+   logical,           intent(in), optional :: convert   !< Another kind of number is read also if it is narrower (D5).
    type(object_header), target             :: header    !< Header of the object.
    character(:), allocatable               :: what      !< Name of the data in a message.
    integer(I4P)                            :: i         !< Counter.
@@ -1478,8 +1484,9 @@ contains
    if (.not.source%element%is_known) then
       call error%set(HDF5_ERROR_UNSUPPORTED, what//' is of a kind that HDFor does not read: '//trim(source%element%name)// &
                      ' of '//text_of(source%element%n)//' bytes')
-   elseif (source%element%name /= kind_) then
-      call error%set(HDF5_ERROR_KIND, what//' is '//trim(source%element%name)//', not '//kind_)
+   elseif (.not.is_readable_as(source%element%name, kind_, convert)) then
+      call error%set(HDF5_ERROR_KIND, what//' is '//trim(source%element%name)//', not '//kind_//kind_hint(source%element%name, &
+                     kind_))
    elseif (source%shape%is_null) then
       call error%set(HDF5_ERROR_SHAPE, what//' has no data')
    elseif (rank >= 0_I4P .and. source%shape%rank /= rank) then
@@ -1492,6 +1499,30 @@ contains
       enddo
    endif
    endsubroutine prepare
+
+   pure function is_readable_as(from, to, convert) result(is_)
+   !< Return true if data of a kind are read into a variable of another (szaghi/HDFor#4, D5): the same kind; a number into a
+   !< number that holds it unchanged; any number into any number with `convert`.
+   character(*), intent(in)           :: from    !< The kind of the file.
+   character(*), intent(in)           :: to      !< The kind of the variable.
+   logical,      intent(in), optional :: convert !< Any number into any number.
+   logical                            :: is_     !< It is read.
+
+   is_ = trim(from) == trim(to)
+   if (is_ .or. .not.(is_number(from) .and. is_number(to))) return
+   is_ = is_widening(from, to)
+   if (present(convert)) is_ = is_ .or. convert
+   endfunction is_readable_as
+
+   function kind_hint(from, to) result(hint)
+   !< Return how numbers of a kind are read into another, if they can be.
+   character(*), intent(in)  :: from !< The kind of the file.
+   character(*), intent(in)  :: to   !< The kind of the variable.
+   character(:), allocatable :: hint !< The hint.
+
+   hint = ''
+   if (is_number(from) .and. is_number(to)) hint = ': convert=.true. reads it, a value that does not fit an error'
+   endfunction kind_hint
 
    function has(self, path, error, attribute)
    !< Return true if there is an object at a path, or an attribute of it. A path that leads nowhere is not an error.
@@ -1778,6 +1809,7 @@ contains
 #define KIND_NAME "R8P"
 #define VARTYPE real(R8P)
 #define SOURCE_VALUES source_values_R8P
+#define CONVERTED_VALUES converted_values_R8P
 #define READ_0D read_R8P_0D
 #define READ_1D read_R8P_1D
 #define READ_2D read_R8P_2D
@@ -1797,6 +1829,7 @@ contains
 #define KIND_NAME "R4P"
 #define VARTYPE real(R4P)
 #define SOURCE_VALUES source_values_R4P
+#define CONVERTED_VALUES converted_values_R4P
 #define READ_0D read_R4P_0D
 #define READ_1D read_R4P_1D
 #define READ_2D read_R4P_2D
@@ -1816,6 +1849,7 @@ contains
 #define KIND_NAME "I8P"
 #define VARTYPE integer(I8P)
 #define SOURCE_VALUES source_values_I8P
+#define CONVERTED_VALUES converted_values_I8P
 #define READ_0D read_I8P_0D
 #define READ_1D read_I8P_1D
 #define READ_2D read_I8P_2D
@@ -1835,6 +1869,7 @@ contains
 #define KIND_NAME "I4P"
 #define VARTYPE integer(I4P)
 #define SOURCE_VALUES source_values_I4P
+#define CONVERTED_VALUES converted_values_I4P
 #define READ_0D read_I4P_0D
 #define READ_1D read_I4P_1D
 #define READ_2D read_I4P_2D
@@ -1854,6 +1889,7 @@ contains
 #define KIND_NAME "I2P"
 #define VARTYPE integer(I2P)
 #define SOURCE_VALUES source_values_I2P
+#define CONVERTED_VALUES converted_values_I2P
 #define READ_0D read_I2P_0D
 #define READ_1D read_I2P_1D
 #define READ_2D read_I2P_2D
@@ -1873,6 +1909,7 @@ contains
 #define KIND_NAME "I1P"
 #define VARTYPE integer(I1P)
 #define SOURCE_VALUES source_values_I1P
+#define CONVERTED_VALUES converted_values_I1P
 #define READ_0D read_I1P_0D
 #define READ_1D read_I1P_1D
 #define READ_2D read_I1P_2D
@@ -1998,6 +2035,7 @@ contains
 #define KIND_NAME "R8P"
 #define VARTYPE real(R8P)
 #define BOX_VALUES box_values_R8P
+#define CONVERTED_BOX converted_box_R8P
 #define WRITER_BOX box_R8P
 #define APPEND_0D append_R8P_0D
 #define APPEND_1D append_R8P_1D
@@ -2027,6 +2065,7 @@ contains
 #define KIND_NAME "R4P"
 #define VARTYPE real(R4P)
 #define BOX_VALUES box_values_R4P
+#define CONVERTED_BOX converted_box_R4P
 #define WRITER_BOX box_R4P
 #define APPEND_0D append_R4P_0D
 #define APPEND_1D append_R4P_1D
@@ -2056,6 +2095,7 @@ contains
 #define KIND_NAME "I8P"
 #define VARTYPE integer(I8P)
 #define BOX_VALUES box_values_I8P
+#define CONVERTED_BOX converted_box_I8P
 #define WRITER_BOX box_I8P
 #define APPEND_0D append_I8P_0D
 #define APPEND_1D append_I8P_1D
@@ -2085,6 +2125,7 @@ contains
 #define KIND_NAME "I4P"
 #define VARTYPE integer(I4P)
 #define BOX_VALUES box_values_I4P
+#define CONVERTED_BOX converted_box_I4P
 #define WRITER_BOX box_I4P
 #define APPEND_0D append_I4P_0D
 #define APPEND_1D append_I4P_1D
@@ -2114,6 +2155,7 @@ contains
 #define KIND_NAME "I2P"
 #define VARTYPE integer(I2P)
 #define BOX_VALUES box_values_I2P
+#define CONVERTED_BOX converted_box_I2P
 #define WRITER_BOX box_I2P
 #define APPEND_0D append_I2P_0D
 #define APPEND_1D append_I2P_1D
@@ -2143,6 +2185,7 @@ contains
 #define KIND_NAME "I1P"
 #define VARTYPE integer(I1P)
 #define BOX_VALUES box_values_I1P
+#define CONVERTED_BOX converted_box_I1P
 #define WRITER_BOX box_I1P
 #define APPEND_0D append_I1P_0D
 #define APPEND_1D append_I1P_1D

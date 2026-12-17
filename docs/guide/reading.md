@@ -45,8 +45,23 @@ This lists a whole file:
 <<< @/examples/snippets/read_file-read.F90{fortran}
 
 The variable has one of the kinds of [PENF](https://github.com/szaghi/PENF), `R8P`, `R4P`, `I8P`, `I4P`, `I2P` and `I1P`, or is of
-type character; its rank is 0 to 7. It must have the kind of the dataset: HDFor does not convert, because a loss of
-precision that nobody asked for is hard to find. The order of the bytes, instead, is converted when the file has the other one.
+type character; its rank is 0 to 7. The order of the bytes is converted when the file has the other one.
+
+## Kinds
+
+A number is read into a variable of its own kind, or of a kind that holds every value of it unchanged: an integer into a
+wider integer, a real into a wider real, an integer into a real whose mantissa holds it (`I1P` and `I2P` into `R4P` or
+`R8P`, `I4P` into `R8P`). Any other pair, where a value could change, is refused with `HDF5_ERROR_KIND` unless the read asks
+for it with `convert=.true.`: a narrower kind, `I4P` into `R4P`, `I8P` into `R8P` (rounded), a real into an integer (toward
+zero). A value that does not fit is an error either way, and so is a NaN read into an integer; the variable may then be
+left in part written. Whole datasets, attributes, arrays that take the shape and parts through a handle convert alike.
+
+```fortran
+real(R8P) :: p(100)
+call f%read('/pressure_single', p, error)                   ! R4P in the file: widened, nothing asked
+integer(I2P) :: n(3)
+call f%read('/counts', n, error, convert=.true.)           ! I8P in the file: each value must fit in I2P
+```
 
 The dimensions are those of Fortran, the fastest first. Tools that follow C, such as h5dump and h5py, list them the other way round: a
 variable of shape `(5,3)` is a dataset `(3, 5)` for them. The elements are the same.

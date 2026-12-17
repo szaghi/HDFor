@@ -36,9 +36,9 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | `copy(path, to, error)` | writing | copies a dataset, its data and attributes, in the same file ([Copies](/guide/writing#copies)) |
 | `link(path, target, error)` | writing | makes a soft link: `path` stands for `target` ([Links](/guide/writing#links)) |
 | `link_target(path, target, error)` | reading | the path a soft link stands for |
-| `read(d, x, error, start, count, stride)` | reading | reads a box of a dataset through its handle `d` ([Parts of a dataset](/guide/reading#parts-of-a-dataset)) |
-| `read(path, x, attribute, error)` | reading | reads into a variable of the same kind and shape |
-| `read_allocatable(path, x, attribute, error)` | reading | reads into an allocatable variable |
+| `read(d, x, error, start, count, stride, convert)` | reading | reads a box of a dataset through its handle `d` ([Parts of a dataset](/guide/reading#parts-of-a-dataset)) |
+| `read(path, x, attribute, error, convert)` | reading | reads into a variable of the same shape, of the same kind or one that holds it; another with `convert=.true.` ([Kinds](/guide/reading#kinds)) |
+| `read_allocatable(path, x, attribute, error, convert)` | reading | reads into an allocatable variable |
 | `names(path, list, error, order)` | reading | the names of what a group holds, sorted; `order='creation'`: in the order they were made, if the group keeps it |
 | `attribute_names(path, list, error)` | reading | the names of the attributes of an object, sorted |
 | `dims(path, list, attribute, error)` | reading | the dimensions, the fastest first |

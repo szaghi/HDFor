@@ -2,4 +2,4 @@ $ read_file
 shape  5  3, last value 101335.5
 channel, pressure in Pa, time 0.25
 R8P of dimensions  5  3
-/fields/pressure is R8P, not I4P
+/fields/pressure is R8P, not I4P: convert=.true. reads it, a value that does not fit an error

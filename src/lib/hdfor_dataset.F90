@@ -12,7 +12,7 @@ use hdfor_chunk, only : chunk_layout, chunk_values_I1P, chunk_values_I2P, chunk_
                         INDEX_IMPLICIT, INDEX_SINGLE
 use hdfor_context, only : hdf5_context
 use hdfor_datatype, only : data_shape, decode_shape, decode_type, element_type
-use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_FORMAT, HDF5_ERROR_MEMORY, HDF5_ERROR_NOT_FOUND, &
+use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_FORMAT, HDF5_ERROR_KIND, HDF5_ERROR_MEMORY, HDF5_ERROR_NOT_FOUND, &
                         HDF5_ERROR_UNSUPPORTED
 use hdfor_filter, only : decode_filters
 use hdfor_group, only : hash_of_name, sort_names
@@ -21,11 +21,16 @@ use hdfor_header, only : object_header, read_header, MESSAGE_ATTRIBUTE, MESSAGE_
                          MESSAGE_LAYOUT
 use hdfor_heap, only : fractal_heap, heap_object, open_heap
 use hdfor_selection, only : data_box, BOX_RANK_MAX
+use, intrinsic :: ieee_arithmetic, only : ieee_is_finite, ieee_is_nan
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
 implicit none
 private
 public :: attribute_source
 public :: box_values_I1P, box_values_I2P, box_values_I4P, box_values_I8P, box_values_R4P, box_values_R8P
+public :: converted_box_I1P, converted_box_I2P, converted_box_I4P, converted_box_I8P, converted_box_R4P, converted_box_R8P
+public :: converted_values_I1P, converted_values_I2P, converted_values_I4P, converted_values_I8P, converted_values_R4P, &
+          converted_values_R8P
+public :: is_number, is_widening
 public :: attribute_messages
 public :: attribute_names
 public :: data_source
@@ -723,4 +728,93 @@ contains
 #define CHUNK_BOX chunk_box_R8P
 #define STORE_READ read_R8P
 #include "hdfor_box_values.INC"
+#define VARTYPE integer(I1P)
+#define KIND_NAME "I1P"
+#define IS_INTEGER 1
+#define SOURCE_VALUES source_values_I1P
+#define BOX_VALUES box_values_I1P
+#define CONVERTED_VALUES converted_values_I1P
+#define CONVERTED_BOX converted_box_I1P
+#define CONVERT_INTEGERS convert_integers_I1P
+#define CONVERT_REALS convert_reals_I1P
+#include "hdfor_convert_values.INC"
+#define VARTYPE integer(I2P)
+#define KIND_NAME "I2P"
+#define IS_INTEGER 1
+#define SOURCE_VALUES source_values_I2P
+#define BOX_VALUES box_values_I2P
+#define CONVERTED_VALUES converted_values_I2P
+#define CONVERTED_BOX converted_box_I2P
+#define CONVERT_INTEGERS convert_integers_I2P
+#define CONVERT_REALS convert_reals_I2P
+#include "hdfor_convert_values.INC"
+#define VARTYPE integer(I4P)
+#define KIND_NAME "I4P"
+#define IS_INTEGER 1
+#define SOURCE_VALUES source_values_I4P
+#define BOX_VALUES box_values_I4P
+#define CONVERTED_VALUES converted_values_I4P
+#define CONVERTED_BOX converted_box_I4P
+#define CONVERT_INTEGERS convert_integers_I4P
+#define CONVERT_REALS convert_reals_I4P
+#include "hdfor_convert_values.INC"
+#define VARTYPE integer(I8P)
+#define KIND_NAME "I8P"
+#define IS_INTEGER 1
+#define SOURCE_VALUES source_values_I8P
+#define BOX_VALUES box_values_I8P
+#define CONVERTED_VALUES converted_values_I8P
+#define CONVERTED_BOX converted_box_I8P
+#define CONVERT_INTEGERS convert_integers_I8P
+#define CONVERT_REALS convert_reals_I8P
+#include "hdfor_convert_values.INC"
+#define VARTYPE real(R4P)
+#define KIND_NAME "R4P"
+#define IS_INTEGER 0
+#define SOURCE_VALUES source_values_R4P
+#define BOX_VALUES box_values_R4P
+#define CONVERTED_VALUES converted_values_R4P
+#define CONVERTED_BOX converted_box_R4P
+#define CONVERT_INTEGERS convert_integers_R4P
+#define CONVERT_REALS convert_reals_R4P
+#include "hdfor_convert_values.INC"
+#define VARTYPE real(R8P)
+#define KIND_NAME "R8P"
+#define IS_INTEGER 0
+#define SOURCE_VALUES source_values_R8P
+#define BOX_VALUES box_values_R8P
+#define CONVERTED_VALUES converted_values_R8P
+#define CONVERTED_BOX converted_box_R8P
+#define CONVERT_INTEGERS convert_integers_R8P
+#define CONVERT_REALS convert_reals_R8P
+#include "hdfor_convert_values.INC"
+
+   pure function is_widening(from, to) result(is_)
+   !< Return true if a number of one kind always goes into another unchanged (szaghi/HDFor#4, D5): an integer into a wider
+   !< integer, a real into a wider real, an integer into a real that holds every value of it.
+   character(*), intent(in) :: from !< The kind of the file.
+   character(*), intent(in) :: to   !< The kind of the variable.
+   logical                  :: is_  !< It does.
+
+   select case(trim(from)//' '//trim(to))
+   case('I1P I2P', 'I1P I4P', 'I1P I8P', 'I2P I4P', 'I2P I8P', 'I4P I8P', 'R4P R8P', &
+        'I1P R4P', 'I1P R8P', 'I2P R4P', 'I2P R8P', 'I4P R8P')
+      is_ = .true.
+   case default
+      is_ = .false.
+   endselect
+   endfunction is_widening
+
+   pure function is_number(kind_) result(is_)
+   !< Return true if a kind is one of the six numbers HDFor reads.
+   character(*), intent(in) :: kind_ !< The kind.
+   logical                  :: is_   !< It is.
+
+   select case(trim(kind_))
+   case('I1P', 'I2P', 'I4P', 'I8P', 'R4P', 'R8P')
+      is_ = .true.
+   case default
+      is_ = .false.
+   endselect
+   endfunction is_number
 endmodule hdfor_dataset

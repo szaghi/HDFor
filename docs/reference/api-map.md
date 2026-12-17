@@ -10,7 +10,7 @@ checks that each has exactly one row here:
 python3 scripts/check_api_map.py --hdf5 /path/to/hdf5 --vtkfortran /path/to/VTKFortran
 ```
 
-642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **140** have a call today, **164** come with a step, **338** have none.
+642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **142** have a call today, **162** come with a step, **338** have none.
 
 ## How HDFor's calls are shaped
 
@@ -683,7 +683,7 @@ The kind of the Fortran argument is the type.
 | `h5tget_create_plist_f` | — | none | the kind of the Fortran argument is the type; `f%kind_of(path)` says what an object holds |
 | `h5tcompiler_conv_f` | — | none | conversions are HDFor's own (D5), none by a compiler |
 | `h5tget_native_type_f` | — | none | the kind of the Fortran argument is the type; `f%kind_of(path)` says what an object holds |
-| `h5tconvert_f` | `f%read(path, x[, convert=.true.])` | step 2.6 | another kind than the file's (D5) |
+| `h5tconvert_f` | `f%read(path, x[, convert=.true.])` | today | widening silently, narrowing with `convert`, overflow an error (D5) |
 
 ### H5TB: Tables (high level)
 
@@ -793,7 +793,7 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 | `H5T_NATIVE_UINT64_g` | `f%write(path, i, unsigned=.true.)` | step 2.6 | the bits of a signed kind written as unsigned (VTKHDF's types); reading unsigned by D6 is 3.1 |
 | `H5T_NATIVE_UINT8_g` | `f%write(path, i, unsigned=.true.)` | step 2.6 | the bits of a signed kind written as unsigned (VTKHDF's types); reading unsigned by D6 is 3.1 |
 | `H5Tclose` | — | none | the kind of the Fortran argument is the type; `f%kind_of(path)` says what an object holds |
-| `H5Tconvert` | `f%read(path, x[, convert=.true.])` | step 2.6 | another kind than the file's (D5) |
+| `H5Tconvert` | `f%read(path, x[, convert=.true.])` | today | widening silently, narrowing with `convert`, overflow an error (D5) |
 | `H5Tcopy` | — | none | the kind of the Fortran argument is the type; `f%kind_of(path)` says what an object holds |
 | `H5Tequal` | — | none | the kind of the Fortran argument is the type; `f%kind_of(path)` says what an object holds |
 | `H5Tget_class` | `f%kind_of(path)` | today |  |

@@ -3,7 +3,7 @@
    !
    ! The array has the elements of the box in the order of Fortran; its shape is that of the box unless `count` is given.
 
-   subroutine READ_BOX_0D(self, d, x, error, start, count, stride)
+   subroutine READ_BOX_0D(self, d, x, error, start, count, stride, convert)
    !< Read a box of a dataset through its handle into an array of rank 0.
    class(hdf5_file),   intent(inout)         :: self      !< The file.
    type(hdf5_dataset), intent(in)            :: d         !< The dataset.
@@ -12,14 +12,15 @@
    integer(I8P),       intent(in),  optional :: start(:)  !< First element, from 1, each way; 1 by default.
    integer(I8P),       intent(in),  optional :: count(:)  !< Elements, each way; the shape of the array by default.
    integer(I8P),       intent(in),  optional :: stride(:) !< Step between two elements, each way; 1 by default.
+   logical,            intent(in),  optional :: convert   !< Read it also if it is narrower, or another class.
    type(data_box)                            :: box       !< The box.
    type(hdf5_error)                          :: failure   !< The error, local var.
    VARTYPE                                   :: one(1)    !< The element, as an array.
 
-   call check_handle(self, d, READING, KIND_NAME, failure)
+   call check_handle(self, d, READING, KIND_NAME, failure, convert)
    if (.not.failure%failed()) call box_of(d%source%shape%dims(1:d%source%shape%rank), [integer(I8P) ::], &
                                           box, failure, start, count, stride)
-   if (.not.failure%failed()) call BOX_VALUES(self%context, d%source, box, one, failure)
+   if (.not.failure%failed()) call CONVERTED_BOX(self%context, d%source, box, one, failure)
    if (.not.failure%failed()) x = one(1)
    call conclude(failure, error)
    endsubroutine READ_BOX_0D
@@ -46,7 +47,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_BOX_0D
 
-   subroutine READ_BOX_1D(self, d, x, error, start, count, stride)
+   subroutine READ_BOX_1D(self, d, x, error, start, count, stride, convert)
    !< Read a box of a dataset through its handle into an array of rank 1.
    class(hdf5_file),   intent(inout)         :: self      !< The file.
    type(hdf5_dataset), intent(in)            :: d         !< The dataset.
@@ -55,13 +56,14 @@
    integer(I8P),       intent(in),  optional :: start(:)  !< First element, from 1, each way; 1 by default.
    integer(I8P),       intent(in),  optional :: count(:)  !< Elements, each way; the shape of the array by default.
    integer(I8P),       intent(in),  optional :: stride(:) !< Step between two elements, each way; 1 by default.
+   logical,            intent(in),  optional :: convert   !< Read it also if it is narrower, or another class.
    type(data_box)                            :: box       !< The box.
    type(hdf5_error)                          :: failure   !< The error, local var.
 
-   call check_handle(self, d, READING, KIND_NAME, failure)
+   call check_handle(self, d, READING, KIND_NAME, failure, convert)
    if (.not.failure%failed()) call box_of(d%source%shape%dims(1:d%source%shape%rank), shape(x, kind=I8P), &
                                           box, failure, start, count, stride)
-   if (.not.failure%failed()) call BOX_VALUES(self%context, d%source, box, x, failure)
+   if (.not.failure%failed()) call CONVERTED_BOX(self%context, d%source, box, x, failure)
    call conclude(failure, error)
    endsubroutine READ_BOX_1D
 
@@ -87,7 +89,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_BOX_1D
 
-   subroutine READ_BOX_2D(self, d, x, error, start, count, stride)
+   subroutine READ_BOX_2D(self, d, x, error, start, count, stride, convert)
    !< Read a box of a dataset through its handle into an array of rank 2.
    class(hdf5_file),   intent(inout)         :: self      !< The file.
    type(hdf5_dataset), intent(in)            :: d         !< The dataset.
@@ -96,13 +98,14 @@
    integer(I8P),       intent(in),  optional :: start(:)  !< First element, from 1, each way; 1 by default.
    integer(I8P),       intent(in),  optional :: count(:)  !< Elements, each way; the shape of the array by default.
    integer(I8P),       intent(in),  optional :: stride(:) !< Step between two elements, each way; 1 by default.
+   logical,            intent(in),  optional :: convert   !< Read it also if it is narrower, or another class.
    type(data_box)                            :: box       !< The box.
    type(hdf5_error)                          :: failure   !< The error, local var.
 
-   call check_handle(self, d, READING, KIND_NAME, failure)
+   call check_handle(self, d, READING, KIND_NAME, failure, convert)
    if (.not.failure%failed()) call box_of(d%source%shape%dims(1:d%source%shape%rank), shape(x, kind=I8P), &
                                           box, failure, start, count, stride)
-   if (.not.failure%failed()) call BOX_VALUES(self%context, d%source, box, x, failure)
+   if (.not.failure%failed()) call CONVERTED_BOX(self%context, d%source, box, x, failure)
    call conclude(failure, error)
    endsubroutine READ_BOX_2D
 
@@ -128,7 +131,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_BOX_2D
 
-   subroutine READ_BOX_3D(self, d, x, error, start, count, stride)
+   subroutine READ_BOX_3D(self, d, x, error, start, count, stride, convert)
    !< Read a box of a dataset through its handle into an array of rank 3.
    class(hdf5_file),   intent(inout)         :: self      !< The file.
    type(hdf5_dataset), intent(in)            :: d         !< The dataset.
@@ -137,13 +140,14 @@
    integer(I8P),       intent(in),  optional :: start(:)  !< First element, from 1, each way; 1 by default.
    integer(I8P),       intent(in),  optional :: count(:)  !< Elements, each way; the shape of the array by default.
    integer(I8P),       intent(in),  optional :: stride(:) !< Step between two elements, each way; 1 by default.
+   logical,            intent(in),  optional :: convert   !< Read it also if it is narrower, or another class.
    type(data_box)                            :: box       !< The box.
    type(hdf5_error)                          :: failure   !< The error, local var.
 
-   call check_handle(self, d, READING, KIND_NAME, failure)
+   call check_handle(self, d, READING, KIND_NAME, failure, convert)
    if (.not.failure%failed()) call box_of(d%source%shape%dims(1:d%source%shape%rank), shape(x, kind=I8P), &
                                           box, failure, start, count, stride)
-   if (.not.failure%failed()) call BOX_VALUES(self%context, d%source, box, x, failure)
+   if (.not.failure%failed()) call CONVERTED_BOX(self%context, d%source, box, x, failure)
    call conclude(failure, error)
    endsubroutine READ_BOX_3D
 
@@ -169,7 +173,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_BOX_3D
 
-   subroutine READ_BOX_4D(self, d, x, error, start, count, stride)
+   subroutine READ_BOX_4D(self, d, x, error, start, count, stride, convert)
    !< Read a box of a dataset through its handle into an array of rank 4.
    class(hdf5_file),   intent(inout)         :: self      !< The file.
    type(hdf5_dataset), intent(in)            :: d         !< The dataset.
@@ -178,13 +182,14 @@
    integer(I8P),       intent(in),  optional :: start(:)  !< First element, from 1, each way; 1 by default.
    integer(I8P),       intent(in),  optional :: count(:)  !< Elements, each way; the shape of the array by default.
    integer(I8P),       intent(in),  optional :: stride(:) !< Step between two elements, each way; 1 by default.
+   logical,            intent(in),  optional :: convert   !< Read it also if it is narrower, or another class.
    type(data_box)                            :: box       !< The box.
    type(hdf5_error)                          :: failure   !< The error, local var.
 
-   call check_handle(self, d, READING, KIND_NAME, failure)
+   call check_handle(self, d, READING, KIND_NAME, failure, convert)
    if (.not.failure%failed()) call box_of(d%source%shape%dims(1:d%source%shape%rank), shape(x, kind=I8P), &
                                           box, failure, start, count, stride)
-   if (.not.failure%failed()) call BOX_VALUES(self%context, d%source, box, x, failure)
+   if (.not.failure%failed()) call CONVERTED_BOX(self%context, d%source, box, x, failure)
    call conclude(failure, error)
    endsubroutine READ_BOX_4D
 
@@ -210,7 +215,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_BOX_4D
 
-   subroutine READ_BOX_5D(self, d, x, error, start, count, stride)
+   subroutine READ_BOX_5D(self, d, x, error, start, count, stride, convert)
    !< Read a box of a dataset through its handle into an array of rank 5.
    class(hdf5_file),   intent(inout)         :: self      !< The file.
    type(hdf5_dataset), intent(in)            :: d         !< The dataset.
@@ -219,13 +224,14 @@
    integer(I8P),       intent(in),  optional :: start(:)  !< First element, from 1, each way; 1 by default.
    integer(I8P),       intent(in),  optional :: count(:)  !< Elements, each way; the shape of the array by default.
    integer(I8P),       intent(in),  optional :: stride(:) !< Step between two elements, each way; 1 by default.
+   logical,            intent(in),  optional :: convert   !< Read it also if it is narrower, or another class.
    type(data_box)                            :: box       !< The box.
    type(hdf5_error)                          :: failure   !< The error, local var.
 
-   call check_handle(self, d, READING, KIND_NAME, failure)
+   call check_handle(self, d, READING, KIND_NAME, failure, convert)
    if (.not.failure%failed()) call box_of(d%source%shape%dims(1:d%source%shape%rank), shape(x, kind=I8P), &
                                           box, failure, start, count, stride)
-   if (.not.failure%failed()) call BOX_VALUES(self%context, d%source, box, x, failure)
+   if (.not.failure%failed()) call CONVERTED_BOX(self%context, d%source, box, x, failure)
    call conclude(failure, error)
    endsubroutine READ_BOX_5D
 
@@ -251,7 +257,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_BOX_5D
 
-   subroutine READ_BOX_6D(self, d, x, error, start, count, stride)
+   subroutine READ_BOX_6D(self, d, x, error, start, count, stride, convert)
    !< Read a box of a dataset through its handle into an array of rank 6.
    class(hdf5_file),   intent(inout)         :: self      !< The file.
    type(hdf5_dataset), intent(in)            :: d         !< The dataset.
@@ -260,13 +266,14 @@
    integer(I8P),       intent(in),  optional :: start(:)  !< First element, from 1, each way; 1 by default.
    integer(I8P),       intent(in),  optional :: count(:)  !< Elements, each way; the shape of the array by default.
    integer(I8P),       intent(in),  optional :: stride(:) !< Step between two elements, each way; 1 by default.
+   logical,            intent(in),  optional :: convert   !< Read it also if it is narrower, or another class.
    type(data_box)                            :: box       !< The box.
    type(hdf5_error)                          :: failure   !< The error, local var.
 
-   call check_handle(self, d, READING, KIND_NAME, failure)
+   call check_handle(self, d, READING, KIND_NAME, failure, convert)
    if (.not.failure%failed()) call box_of(d%source%shape%dims(1:d%source%shape%rank), shape(x, kind=I8P), &
                                           box, failure, start, count, stride)
-   if (.not.failure%failed()) call BOX_VALUES(self%context, d%source, box, x, failure)
+   if (.not.failure%failed()) call CONVERTED_BOX(self%context, d%source, box, x, failure)
    call conclude(failure, error)
    endsubroutine READ_BOX_6D
 
@@ -292,7 +299,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_BOX_6D
 
-   subroutine READ_BOX_7D(self, d, x, error, start, count, stride)
+   subroutine READ_BOX_7D(self, d, x, error, start, count, stride, convert)
    !< Read a box of a dataset through its handle into an array of rank 7.
    class(hdf5_file),   intent(inout)         :: self      !< The file.
    type(hdf5_dataset), intent(in)            :: d         !< The dataset.
@@ -301,13 +308,14 @@
    integer(I8P),       intent(in),  optional :: start(:)  !< First element, from 1, each way; 1 by default.
    integer(I8P),       intent(in),  optional :: count(:)  !< Elements, each way; the shape of the array by default.
    integer(I8P),       intent(in),  optional :: stride(:) !< Step between two elements, each way; 1 by default.
+   logical,            intent(in),  optional :: convert   !< Read it also if it is narrower, or another class.
    type(data_box)                            :: box       !< The box.
    type(hdf5_error)                          :: failure   !< The error, local var.
 
-   call check_handle(self, d, READING, KIND_NAME, failure)
+   call check_handle(self, d, READING, KIND_NAME, failure, convert)
    if (.not.failure%failed()) call box_of(d%source%shape%dims(1:d%source%shape%rank), shape(x, kind=I8P), &
                                           box, failure, start, count, stride)
-   if (.not.failure%failed()) call BOX_VALUES(self%context, d%source, box, x, failure)
+   if (.not.failure%failed()) call CONVERTED_BOX(self%context, d%source, box, x, failure)
    call conclude(failure, error)
    endsubroutine READ_BOX_7D
 
@@ -663,6 +671,7 @@
 #undef APPEND_7D
 #undef VARTYPE
 #undef BOX_VALUES
+#undef CONVERTED_BOX
 #undef WRITER_BOX
 #undef READ_BOX_0D
 #undef WRITE_BOX_0D
