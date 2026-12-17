@@ -16,7 +16,7 @@ use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_ARGUMENT, HDF5_ERROR_EXI
 use hdfor_filter, only : apply_filters, encode_filters
 use hdfor_group, only : first_name, hash_of_name, is_before
 use hdfor_header, only : MESSAGE_ATTRIBUTE, MESSAGE_DATASPACE, MESSAGE_DATATYPE, MESSAGE_FILL, MESSAGE_FILTERS, &
-                         MESSAGE_GROUP_INFO, MESSAGE_LAYOUT, MESSAGE_LINK, MESSAGE_LINK_INFO
+                         MESSAGE_ATTRIBUTE_INFO, MESSAGE_GROUP_INFO, MESSAGE_LAYOUT, MESSAGE_LINK, MESSAGE_LINK_INFO
 use hdfor_signature, only : SIGNATURE
 use hdfor_selection, only : data_box, BOX_RANK_MAX
 use hdfor_store, only : byte_store
@@ -94,6 +94,7 @@ type :: writer_node
    integer(I4P)              :: link_kind = 0_I4P     !< 0, a hard link to it; 1, a soft link, to `link_path`.
    character(:), allocatable :: link_path             !< The path of a soft link.
    type(byte_writer)         :: kept                  !< Its messages that go as they are into its new header.
+   logical                   :: is_taken = .false.    !< Its attributes were taken with the others: they can change.
    integer(I4P)              :: owner = 0_I4P         !< The rank that writes its data.
    integer(I8P)              :: data = UNDEFINED_ADDRESS !< Address of its data, if they are in one piece.
    integer(I4P)              :: level = 0_I4P         !< Level of compression; 0, in one piece.
@@ -125,6 +126,8 @@ type :: hdf5_writer
       procedure, pass(self) :: adopt       !< Add to the tree an object there before.
       procedure, pass(self) :: keep        !< Keep the messages of an object there before, for its new header.
       procedure, pass(self) :: mark_changed !< Mark an object there before, and those above it, as changed.
+      procedure, pass(self) :: take        !< Take the attributes of an object there before, to change them.
+      procedure, pass(self) :: delete_attribute !< Delete an attribute of an object.
       procedure, pass(self), private :: add_attribute !< Add an attribute to an object.
       procedure, pass(self), private :: add_dataset   !< Add a dataset.
       procedure, pass(self), private :: check_declared !< Check a write into a declared dataset.
@@ -222,6 +225,87 @@ contains
    self%nodes(i)%is_group = is_group
    self%nodes(i)%is_loaded = .true.
    endsubroutine keep
+
+   subroutine take(self, i, messages, names)
+   !< Take the attributes of an object there before with the others (they are then in its header, compact), out of the messages
+   !< kept as they are, so that they can be added to, replaced and deleted.
+   class(hdf5_writer), intent(inout) :: self     !< The file.
+   integer(I4P),       intent(in)    :: i        !< The object.
+   type(byte_writer),  intent(in)    :: messages !< Its attribute messages, with their heads.
+   character(*),       intent(in)    :: names    !< Their names, each after a zero and followed by one.
+   type(byte_writer)                 :: others   !< The messages kept that are not attributes.
+   integer(I8P)                      :: at, n    !< A message: bytes before it, its bytes.
+   integer(I4P)                      :: kind     !< What it is.
+
+   at = 0_I8P
+   do while (at < self%nodes(i)%kept%n)
+      kind = int(iand(int(self%nodes(i)%kept%b(at+1), I4P), 255_I4P), I4P)
+      n = iand(int(self%nodes(i)%kept%b(at+2), I8P), 255_I8P) + 256_I8P * iand(int(self%nodes(i)%kept%b(at+3), I8P), 255_I8P)
+      if (kind /= MESSAGE_ATTRIBUTE .and. kind /= MESSAGE_ATTRIBUTE_INFO) &
+         call others%put_bytes(self%nodes(i)%kept%b(at+1:at+4+n), 4_I8P + n)
+      at = at + 4_I8P + n
+   enddo
+   self%nodes(i)%kept = others
+   self%nodes(i)%attributes = messages
+   self%nodes(i)%attribute_names = names
+   self%nodes(i)%is_taken = .true.
+   endsubroutine take
+
+   subroutine delete_attribute(self, path, name, error)
+   !< Delete an attribute of an object: of one there before, it was taken first.
+   class(hdf5_writer), intent(inout) :: self    !< The file.
+   character(*),       intent(in)    :: path    !< Path of the object.
+   character(*),       intent(in)    :: name    !< Name of the attribute.
+   type(hdf5_error),   intent(inout) :: error   !< The error.
+   type(byte_writer)                 :: others  !< The attribute messages left.
+   integer(I8P)                      :: at, n   !< A message: bytes before it, its bytes.
+   integer(I8P)                      :: first   !< Bytes of its body before the name.
+   integer(I8P)                      :: length  !< Bytes of the name, its zero included.
+   integer(I4P)                      :: i       !< The object.
+
+   i = self%find(path)
+   if (i == 0_I4P) then
+      call error%set(HDF5_ERROR_NOT_FOUND, 'no object '//trim(path))
+      return
+   endif
+   if (self%nodes(i)%is_kept .and. .not.self%nodes(i)%is_taken) then
+      call error%set(HDF5_ERROR_STATE, 'the attributes of '//trim(path)//' were not read')
+      return
+   endif
+   if (index(self%nodes(i)%attribute_names, achar(0)//trim(name)//achar(0)) == 0) then
+      call error%set(HDF5_ERROR_NOT_FOUND, 'no attribute '//trim(name)//' of '//trim(path))
+      return
+   endif
+   at = 0_I8P
+   associate(a => self%nodes(i)%attributes)
+      do while (at < a%n)
+         n = iand(int(a%b(at+2), I8P), 255_I8P) + 256_I8P * iand(int(a%b(at+3), I8P), 255_I8P)
+         first = merge(9_I8P, 8_I8P, a%b(at+5) == 3_I1P) ! the body: version 3 has the character set before the name
+         length = iand(int(a%b(at+7), I8P), 255_I8P) + 256_I8P * iand(int(a%b(at+8), I8P), 255_I8P)
+         if (.not.is_named()) call others%put_bytes(a%b(at+1:at+4+n), 4_I8P + n)
+         at = at + 4_I8P + n
+      enddo
+   endassociate
+   self%nodes(i)%attributes = others
+   at = index(self%nodes(i)%attribute_names, achar(0)//trim(name)//achar(0))
+   self%nodes(i)%attribute_names = self%nodes(i)%attribute_names(1:at)// &
+                                   self%nodes(i)%attribute_names(at+len_trim(name)+2:)
+   call self%mark_changed(i)
+   contains
+      logical function is_named()
+      !< Return true if the message at hand is that of the attribute.
+      integer(I8P) :: k !< Counter.
+
+      is_named = length - 1_I8P == len_trim(name, kind=I8P)
+      if (.not.is_named) return
+      do k = 1_I8P, length - 1_I8P
+         if (achar(iand(int(self%nodes(i)%attributes%b(at+4+first+k), I4P), 255_I4P)) /= name(k:k)) then
+            is_named = .false.
+            return
+         endif
+      enddo
+      endfunction is_named
+   endsubroutine delete_attribute
 
    subroutine mark_changed(self, i)
    !< Mark an object there before as changed, and the groups above it: their headers say where it is, and it moves.
@@ -703,11 +787,11 @@ contains
 
    i = self%find(path)
    if (i > 0_I4P) then
-      if (self%nodes(i)%is_kept) then
-         call error%set(HDF5_ERROR_STATE, 'the attributes of '//trim(path)//', there before, are not changed yet '// &
-                        '(szaghi/HDFor#4, 2.4)')
+      if (self%nodes(i)%is_kept .and. .not.self%nodes(i)%is_taken) then
+         call error%set(HDF5_ERROR_STATE, 'the attributes of '//trim(path)//', there before, were not read')
          return
       endif
+      if (self%nodes(i)%is_kept) call self%mark_changed(i)
    endif
    if (i == 0_I4P) then
       call error%set(HDF5_ERROR_NOT_FOUND, 'no object '//trim(path))

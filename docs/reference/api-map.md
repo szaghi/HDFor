@@ -10,7 +10,7 @@ checks that each has exactly one row here:
 python3 scripts/check_api_map.py --hdf5 /path/to/hdf5 --vtkfortran /path/to/VTKFortran
 ```
 
-642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **122** have a call today, **182** come with a step, **338** have none.
+642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **126** have a call today, **178** come with a step, **338** have none.
 
 ## How HDFor's calls are shaped
 
@@ -62,7 +62,7 @@ An attribute is named by the `attribute=` keyword of the call on its object.
 | `h5aget_name_f` | `f%attribute_names(path)` | today | the names, so their number; in creation order in 2.5 |
 | `h5aget_name_by_idx_f` | `f%attribute_names(path)` | today | the names, so their number; in creation order in 2.5 |
 | `h5aget_num_attrs_f` | `f%attribute_names(path)` | today | the names, so their number; in creation order in 2.5 |
-| `h5adelete_f` | `f%delete(path, attribute=name)` | step 2.5 |  |
+| `h5adelete_f` | `f%delete(path, attribute=name)` | today |  |
 | `h5aclose_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); an attribute is named in the call that reads it |
 | `h5aclose_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5aget_storage_size_f` | `f%info(path, attribute=name)` | step 6.3 |  |
@@ -71,8 +71,8 @@ An attribute is named by the `attribute=` keyword of the call on its object.
 | `h5arename_by_name_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5aopen_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); an attribute is named in the call that reads it |
 | `h5aopen_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5adelete_by_idx_f` | `f%delete(path, attribute=name)` | step 2.5 |  |
-| `h5adelete_by_name_f` | `f%delete(path, attribute=name)` | step 2.5 |  |
+| `h5adelete_by_idx_f` | `f%delete(path, attribute=name)` | today |  |
+| `h5adelete_by_name_f` | `f%delete(path, attribute=name)` | today |  |
 | `h5aopen_by_idx_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); an attribute is named in the call that reads it |
 | `h5aopen_by_idx_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5aget_info_f` | `f%info(path, attribute=name)` | step 6.3 | kind and dimensions today (`f%kind_of`, `f%dims`) |
@@ -736,7 +736,7 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 |---|---|---|---|
 | `H5Aclose` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
 | `H5Acreate2` | `f%write(path, x, attribute=name)` | today |  |
-| `H5Adelete` | `f%delete(path, attribute=name)` | step 2.5 |  |
+| `H5Adelete` | `f%delete(path, attribute=name)` | today |  |
 | `H5Aexists` | `f%has(path, attribute=name)` | today |  |
 | `H5Aget_space` | `f%dims(path, attribute=name)` | today |  |
 | `H5Aget_type` | `f%kind_of(path, attribute=name)` | today |  |

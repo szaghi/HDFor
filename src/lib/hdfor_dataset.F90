@@ -5,7 +5,7 @@ module hdfor_dataset
 !< `data_source` tells what the data are and where: in the file as one piece, or already in memory when they came with the
 !< metadata. Small data of a dataset and those of an attribute are read alike.
 use hdfor_btree, only : btree2_all, btree2_open, btree2_tree, btree2_with_hash
-use hdfor_bytes, only : byte_cursor, is_host_little, swap_bytes, UNDEFINED_ADDRESS
+use hdfor_bytes, only : byte_cursor, byte_writer, is_host_little, swap_bytes, UNDEFINED_ADDRESS
 use hdfor_chunk, only : chunk_layout, chunk_values_I1P, chunk_values_I2P, chunk_values_I4P, chunk_values_I8P, &
                         chunk_values_R4P, chunk_values_R8P, chunk_box_I1P, chunk_box_I2P, chunk_box_I4P, chunk_box_I8P, &
                         chunk_box_R4P, chunk_box_R8P, INDEX_BTREE, INDEX_BTREE2, INDEX_EARRAY, INDEX_FIXED, &
@@ -26,6 +26,7 @@ implicit none
 private
 public :: attribute_source
 public :: box_values_I1P, box_values_I2P, box_values_I4P, box_values_I8P, box_values_R4P, box_values_R8P
+public :: attribute_messages
 public :: attribute_names
 public :: data_source
 public :: dataset_source
@@ -547,6 +548,71 @@ contains
       call move_alloc(from=grown, to=names)
       endsubroutine add
    endsubroutine attribute_names
+
+   subroutine attribute_messages(context, header, messages, names, error)
+   !< Return the attribute messages of an object, those of its header and those of its heap, each with the head it has in a
+   !< header of version 2, and their names, each followed by a zero: what an object there before takes into its new header.
+   type(hdf5_context),        intent(inout)      :: context  !< The file.
+   type(object_header),       intent(in), target :: header   !< Header of the object.
+   type(byte_writer),         intent(out)        :: messages !< The messages.
+   character(:), allocatable, intent(out)        :: names    !< Their names.
+   type(hdf5_error),          intent(inout)      :: error    !< The error.
+   type(fractal_heap)                            :: heap     !< The heap of the attributes.
+   type(btree2_tree)                             :: tree     !< The B-tree of their names.
+   type(data_source)                             :: ignored  !< Data of an attribute, not read.
+   type(byte_cursor)                             :: c        !< Reader of a message.
+   integer(I1P), pointer, contiguous             :: bytes(:) !< A message from the heap.
+   integer(I1P), allocatable                     :: records(:,:) !< Records of the B-tree.
+   character(:), allocatable                     :: found    !< Name of an attribute.
+   logical                                       :: is_dense !< The attributes are in a heap.
+   integer(I8P)                                  :: i        !< Counter.
+   integer(I4P)                                  :: m        !< Counter.
+
+   names = achar(0)
+   do m = 1_I4P, header%messages_number
+      if (header%messages(m)%kind /= MESSAGE_ATTRIBUTE) cycle
+      if (header%messages(m)%is_shared) then
+         call error%set(HDF5_ERROR_UNSUPPORTED, 'a shared attribute: its object is not changed', header%address)
+         return
+      endif
+      call header%cursor(m, c)
+      call decode_attribute(context, c, '', found, ignored, error)
+      if (error%failed()) return
+      call keep(header%bytes%b(header%messages(m)%at+1:header%messages(m)%at+header%messages(m)%n), header%messages(m)%n, &
+                int(header%messages(m)%flags, I8P))
+   enddo
+   call open_dense(context, header, heap, tree, is_dense, error)
+   if (is_dense) then
+      call btree2_all(context, tree, records, error)
+      if (error%failed()) return
+      do i = 1_I8P, size(records, dim=2, kind=I8P)
+         call dense_attribute(context, heap, records(:,i), bytes, c, error)
+         if (error%failed()) return
+         call decode_attribute(context, c, '', found, ignored, error)
+         if (.not.error%failed()) call keep(bytes(1:c%n), c%n, 0_I8P)
+         deallocate(bytes)
+         if (error%failed()) return
+      enddo
+   endif
+   contains
+      subroutine keep(body, n, flags)
+      !< Keep a message and its name.
+      integer(I8P), intent(in) :: n       !< Its bytes.
+      integer(I1P), intent(in) :: body(n) !< Them.
+      integer(I8P), intent(in) :: flags   !< Its flags.
+
+      if (n > 65535_I8P) then
+         call error%set(HDF5_ERROR_UNSUPPORTED, 'an attribute of '//text_of(n)//' bytes, more than a header takes: '// &
+                        'its object is not changed', header%address)
+         return
+      endif
+      call messages%put(int(MESSAGE_ATTRIBUTE, I8P), 1)
+      call messages%put(n, 2)
+      call messages%put(flags, 1)
+      call messages%put_bytes(body, n)
+      names = names//found//achar(0)
+      endsubroutine keep
+   endsubroutine attribute_messages
 
    ! values
    subroutine source_bytes(context, source, bytes, error)

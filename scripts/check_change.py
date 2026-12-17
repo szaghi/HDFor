@@ -6,7 +6,7 @@ Usage: check_change.py DIRECTORY
 For each pair hdfor_original_<label>.h5 / hdfor_changed_<label>.h5 in the directory, every link of the original (hard and soft,
 at any depth) is in the changed file and leads to the same thing: a dataset with the same type, shape and values (those h5py
 cannot read are compared by type and shape), a group, a soft link to the same path; every attribute has the same value. Then the
-additions of the test: /added/deep/x (1.5, 3, ..., 15) with its attribute unit = "m", /added/after_flush = 42, and the dataset
+additions of the test (attributes too, one replaced): /added/deep/x (1.5, 3, ..., 15) with its attribute unit = "m", /added/after_flush = 42, and the dataset
 added in a group there before, [1, 2, 3].
 """
 
@@ -30,6 +30,20 @@ ADDED = {  # the dataset added in a group there before, as src/tests/hdfor_test_
     "compressed": "added_here",
     "grows": "added_here",
     "text": "added_here",
+}
+
+
+CHANGED = {  # the group and the object that get an attribute
+    "superblock0": ("links", "kinds/le/R8P_1"),
+    "superblock2": ("groups/n1000", "many_attributes"),
+    "superblock3": ("links", "many_attributes"),
+    "chunks_superblock0": ("plain", "plain/R8P_2"),
+    "chunks_limits": ("/", "array"),
+    "tree": ("tree/a", "tree/a/x"),
+    "dense": ("many", "many/d001"),
+    "compressed": ("/", "packed"),
+    "grows": ("/", "series"),
+    "text": ("/", "words"),
 }
 
 
@@ -70,6 +84,8 @@ def compare(original: h5py.File, changed: h5py.File) -> list[str]:
         elif not isinstance(b, h5py.Group):
             failures.append(f"{path}: a group became {type(b).__name__}")
         for name, value in a.attrs.items():
+            if (path, name) == ("words", "note"):  # replaced by the test
+                continue
             if name not in b.attrs or not same(value, b.attrs[name]):
                 failures.append(f"{path}: attribute {name}")
     return failures
@@ -90,6 +106,13 @@ def main() -> int:
                 failures.append(f"{label}: /added/deep/x")
             if changed["added/after_flush"][()] != 42:
                 failures.append(f"{label}: /added/after_flush")
+            group, target = CHANGED[label]
+            if changed[group].attrs.get("added_note") != b"a group changed":
+                failures.append(f"{label}: the attribute added to {group}")
+            if not same(changed[target].attrs.get("added_numbers"), [7, 8]):
+                failures.append(f"{label}: the attribute added to {target}")
+            if label == "text" and changed["words"].attrs["note"] != b"changed":
+                failures.append(f"{label}: the attribute replaced")
             added = ADDED[label]
             if added not in changed or not same(changed[added][()], [1, 2, 3]):
                 failures.append(f"{label}: {added}, the dataset added in a group there before")

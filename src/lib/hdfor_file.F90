@@ -5,7 +5,7 @@ module hdfor_file
 !< One type, `hdf5_file`. Its methods take the path of an object, such as `/block_1/pressure`; there is nothing else to open or to
 !< close. Every method that can fail takes an optional `error`; without it a failure stops the program.
 use hdfor_context, only : hdf5_context
-use hdfor_dataset, only : attribute_names, attribute_source, data_source, dataset_source, source_bytes, &
+use hdfor_dataset, only : attribute_messages, attribute_names, attribute_source, data_source, dataset_source, source_bytes, &
                           source_values_I1P, source_values_I2P, source_values_I4P, source_values_I8P, &
                           source_values_R4P, source_values_R8P, box_values_I1P, box_values_I2P, box_values_I4P, &
                           box_values_I8P, box_values_R4P, box_values_R8P
@@ -63,6 +63,7 @@ type :: hdf5_file
       procedure, pass(self) :: create_group !< Create a group, and those above it.
       procedure, pass(self) :: dataset !< Return the handle of a dataset, to read or write its parts.
       procedure, pass(self) :: declare !< Add a dataset whose data are written later, by one rank.
+      procedure, pass(self) :: delete  !< Delete an attribute of an object.
       procedure, pass(self) :: extend  !< Make a declared dataset that grows larger.
       procedure, pass(self) :: dims    !< Return the dimensions of a dataset or of an attribute.
       procedure, pass(self) :: flush   !< Make what was written so far readable.
@@ -899,8 +900,50 @@ contains
       call error%set(HDF5_ERROR_STATE, 'the file is not open to be written')
       return
    endif
-   if (self%is_changing .and. present(path)) call adopt_path(self, path, present(attribute), error)
+   if (self%is_changing .and. present(path)) then
+      call adopt_path(self, path, present(attribute), error)
+      if (present(attribute)) call take_attributes(self, self%writer%find(path), error)
+   endif
    endsubroutine check_writing
+
+   subroutine take_attributes(self, i, error)
+   !< Take the attributes of an object there before into the writer, compact, so that they can change.
+   class(hdf5_file), intent(inout) :: self     !< The file.
+   integer(I4P),     intent(in)    :: i        !< The object, 0 if there is none.
+   type(hdf5_error), intent(inout) :: error    !< The error.
+   type(object_header), target     :: header   !< Its header.
+   type(byte_writer)               :: messages !< Its attribute messages.
+   character(:), allocatable       :: names    !< Their names.
+
+   if (error%failed() .or. i == 0_I4P) return
+   if (.not.self%writer%nodes(i)%is_kept .or. self%writer%nodes(i)%is_taken) return
+   if (self%writer%nodes(i)%link_kind /= 0_I4P) return
+   call move_alloc(from=self%writer%store, to=self%context%store)
+   call self%context%forget                             ! the pages read before may end where the file grew since
+   self%context%n = max(self%context%n, self%writer%n) ! what was written since, new headers too, is read
+   call read_header(self%context, self%writer%nodes(i)%address, header, error)
+   if (.not.error%failed()) call attribute_messages(self%context, header, messages, names, error)
+   call move_alloc(from=self%context%store, to=self%writer%store)
+   if (.not.error%failed()) call self%writer%take(i, messages, names)
+   endsubroutine take_attributes
+
+   subroutine delete(self, path, error, attribute)
+   !< Delete an attribute of an object. The objects themselves are not deleted (szaghi/HDFor#4, 6.1).
+   class(hdf5_file), intent(inout)         :: self      !< The file.
+   character(*),     intent(in)            :: path      !< Path of the object.
+   type(hdf5_error), intent(out), optional :: error     !< The error.
+   character(*),     intent(in),  optional :: attribute !< Name of the attribute.
+   type(hdf5_error)                        :: failure   !< The error, local var.
+
+   if (.not.present(attribute)) then
+      call failure%set(HDF5_ERROR_ARGUMENT, 'only attributes are deleted: give attribute (the objects in 6.1 of '// &
+                       'szaghi/HDFor#4)')
+   else
+      call check_writing(self, failure, path, attribute)
+      if (.not.failure%failed()) call self%writer%delete_attribute(path, attribute, failure)
+   endif
+   call conclude(failure, error)
+   endsubroutine delete
 
    subroutine adopt_path(self, path, is_whole, error)
    !< Read the groups there before along a path, and the object at its end if `is_whole`.
@@ -952,6 +995,8 @@ contains
    if (.not.self%writer%nodes(i)%is_kept .or. self%writer%nodes(i)%is_loaded) return
    if (self%writer%nodes(i)%link_kind /= 0_I4P) return ! a soft link: nothing to read
    call move_alloc(from=self%writer%store, to=self%context%store)
+   call self%context%forget                             ! the pages read before may end where the file grew since
+   self%context%n = max(self%context%n, self%writer%n) ! what was written since, new headers too, is read
    call read_header(self%context, self%writer%nodes(i)%address, header, error)
    is_group_ = .false.
    if (.not.error%failed()) then
