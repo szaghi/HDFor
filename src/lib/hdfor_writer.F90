@@ -51,6 +51,11 @@ type :: chunk_plan
    integer(I8P), allocatable :: mask(:)                !< Filters left out for it.
 endtype chunk_plan
 
+type :: held_chunk
+   !< A chunk of a declared dataset, compressed, kept until it is placed: allocated to its size, nothing more.
+   integer(I1P), allocatable :: b(:) !< Its bytes.
+endtype held_chunk
+
 type :: writer_node
    !< A group or a dataset.
    character(:), allocatable :: name                !< Its name.
@@ -75,8 +80,7 @@ type :: writer_node
    integer(I8P)              :: data = UNDEFINED_ADDRESS !< Address of its data, if they are in one piece.
    integer(I4P)              :: level = 0_I4P         !< Level of compression; 0, in one piece.
    type(chunk_plan)          :: plan                  !< Its chunks, until they are placed.
-   integer(I1P), allocatable :: held(:)               !< Its chunks, compressed, until they are placed.
-   integer(I8P)              :: kept = 0_I8P          !< Bytes of `held` in use.
+   type(held_chunk), allocatable :: held(:)           !< Its chunks, compressed, until they are placed.
 endtype writer_node
 
 type :: hdf5_writer
@@ -175,6 +179,7 @@ contains
    integer(I4P),       intent(out)   :: i        !< The object.
    type(hdf5_error),   intent(inout) :: error    !< The error.
    type(writer_node), allocatable    :: grown(:) !< More room for the objects.
+   type(held_chunk),  allocatable    :: keep(:)  !< The chunks that an object keeps, while it moves.
    integer(I4P)                      :: j        !< Counter.
 
    i = 0_I4P
@@ -185,7 +190,9 @@ contains
    if (self%nodes_number == size(self%nodes)) then
       allocate(grown(2*size(self%nodes)))
       do j = 1_I4P, self%nodes_number
+         if (allocated(self%nodes(j)%held)) call move_alloc(from=self%nodes(j)%held, to=keep) ! the chunks moved, not copied
          grown(j) = self%nodes(j)
+         if (allocated(keep)) call move_alloc(from=keep, to=grown(j)%held)
       enddo
       call move_alloc(from=grown, to=self%nodes)
    endif
@@ -688,20 +695,13 @@ contains
    integer(I8P),                     intent(in)    :: c         !< The chunk, from 1.
    integer(I1P),                     intent(in)    :: bytes(:)  !< Its data.
    integer(I1P), target, contiguous, intent(inout) :: packed(:) !< Room for the chunk compressed.
-   integer(I1P), allocatable                       :: grown(:)  !< More room.
    integer(I8P)                                    :: m         !< Bytes of the chunk compressed.
 
    associate(node => self%nodes(i))
       call apply_filters(bytes, size(bytes, kind=I8P), node%element%n, node%level, packed, m, node%plan%mask(c))
       node%plan%bytes(c) = m
-      if (.not.allocated(node%held)) allocate(node%held(max(m, 1024_I8P)))
-      if (node%kept + m > size(node%held, kind=I8P)) then
-         allocate(grown(max(node%kept + m, 2_I8P * size(node%held, kind=I8P))))
-         grown(1:node%kept) = node%held(1:node%kept)
-         call move_alloc(grown, node%held)
-      endif
-      node%held(node%kept+1:node%kept+m) = packed(1:m)
-      node%kept = node%kept + m
+      if (.not.allocated(node%held)) allocate(node%held(node%plan%n))
+      node%held(c)%b = packed(1:m)
    endassociate
    endsubroutine hold_chunk
 
@@ -749,7 +749,6 @@ contains
    type(chunk_plan)                  :: plan     !< The chunks of a dataset.
    integer(I8P)                      :: total    !< Chunks that wait.
    integer(I8P)                      :: k        !< Chunks before those of a dataset.
-   integer(I8P)                      :: at       !< Address of its first chunk.
    integer(I8P)                      :: c        !< Counter.
    integer(I4P)                      :: i        !< Counter.
 
@@ -783,17 +782,18 @@ contains
       endif
       plan%bytes = sizes(k+1:k+plan%n)
       plan%mask = sizes(total+k+1:total+k+plan%n)
-      at = self%n
       do c = 1_I8P, plan%n
          plan%address(c) = self%n
          self%n = self%n + plan%bytes(c)
       enddo
       if (self%nodes(i)%owner == self%store%rank()) then
          call self%store%select_writer(self%store%rank())
-         call self%store%write_I1P(at, self%nodes(i)%held, self%nodes(i)%kept, error)
+         do c = 1_I8P, plan%n
+            call self%store%write_I1P(plan%address(c), self%nodes(i)%held(c)%b, plan%bytes(c), error)
+            if (error%failed()) exit
+         enddo
          call self%store%select_writer(0_I4P)
          deallocate(self%nodes(i)%held)
-         self%nodes(i)%kept = 0_I8P
       endif
       if (error%failed()) return
       self%nodes(i)%plan = plan

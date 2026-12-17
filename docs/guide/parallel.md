@@ -32,6 +32,14 @@ call f%close(error)                                         ! every rank
 - **`create`, `flush` and `close` are collective**: every rank calls them. There the ranks agree first.
 - **Rank 0 writes the metadata**, at `flush` and `close`.
 
+## Compression
+
+A dataset declared with `compression=` is compressed by its owner when it writes it. Its size is not known before, so the
+owner keeps the chunks, compressed, each in its own allocation and no more, until `flush` or `close`. There the sizes go
+round the ranks, every rank places every chunk the same way, the owner writes its chunks and rank 0 their index with the
+metadata. A compressed dataset must be written by the `flush` or `close` that follows its declaration: if it is not, that
+`flush` or `close` is an error on every rank.
+
 ## Errors
 
 An error on one rank, a write by a rank that does not own the dataset for one, is returned to that rank at once. At the
@@ -51,6 +59,15 @@ Intel MPI:
   rank, in 20 runs of 20, the slowest in 1.5 s;
 - with `HDFOR_TEST_LARGE=1`, a file of 4.8 GB, 18 datasets of 256 MiB: every value read back, and the peak memory of a
   rank below two datasets, its array and the MPI library: no copy.
+
+`src/tests_mpi/hdfor_test_mpi_deflate.F90`, on the same ranks and compilers:
+
+- the compressed file reads, bit by bit, as the same datasets written without compression, through a `flush` between them,
+  and every judge reads it;
+- it is the size of the compressed files of the ranks put together, within 1 %;
+- a compressed dataset that its owner never writes is an error on every rank at `close`;
+- with `HDFOR_TEST_LARGE=1`, 6 compressed datasets of 256 MiB: the memory of a rank grows by less than 1.25 datasets,
+  its array and its chunks compressed: no copy of the data.
 
 ## Building
 
