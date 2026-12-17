@@ -4,6 +4,27 @@ All notable changes to this project are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.2.0] — 2026-12-17
+### Added
+- Declare a dataset, write its data later
+
+- **mpi**: One file written by all the ranks
+
+- **mpi**: Compressed datasets in parallel
+
+
+### Documentation
+- **identity**: Ireko no sumi in Neon Chitose
+
+- **authors**: Claude, Omniscient Code Oracle & Tireless Rubber Duck
+
+- **gallery**: Three examples of the tutorial, as the HDF5 tools see them
+
+
+### Performance
+- **mpi**: No sync before close; parallel HDF5 as the yardstick
+
+
 ## [0.1.2] — 2026-12-16
 ### Fixed
 - Write and read sections of arrays with nvfortran
