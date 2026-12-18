@@ -1800,6 +1800,18 @@ contains
    self%state = CLOSED
    endsubroutine discard
 
+   function known(self, path) result(i)
+   !< Return the object at a path that the writer of a file being written knows itself (not a soft link), 0 if none.
+   class(hdf5_file), intent(in) :: self !< The file.
+   character(*),     intent(in) :: path !< The path.
+   integer(I4P)                 :: i    !< The object.
+
+   i = self%writer%find(path)
+   if (i > 0_I4P) then
+      if (self%writer%nodes(i)%link_kind /= 0_I4P) i = 0_I4P
+   endif
+   endfunction known
+
    subroutine make_image(self, error)
    !< Make the image of a file being written, and read it in place of the file: what a flush would write, written in memory over
    !< the file, from a copy of the writer. Nothing reaches the file, and the writer does not change. The image is dropped by the
@@ -1940,7 +1952,18 @@ contains
    type(object_header), target             :: header    !< Header of the object.
    type(data_source)                       :: source    !< Data of the attribute.
    type(hdf5_error)                        :: failure   !< The error, local var.
+   integer(I4P)                            :: i         !< The object, if the writer knows it.
 
+   if (self%state == WRITING .and. present(attribute)) then ! the attributes the writer knows, without the image of the file
+      i = known(self, path)
+      if (i > 0_I4P) then
+         if (.not.self%writer%nodes(i)%is_kept .or. self%writer%nodes(i)%is_taken) then
+            has = index(self%writer%nodes(i)%attribute_names, achar(0)//trim(attribute)//achar(0)) > 0
+            call conclude(failure, error)
+            return
+         endif
+      endif
+   endif
    if (self%state == WRITING .and. .not.present(attribute)) then ! what was written, or, in a file changed, what was there
       has = self%writer%find(path) > 0_I4P
       if (has .or. .not.self%is_changing) then
@@ -1968,8 +1991,26 @@ contains
    type(object_header), target             :: header    !< Header of the object.
    type(data_source)                       :: source    !< The data.
    type(hdf5_error)                        :: failure   !< The error, local var.
+   integer(I4P)                            :: i         !< The object, if the writer knows it.
 
    kind_ = ''
+   if (self%state == WRITING .and. .not.present(attribute)) then ! what the writer knows, without the image of the file
+      i = known(self, path)
+      if (i > 0_I4P) then
+         associate(node => self%writer%nodes(i))
+            if (node%is_group) then
+               kind_ = 'group'
+            elseif (.not.node%is_kept .or. node%is_declared) then
+               kind_ = node%element%name
+               if (node%element%is_unsigned) kind_ = 'unsigned' ! as it is read
+            endif
+         endassociate
+         if (kind_ /= '') then
+            call conclude(failure, error)
+            return
+         endif
+      endif
+   endif
    if (.not.present(attribute)) then
       call self%locate(path, header, failure)
       if (failure%code == HDF5_OK) then
@@ -1996,7 +2037,20 @@ contains
    character(*),              intent(in),  optional :: attribute !< Name of the attribute.
    type(data_source)                                :: source    !< The data.
    type(hdf5_error)                                 :: failure   !< The error, local var.
+   integer(I4P)                                     :: i         !< The dataset, if the writer knows it.
 
+   if (self%state == WRITING .and. .not.present(attribute)) then ! what the writer knows, without the image of the file
+      i = known(self, path)
+      if (i > 0_I4P) then
+         associate(node => self%writer%nodes(i))
+            if (.not.node%is_group .and. (.not.node%is_kept .or. node%is_declared)) then
+               list = node%shape%dims(1:node%shape%rank)
+               call conclude(failure, error)
+               return
+            endif
+         endassociate
+      endif
+   endif
    call self%prepare(path, '', -1_I4P, source, failure, attribute)
    if (failure%failed()) then
       allocate(list(0))

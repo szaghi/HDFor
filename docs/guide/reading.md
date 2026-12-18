@@ -123,7 +123,9 @@ enddo
 
 A read costs the image: the metadata of the file and a copy of the chunks held in memory (those of the datasets declared
 compressed, and the last chunk of each one that grows), freed by the next call that writes. Read in a loop, it costs that
-each time: what the program knows already is cheaper kept than read again.
+each time: what the program knows already is cheaper kept than read again. What the writer knows itself costs nothing:
+`has`, `kind_of`, `dims` and `has(..., attribute=)` of the objects written or declared in this file (not through a soft
+link, nor objects there before that did not change) are answered without the image.
 
 In a file of several ranks a rank reads what it wrote itself, and the metadata, which every rank has: the chunks another
 rank holds in memory are not in its image (they read as zeros), and what the others wrote reaches it when the file is

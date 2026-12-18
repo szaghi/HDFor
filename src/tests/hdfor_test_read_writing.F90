@@ -91,6 +91,7 @@ contains
    call f%declare('/declared/later', 0._R8P, [6_I8P, 5_I8P], error)
    call f%declare('/grow/rows', 0_I8P, [4_I8P, 0_I8P], error, max_dims=[4_I8P, HDF5_UNLIMITED])
    call f%declare('/grow/packed', 0_I8P, [4_I8P, 0_I8P], error, max_dims=[4_I8P, HDF5_UNLIMITED], compression=4)
+   call f%declare('/grow/types', 0_I1P, [0_I8P], error, max_dims=[HDF5_UNLIMITED], unsigned=.true.)
    call check(.not.error%failed(), 'written before the reads '//trim(error%message))
    d = f%dataset('/grow/rows', error)
    p = f%dataset('/grow/packed', error)
@@ -161,6 +162,20 @@ contains
       if (t == 14) call f%flush(error) ! a flush between the reads
    enddo
    call check(.not.error%failed(), 'appended, read and written in turn '//trim(error%message))
+   call f%delete('/plain/field', error, attribute='ids')
+   if (reads) then ! what the writer answers itself: kinds, dimensions, attributes
+      call check(f%kind_of('/grow/types', error) == 'unsigned', 'an unsigned dataset declared, its kind')
+      call check(f%kind_of('/grow', error) == 'group', 'a group') ! one call of the file per statement
+      call check(f%kind_of('/plain/r4', error) == 'R4P', 'a dataset')
+      call f%dims('/grow/rows', dims, error)
+      call check(.not.error%failed() .and. size(dims) == 2, 'a dataset grown, its dimensions')
+      if (size(dims) == 2) call check(all(dims == [4_I8P, 30_I8P]), 'a dataset grown, its dimensions, 4 x 30')
+      call check(.not.f%has('/plain/field', error, attribute='ids'), 'an attribute deleted')
+      call check(f%has('/plain/field', error, attribute='kind'), 'another attribute there')
+      call check(f%has('/grow', error, attribute='step1'), 'an attribute of a group')
+      call check(.not.f%has('/grow', error, attribute='step9'), 'an attribute a group has not')
+      call check(f%kind_of('/links/to_field', error) == 'R8P', 'through a soft link: the image')
+   endif
    call f%close(error)
    call check(.not.error%failed(), 'closed after the reads '//trim(error%message))
    call f%open(filename, error)

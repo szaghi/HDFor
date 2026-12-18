@@ -286,6 +286,7 @@ contains
    integer(I8P)                      :: first   !< Bytes of its body before the name.
    integer(I8P)                      :: length  !< Bytes of the name, its zero included.
    integer(I4P)                      :: i       !< The object.
+   character(:), allocatable         :: left    !< The names of the attributes left.
 
    i = self%find(path)
    if (i == 0_I4P) then
@@ -312,8 +313,9 @@ contains
    endassociate
    self%nodes(i)%attributes = others
    at = index(self%nodes(i)%attribute_names, achar(0)//trim(name)//achar(0))
-   self%nodes(i)%attribute_names = self%nodes(i)%attribute_names(1:at)// &
-                                   self%nodes(i)%attribute_names(at+len_trim(name)+2:)
+   ! the names left built apart, then assigned: nvfortran 26.9 assigns a component from an expression of itself wrong here
+   left = self%nodes(i)%attribute_names(1:at)//self%nodes(i)%attribute_names(at+len_trim(name)+2:)
+   call move_alloc(from=left, to=self%nodes(i)%attribute_names)
    call self%mark_changed(i)
    contains
       logical function is_named()
