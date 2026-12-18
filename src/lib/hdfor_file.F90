@@ -83,6 +83,7 @@ type :: hdf5_file
       procedure, pass(self) :: link_target !< Return the path a soft link stands for.
       procedure, pass(self) :: extend  !< Make a declared dataset that grows larger.
       procedure, pass(self) :: dims    !< Return the dimensions of a dataset or of an attribute.
+      procedure, pass(self) :: chunk_dims !< Return the dimensions of a chunk of a dataset.
       procedure, pass(self) :: flush   !< Make what was written so far readable.
       procedure, pass(self) :: has     !< Return true if there is an object at a path.
       procedure, pass(self) :: kind_of !< Return what an object is.
@@ -747,7 +748,7 @@ contains
    call conclude(failure, error)
    endsubroutine create
 
-   subroutine declare(self, path, mold, dims, error, owner, compression, max_dims, unsigned, shared)
+   subroutine declare(self, path, mold, dims, error, owner, compression, max_dims, unsigned, shared, chunk_dims)
    !< Add a dataset whose data are written later by `write`, by the rank `owner` (0 by default). Its kind is that of `mold`, its
    !< dimensions `dims`, the fastest first. In a file written by several ranks every rank declares every dataset, in the same
    !< order and with the same arguments; then the owner alone writes the data, when it likes, and no copy of them is kept.
@@ -763,6 +764,8 @@ contains
                                                           !< `HDF5_UNLIMITED`, without limit; the others as `dims`.
    logical,          intent(in),  optional :: unsigned    !< Integers written unsigned, their bits as they are (VTKHDF).
    logical,          intent(in),  optional :: shared      !< Every rank writes its part, through the handle, together; no owner.
+   integer(I8P),     intent(in),  optional :: chunk_dims(:) !< The dimensions of a chunk, the fastest first: those before one
+                                                          !< whole, that one divided, those after it of one element.
    type(hdf5_error)                        :: failure     !< The error, local var.
    type(element_type)                      :: element     !< What an element is.
    integer(I4P)                            :: owner_      !< The rank that writes its data, local var.
@@ -816,7 +819,8 @@ contains
       if (shared_text()) call failure%set(HDF5_ERROR_UNSUPPORTED, trim(path)//': text is not shared yet: declare it with '// &
                                           'an owner')
    endif
-   if (.not.failure%failed()) call self%writer%declare(path, element, shape_of(dims), owner_, failure, compression, max_dims)
+   if (.not.failure%failed()) call self%writer%declare(path, element, shape_of(dims), owner_, failure, compression, max_dims, &
+                                                       chunk_dims)
    call conclude(failure, error)
    contains
       function shared_text()
@@ -1680,6 +1684,27 @@ contains
    endif
    call conclude(failure, error)
    endsubroutine dims
+
+   subroutine chunk_dims(self, path, list, error)
+   !< Return the dimensions of a chunk of a dataset, the fastest first; none for a dataset that is not in chunks.
+   class(hdf5_file),          intent(inout)         :: self    !< The file.
+   character(*),              intent(in)            :: path    !< Path of the dataset.
+   integer(I8P), allocatable, intent(out)           :: list(:) !< The dimensions of a chunk.
+   type(hdf5_error),          intent(out), optional :: error   !< The error.
+   type(data_source)                                :: source  !< The data.
+   type(hdf5_error)                                 :: failure !< The error, local var.
+   integer(I4P)                                     :: first   !< The first dimension of the dataset in the chunk.
+
+   call self%prepare(path, '', -1_I4P, source, failure)
+   if (failure%failed() .or. source%layout /= 2_I4P) then
+      allocate(list(0))
+   else
+      first = 1_I4P
+      if (source%chunks%is_text) first = 2_I4P ! the characters of a text are a dimension of its chunks
+      list = source%chunks%dims(first:first+source%shape%rank-1_I4P)
+   endif
+   call conclude(failure, error)
+   endsubroutine chunk_dims
 
    subroutine file_attribute_names(self, path, list, error)
    !< Return the names of the attributes of an object, sorted.

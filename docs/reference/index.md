@@ -27,7 +27,7 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | `write(path, x, attribute, compression, error, unsigned)` | writing | writes a dataset, or an attribute; integers unsigned with `unsigned=.true.` ([Unsigned integers](/guide/writing#unsigned-integers)); text of variable length with `variable=.true.`, in UTF-8 with `encoding='utf-8'` ([Text](/guide/writing#text)) |
 | `create_group(path, error, track_order)` | writing | creates a group and those above it; with `track_order=.true.`, the group keeps the order its links are made in ([The order of creation](/guide/writing#the-order-of-creation)) |
 | `abandon(error)` | writing | gives the file up: the next `flush` or `close` fails, on every rank, and the file has no superblock ([Parallel files](/guide/parallel#errors)) |
-| `declare(path, mold, dims, error, owner, compression, max_dims, unsigned, shared)` | writing | adds a dataset of the kind of `mold` (a number, or a text whose length is that of the texts) whose data `write` puts later; with `max_dims` (the last dimension up to it, or `HDF5_UNLIMITED`) it grows; see [Declaring a dataset](/guide/writing#declaring-a-dataset-before-its-data) |
+| `declare(path, mold, dims, error, owner, compression, max_dims, unsigned, shared, chunk_dims)` | writing | adds a dataset of the kind of `mold` (a number, or a text whose length is that of the texts) whose data `write` puts later; with `max_dims` (the last dimension up to it, or `HDF5_UNLIMITED`) it grows; `chunk_dims` divides it in the chunks asked; see [Declaring a dataset](/guide/writing#declaring-a-dataset-before-its-data) |
 | `dataset(path, error)` | reading, writing | the handle of a dataset, `type(hdf5_dataset)`: its parts are read or written through it; in a file being written, a dataset declared ([Parts of a dataset](/guide/writing#parts-of-a-dataset)) |
 | `write(d, x, error, start, count, stride)` | writing | writes a box of a declared dataset through its handle `d`; of a shared dataset, every rank together ([Shared datasets](/guide/parallel#shared-datasets)) |
 | `append(d, x, error, start)` | writing | appends to a dataset that grows: a slice, or as many as the last dimension of `x` ([Datasets that grow](/guide/writing#datasets-that-grow)); of a shared dataset, every rank its part, at `start` ([Shared datasets](/guide/parallel#shared-datasets)) |
@@ -42,6 +42,7 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | `names(path, list, error, order)` | reading, writing | the names of what a group holds, sorted; `order='creation'`: in the order they were made, if the group keeps it |
 | `attribute_names(path, list, error)` | reading, writing | the names of the attributes of an object, sorted |
 | `dims(path, list, attribute, error)` | reading, writing | the dimensions, the fastest first |
+| `chunk_dims(path, list, error)` | reading, writing | the dimensions of a chunk, the fastest first; none for a dataset in one piece |
 | `has(path, attribute)` | reading, writing | true if it is there |
 | `kind_of(path, attribute)` | reading, writing | `group`, `R8P`, `R4P`, `I8P`, `I4P`, `I2P`, `I1P`, `text`, the name of what is not read, or blank |
 

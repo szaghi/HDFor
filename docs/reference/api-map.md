@@ -399,8 +399,8 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pget_class_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `h5pcopy_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `h5pclose_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
-| `h5pset_chunk_f` | — | none | HDFor chooses the chunks: about 1 MB, 64 kB for a dataset that grows; the reader takes any |
-| `h5pget_chunk_f` | — | none | HDFor chooses the chunks: about 1 MB, 64 kB for a dataset that grows; the reader takes any |
+| `h5pset_chunk_f` | `f%declare(path, mold, dims, chunk_dims=)` | today | the dimensions before one whole, that one divided, those after it of one element (HDFor's layout); by default HDFor chooses: about 1 MB, 64 kB for a dataset that grows |
+| `h5pget_chunk_f` | `f%chunk_dims(path, list)` | today | none for a dataset in one piece |
 | `h5pset_deflate_f` | `f%write(path, x, compression=level)` | today | shuffle, deflate and Fletcher-32 together |
 | `h5pget_version_f` | `layout=` of `create` | step 4.5 | the format's versions and sizes, chosen per file |
 | `h5pset_userblock_f` | — | none | a user block before the superblock: no reader of HDFor's users writes one |
@@ -430,7 +430,7 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pset_gc_references_f` | — | none | no library state: nothing to start, stop, collect or tune |
 | `h5pget_gc_references_f` | — | none | no library state: nothing to start, stop, collect or tune |
 | `h5pset_layout_f` | — | none | HDFor chooses the chunks: about 1 MB, 64 kB for a dataset that grows; the reader takes any |
-| `h5pget_layout_f` | — | none | HDFor chooses the chunks: about 1 MB, 64 kB for a dataset that grows; the reader takes any |
+| `h5pget_layout_f` | `f%chunk_dims(path, list)` | today | in chunks if it has some, in one piece (or compact) if not |
 | `h5pset_filter_f` | `compression=`, `filters=` | step 4.3 | the filters HDFor has, chosen by keyword; `f%compression(d)` |
 | `h5pget_nfilters_f` | `compression=`, `filters=` | step 4.3 | the filters HDFor has, chosen by keyword; `f%compression(d)` |
 | `h5pget_filter_f` | `compression=`, `filters=` | step 4.3 | the filters HDFor has, chosen by keyword; `f%compression(d)` |
@@ -745,7 +745,7 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 | `H5Awrite` | `f%write(path, x, attribute=name)` | today |  |
 | `H5Dclose` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
 | `H5Dcreate2` | `f%write(path, x)`; `f%declare(path, mold, dims)` | today |  |
-| `H5Dget_create_plist` | — | step 2.8 | the chunk shape VTKFortran asks: the port drops it or keeps it as metadata of its own |
+| `H5Dget_create_plist` | `f%chunk_dims(path, list)` | today | VTKFortran reads it for the chunk shape |
 | `H5Dget_space` | `f%dims(path)` | today |  |
 | `H5Dget_type` | `f%kind_of(path)` | today |  |
 | `H5Dopen2` | `d = f%dataset(path)` | today |  |
@@ -769,9 +769,9 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 | `H5P_CLS_GROUP_CREATE_ID_g` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `H5Pclose` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `H5Pcreate` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
-| `H5Pget_chunk` | — | step 2.8 | as `H5Dget_create_plist` |
-| `H5Pget_layout` | — | step 2.8 | as `H5Dget_create_plist` |
-| `H5Pset_chunk` | — | none | HDFor chooses the chunks: about 1 MB, 64 kB for a dataset that grows; the reader takes any |
+| `H5Pget_chunk` | `f%chunk_dims(path, list)` | today |  |
+| `H5Pget_layout` | `f%chunk_dims(path, list)` | today | none: not in chunks |
+| `H5Pset_chunk` | `f%declare(path, mold, dims, chunk_dims=)` | today | rows of whole other dimensions, as `chunk_bytes` asks |
 | `H5Pset_deflate` | `f%write(path, x, compression=level)` | today |  |
 | `H5Pset_link_creation_order` | `f%create_group(path, track_order=.true.)` | today | for one group (VTKHDF's assemblies); every group of the file: `f%create(name, track_order=.true.)` |
 | `H5Sclose` | — | none | a dataspace is the shape of the Fortran array, or `dims=`; HDFor has no dataspace object |

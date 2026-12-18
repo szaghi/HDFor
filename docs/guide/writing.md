@@ -83,6 +83,16 @@ length known only at run time goes through a variable, `mold = repeat(' ', lengt
 length)` written in the call the length 1 (szaghi/HDFor#3). A dataset declared with `compression=` keeps its
 chunks, compressed, until `flush` or `close`; it must be written by then. A dataset declared and never written reads as zeros.
 
+HDFor chooses the chunks of a dataset (about 1 MB, 64 kB for one that grows); `chunk_dims=` asks for others, the fastest
+first, as HDFor lays them out: the dimensions before one whole, that one divided, those after it of one element. Rows of
+points, as VTKHDF's `chunk_bytes` asks, are such chunks; another layout is refused (`HDF5_ERROR_UNSUPPORTED`). A dataset
+asked chunks goes in chunks, compressed or not; `chunk_dims(path, list)` reads them back, none for a dataset in one piece.
+
+```fortran
+call f%declare('/Points', 0._R8P, [3_I8P, 0_I8P], error, max_dims=[3_I8P, HDF5_UNLIMITED], chunk_dims=[3_I8P, 4096_I8P])
+call f%chunk_dims('/Points', chunks, error)   ! [3, 4096]
+```
+
 It is how the ranks of an MPI program write [one file together](./parallel): every rank declares every dataset, in the same
 order and with the same arguments, and the rank named by `owner=` writes its data.
 

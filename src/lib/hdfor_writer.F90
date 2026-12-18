@@ -927,9 +927,10 @@ contains
    endif
    endsubroutine check_compression
 
-   subroutine start_chunks(self, path, element, shape_, level, i, plan, error, grows)
+   subroutine start_chunks(self, path, element, shape_, level, i, plan, error, grows, chunks)
    !< Add a dataset in chunks, and divide it. One that grows is divided as if it had already grown: its chunks take as many
-   !< elements of the last dimension as their size allows, not only those it has now.
+   !< elements of the last dimension as their size allows, not only those it has now. With `chunks`, as they say: the
+   !< dimensions before one whole, that one divided, those after it of one element (HDFor's layout; another is refused).
    class(hdf5_writer), intent(inout)        :: self    !< The file.
    character(*),       intent(in)           :: path    !< Path of the dataset.
    type(element_type), intent(in)           :: element !< What an element is.
@@ -939,6 +940,7 @@ contains
    type(chunk_plan),   intent(out)          :: plan    !< How it is divided.
    type(hdf5_error),   intent(inout)        :: error   !< The error.
    logical,            intent(in), optional :: grows   !< It grows, along its last dimension.
+   integer(I8P),       intent(in), optional :: chunks(:) !< The dimensions of a chunk, asked.
    integer(I8P)                             :: most    !< Most elements of a chunk.
    integer(I8P)                             :: along   !< Elements of a dimension, as far as the chunks go.
    integer(I4P)                             :: k       !< Counter.
@@ -946,19 +948,33 @@ contains
 
    grows_ = .false.
    if (present(grows)) grows_ = grows
+   if (present(chunks)) call check_chunks(error)
+   if (error%failed()) return
    call self%add_dataset(path, element, shape_, i, error)
    if (error%failed()) return
    if (level > 0_I4P) call encode_filters(self%nodes(i)%filters, element%n, level)
    plan%rank = shape_%rank
-   most = max(1_I8P, merge(GROWING_CHUNK_BYTES, CHUNK_BYTES, grows_) / element%n)
-   do k = 1_I4P, plan%rank
-      plan%split = k
-      along = shape_%dims(k)
-      if (grows_ .and. k == plan%rank) along = ishft(huge(1_I8P), -1)
-      plan%dims(k) = max(1_I8P, min(along, most / plan%row))
-      if (plan%dims(k) < along .or. k == plan%rank) exit
-      plan%row = plan%row * shape_%dims(k)
-   enddo
+   if (present(chunks)) then ! as asked: the dimension divided is the last one of more than one element, or the first
+      plan%split = 1_I4P
+      do k = plan%rank, 1_I4P, -1_I4P
+         if (chunks(k) > 1_I8P) then
+            plan%split = k
+            exit
+         endif
+      enddo
+      plan%dims(1:plan%rank) = chunks
+      plan%row = product(shape_%dims(1:plan%split-1))
+   else
+      most = max(1_I8P, merge(GROWING_CHUNK_BYTES, CHUNK_BYTES, grows_) / element%n)
+      do k = 1_I4P, plan%rank
+         plan%split = k
+         along = shape_%dims(k)
+         if (grows_ .and. k == plan%rank) along = ishft(huge(1_I8P), -1)
+         plan%dims(k) = max(1_I8P, min(along, most / plan%row))
+         if (plan%dims(k) < along .or. k == plan%rank) exit
+         plan%row = plan%row * shape_%dims(k)
+      enddo
+   endif
    k = plan%split
    plan%elements = plan%row * plan%dims(k)
    call count_chunks(plan, shape_)
@@ -966,6 +982,37 @@ contains
    plan%address = UNDEFINED_ADDRESS
    plan%bytes = 0_I8P
    plan%mask = 0_I8P
+   contains
+      subroutine check_chunks(error)
+      !< Check the chunks asked: of the rank of the dataset, of one element at least, laid out as HDFor lays them out.
+      type(hdf5_error), intent(inout) :: error !< The error.
+      integer(I4P)                    :: d     !< The dimension divided.
+      integer(I4P)                    :: r     !< Rank.
+
+      r = shape_%rank
+      if (size(chunks) /= r .or. r < 1_I4P) then
+         call error%set(HDF5_ERROR_ARGUMENT, trim(path)//': chunk_dims has '//text_of(size(chunks, kind=I8P))// &
+                        ' entries for a dataset of rank '//text_of(int(r, I8P)))
+         return
+      endif
+      if (any(chunks < 1_I8P)) then
+         call error%set(HDF5_ERROR_ARGUMENT, trim(path)//': a chunk has one element at least along each dimension')
+         return
+      endif
+      d = 1_I4P
+      do k = r, 1_I4P, -1_I4P
+         if (chunks(k) > 1_I8P) then
+            d = k
+            exit
+         endif
+      enddo
+      if (any(chunks(1:d-1) /= shape_%dims(1:d-1))) then
+         call error%set(HDF5_ERROR_UNSUPPORTED, trim(path)//': chunks are the dimensions before one whole, that one '// &
+                        'divided, those after it of one element')
+      elseif (chunks(d) > shape_%dims(d) .and. .not.(grows_ .and. d == r)) then
+         call error%set(HDF5_ERROR_ARGUMENT, trim(path)//': a chunk larger than the dataset')
+      endif
+      endsubroutine check_chunks
    endsubroutine start_chunks
 
    pure subroutine count_chunks(plan, shape_)
@@ -1208,7 +1255,7 @@ contains
 
    ! the metadata
    ! datasets declared, and the ranks
-   subroutine declare(self, path, element, shape_, owner, error, compression, most)
+   subroutine declare(self, path, element, shape_, owner, error, compression, most, chunks)
    !< Add a dataset whose data are written later, by the rank `owner`. In a file written by several ranks, every rank declares
    !< every dataset, in the same order and with the same arguments: each rank then knows where every dataset goes. With `most`,
    !< the dataset grows: its last dimension, up to `most` of it, or without limit if that is `UNDEFINED_ADDRESS`; it goes in
@@ -1221,6 +1268,7 @@ contains
    type(hdf5_error),   intent(inout)        :: error       !< The error.
    integer(I4P),       intent(in), optional :: compression !< Level of compression, 0 (none) to 9.
    integer(I8P),       intent(in), optional :: most(:)     !< What the dimensions can grow to: the last one only.
+   integer(I8P),       intent(in), optional :: chunks(:)   !< The dimensions of a chunk, asked; it goes in chunks then.
    type(chunk_plan)                         :: plan        !< How it is divided, if it goes in chunks.
    type(byte_writer)                        :: record      !< What is declared, for the hash.
    type(data_shape)                         :: grown       !< Its shape, with what it can grow to.
@@ -1262,10 +1310,10 @@ contains
       self%is_broken = .true.
       return
    endif
-   if (is_chunked(shape_, compression) .or. grown%has_most) then
+   if (is_chunked(shape_, compression) .or. grown%has_most .or. present(chunks)) then
       level = 0_I4P
       if (present(compression)) level = compression
-      call self%start_chunks(path, element, grown, level, i, plan, error, grows=grown%has_most)
+      call self%start_chunks(path, element, grown, level, i, plan, error, grows=grown%has_most, chunks=chunks)
       if (error%failed()) then
          self%is_broken = .true.
          return
@@ -1299,6 +1347,11 @@ contains
    call record%put(int(owner, I8P), 4)
    if (present(compression)) call record%put(int(compression, I8P), 1)
    if (grown%has_most) call record%put(grown%most(grown%rank), 8)
+   if (present(chunks)) then
+      do i = 1_I4P, size(chunks, kind=I4P)
+         call record%put(chunks(i), 8)
+      enddo
+   endif
    call self%note(record)
    endsubroutine declare
 
