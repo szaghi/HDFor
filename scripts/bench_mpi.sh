@@ -16,6 +16,7 @@
 #   THRESHOLD     bytes (default 1)
 #   HINTS         MPI-IO hints for both writers, key=value,key=value (default -: none)
 #   GATHER        bytes: HDFor holds a rank's adjacent writes up to them and writes them as one (default 0: none)
+#   ORDER         in-turn: HDFor writes each block once declared, the ranks together (as the library's creates make it)
 #   LAUNCH        the launcher (default "mpirun -np $NP"; in a Slurm job "srun --mpi=pmix")
 #   DIRECTORY     where the files go (default build/bench_mpi)
 set -euo pipefail
@@ -47,7 +48,7 @@ for directory in "$@"; do
   for blocks in ${SIZES:-35 280 1050}; do
     # shellcheck disable=SC2086
     line=$(${LAUNCH:-mpirun -np ${NP:-7}} "$out/hdfor_bench_mpi" "$directory" "$blocks" "${REPETITIONS:-21}" "${CELLS:-38}" \
-           "${ALIGN:-0}" "${THRESHOLD:-1}" "${HINTS:--}" "${GATHER:-0}")
+           "${ALIGN:-0}" "${THRESHOLD:-1}" "${HINTS:--}" "${GATHER:-0}" "${ORDER:-all}")
     echo "  $line"
     awk -v limit="${LIMIT:-10}" '{ exit !($(NF-1) <= limit) }' <<< "$line" || status=1
   done

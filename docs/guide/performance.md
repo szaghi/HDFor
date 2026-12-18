@@ -115,6 +115,24 @@ On one disk, alignment and hints change little: the page cache takes the writes 
 HDFor's time at 615 MB: 5 writes of a block become one. `scripts/bench_mpi.slurm` runs the same on a cluster, in a Slurm
 job.
 
+On a cluster, 64 ranks of two nodes writing on NFS 4 (medooza's `/ifs`, an Isilon), Open MPI 5.0.11 (OMPIO), 140 and 560 MB
+with the same blocks, medians of 11, 2026-12-18 (job 1374386); HDFor is **slower** than the library:
+
+| Options | 140 MB | 560 MB |
+|---|---|---|
+| none | 3.57 s, +103 % | 30.2 s, +521 % |
+| hints | 3.43 s, +102 % | 11.5 s, +96 % |
+| aligned | 3.63 s, +36 % | 10.6 s, +126 % |
+| aligned, hints | 3.19 s, +114 % | 10.2 s, +135 % |
+| aligned, hints, gathered | 3.26 s, +170 % | 10.4 s, +141 % |
+
+The options do not move HDFor's time there. The writes take as long as the library's (they go to the nodes' memory); the
+difference is in `MPI_File_close`, which on NFS sends to the server what each node holds: 1.6 to 4.1 s for HDFor, against
+about 1.2 s for the library's whole `close`. With 32 ranks of one node, or one rank on each of two, HDFor is level with the
+library or faster (+4 %, -62 %, 140 MB, 3 repetitions). Why the close of HDFor's file costs more on two NFS clients is not
+known yet: not the small writes of rank 0, not pages shared by the two nodes (aligned, the same), not the number of writes
+(gathered, the same), not their order. The investigation goes on in [szaghi/HDFor#4](https://github.com/szaghi/HDFor/issues/4).
+
 ## Do it again
 
 ```bash

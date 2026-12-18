@@ -2,13 +2,16 @@
 program hdfor_bench_mpi
 !< HDFor benchmark: one file written by all the ranks, by HDFor and by parallel HDF5, in turn.
 !<
-!< Usage: mpirun -np RANKS hdfor_bench_mpi DIRECTORY BLOCKS REPETITIONS [CELLS [ALIGN [THRESHOLD [HINTS [GATHER]]]]]
+!< Usage: mpirun -np RANKS hdfor_bench_mpi DIRECTORY BLOCKS REPETITIONS [CELLS [ALIGN [THRESHOLD [HINTS [GATHER [ORDER]]]]]]
 !<
 !< ALIGN and THRESHOLD, bytes (0 and 1 unless told): the data of at least THRESHOLD bytes start at a multiple of ALIGN, for
 !< both (HDFor: `mpi_store(comm, align=, threshold=)`; the library: `h5pset_alignment_f`). HINTS: `key=value,key=value`, an
 !< MPI info object given to both (`mpi_store(comm, info=)`, `h5pset_fapl_mpio_f`); `-` for none. GATHER, bytes (0 unless told):
 !< HDFor holds a rank's writes that follow one another up to them and writes them as one (`mpi_store(comm, gather=)`); the
-!< library has nothing alike.
+!< library has nothing alike. ORDER `in-turn`: HDFor writes each block as soon as it is declared, the ranks together after it (a
+!< barrier), in the order the library's collective creates impose on it; `all` (the default): every dataset declared first,
+!< then every owner writes its blocks at once. A second line gives the phases of the last write of each, the slowest rank:
+!< create, declare, write, close (the library's creates are in its writes, and HDFor's declarations when in turn).
 !<
 !< A block is 5 datasets of CELLS^3 reals of 8 bytes (38 unless told), owned by one rank, in turn. Both write the same file in the
 !< same way: every rank creates every dataset (HDFor: `declare`; the library: `h5dcreate_f`, collective), the owner writes it
@@ -33,6 +36,9 @@ integer                   :: threshold = 1  !< Smallest data aligned, bytes.
 type(MPI_Info)            :: info           !< Hints.
 character(512)            :: hints = '-'    !< Hints, as given.
 integer                   :: gather = 0     !< Writes of a rank held up to these bytes, HDFor only.
+logical                   :: in_turn = .false. !< HDFor writes block after block, the ranks together.
+real(R8P)                 :: phase(4,2) = 0._R8P !< Times of the last write, the slowest rank: create, declare, write, close;
+                                                  !< HDFor, the library (declare and write together for it).
 integer(I4P)              :: blocks         !< Blocks of a file.
 integer(I4P)              :: repetitions    !< Repetitions.
 integer(I4P)              :: r              !< Counter.
@@ -65,6 +71,8 @@ call get_command_argument(7, argument)
 if (argument /= '') hints = argument
 call get_command_argument(8, argument)
 if (argument /= '') read(argument, *) gather
+call get_command_argument(9, argument)
+in_turn = argument == 'in-turn'
 info = MPI_INFO_NULL
 if (hints /= '-') call make_info(trim(hints))
 allocate(x(N,N,N,FIELDS,max(1, owned(me))), seconds(repetitions,2))
@@ -80,9 +88,12 @@ enddo
 call h5close_f(error)
 megabytes = real(N, R8P)**3 * real(FIELDS * blocks, R8P) * 8.e-6_R8P
 if (me == 0) print '(A,I0,A,F8.1,A,2F10.4,A,2F10.4,A,F7.1,A)', 'write, ', ranks, ' ranks, ', megabytes, &
-   ' MB, align '//trim(text(align))//' from '//trim(text(threshold))//', hints '//trim(hints)//', gather '//trim(text(gather))//'; HDFor median, min', &
+   ' MB, align '//trim(text(align))//' from '//trim(text(threshold))//', hints '//trim(hints)//', gather '//trim(text(gather))//trim(merge(', in turn', '         ', in_turn))//'; HDFor median, min', &
    median(seconds(:,1)), minval(seconds(:,1)), '; library', median(seconds(:,2)), minval(seconds(:,2)), '; median ', &
    100._R8P * (median(seconds(:,1)) / median(seconds(:,2)) - 1._R8P), ' %'
+call MPI_Allreduce(MPI_IN_PLACE, phase, 8, MPI_DOUBLE_PRECISION, MPI_MAX, MPI_COMM_WORLD)
+if (me == 0) print '(A,4F9.4,A,4F9.4)', '  phases of the last write, the slowest rank (create, declare, write, close): HDFor', &
+                   phase(:,1), '; library', phase(:,2)
 if (hints /= '-') call MPI_Info_free(info)
 call MPI_Finalize
 contains
@@ -151,14 +162,43 @@ contains
    type(hdf5_file)          :: f        !< The file.
    type(hdf5_error)         :: failure  !< The error.
    integer(I4P)             :: b, v, k  !< Counters.
+   real(R8P)                :: t        !< A time.
 
+   t = MPI_Wtime()
    call f%create(filename, failure, store=mpi_store(MPI_COMM_WORLD%MPI_VAL, info=info%MPI_VAL, align=align, &
                                                     threshold=threshold, gather=gather))
+   if (in_turn) then
+      phase(1,1) = MPI_Wtime() - t
+      t = MPI_Wtime()
+      k = 0
+      do b = 1, blocks
+         do v = 1, FIELDS
+            call f%declare(name_of(b, v), 0._R8P, [int(N, I8P), int(N, I8P), int(N, I8P)], failure, owner=mod(b - 1, ranks))
+         enddo
+         if (mod(b - 1, ranks) == me) then
+            k = k + 1
+            do v = 1, FIELDS
+               call f%write(name_of(b, v), x(:,:,:,v,k), failure)
+            enddo
+         endif
+         call MPI_Barrier(MPI_COMM_WORLD)
+      enddo
+      phase(3,1) = MPI_Wtime() - t ! declared and written together, as the library
+      t = MPI_Wtime()
+      call f%close(failure)
+      phase(4,1) = MPI_Wtime() - t
+      if (failure%failed()) error stop 'hdfor_bench_mpi: HDFor failed: '//trim(failure%message)
+      return
+   endif
+   phase(1,1) = MPI_Wtime() - t
+   t = MPI_Wtime()
    do b = 1, blocks
       do v = 1, FIELDS
          call f%declare(name_of(b, v), 0._R8P, [int(N, I8P), int(N, I8P), int(N, I8P)], failure, owner=mod(b - 1, ranks))
       enddo
    enddo
+   phase(2,1) = MPI_Wtime() - t
+   t = MPI_Wtime()
    k = 0
    do b = me + 1, blocks, ranks
       k = k + 1
@@ -166,7 +206,10 @@ contains
          call f%write(name_of(b, v), x(:,:,:,v,k), failure)
       enddo
    enddo
+   phase(3,1) = MPI_Wtime() - t
+   t = MPI_Wtime()
    call f%close(failure)
+   phase(4,1) = MPI_Wtime() - t
    if (failure%failed()) error stop 'hdfor_bench_mpi: HDFor failed: '//trim(failure%message)
    endsubroutine hdfor_write
 
@@ -176,13 +219,17 @@ contains
    integer(HID_T)           :: file, fapl, space, dset !< Identifiers.
    integer(HSIZE_T)         :: dims(3)  !< Dimensions.
    integer(I4P)             :: b, v, k  !< Counters.
+   real(R8P)                :: t        !< A time.
 
    dims = int(N, HSIZE_T)
+   t = MPI_Wtime()
    call h5pcreate_f(H5P_FILE_ACCESS_F, fapl, error)
    call h5pset_fapl_mpio_f(fapl, MPI_COMM_WORLD, info, error)
    if (align > 0) call h5pset_alignment_f(fapl, int(threshold, HSIZE_T), int(align, HSIZE_T), error)
    call h5fcreate_f(filename, H5F_ACC_TRUNC_F, file, error, access_prp=fapl)
    call h5pclose_f(fapl, error)
+   phase(1,2) = MPI_Wtime() - t
+   t = MPI_Wtime()
    k = 0
    do b = 1, blocks
       if (mod(b - 1, ranks) == me) k = k + 1
@@ -194,7 +241,10 @@ contains
          call h5sclose_f(space, error)
       enddo
    enddo
+   phase(3,2) = MPI_Wtime() - t
+   t = MPI_Wtime()
    call h5fclose_f(file, error)
+   phase(4,2) = MPI_Wtime() - t
    endsubroutine library_write
 
    function median(t) result(m)

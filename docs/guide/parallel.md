@@ -139,6 +139,18 @@ call f%create('run.h5', error, store=mpi_store(comm, info=info%MPI_VAL, align=10
 Every rank gives the same alignment; an alignment below 0, or one that differs on a rank, is an error on every rank at
 `create` or `open`. Without the options the file is the same, byte for byte.
 
+### On NFS
+
+NFS is not a parallel file system, and Open MPI's MPI-IO (OMPIO) is careful with it, for HDFor and the HDF5 library alike.
+Measured on an NFS 4 server (Isilon), 64 ranks of two nodes, Open MPI 5.0.11:
+
+- OMPIO locks every write on NFS (`fs_ufs_lock_algorithm` 0): 1.1 GB took more than 14 minutes. The ranks of a file of
+  HDFor write bytes of their own, so `export OMPI_MCA_fs_ufs_lock_algorithm=1` (never lock) is safe.
+- Every `MPI_File_open` opens a shared file pointer, which neither writer uses; on ranks of several nodes it locks a file
+  next to the data (`sharedfp/lockedfile`), and once waited 13 minutes there. `export OMPI_MCA_sharedfp=individual` takes
+  no lock.
+- ROMIO (`OMPI_MCA_io=romio341`) locks around its writes on NFS: 140 MB did not finish in 20 minutes.
+
 ## What is checked
 
 `src/tests_mpi/hdfor_test_mpi_owned.F90`, on 1, 2 and 7 ranks with gfortran and Open MPI, nvfortran and its MPI, ifx and
