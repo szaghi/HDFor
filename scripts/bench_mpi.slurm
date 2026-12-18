@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# HDFor against parallel HDF5 on a cluster: scripts/bench_mpi.sh in a Slurm job, with and without the file system's
+# options (szaghi/HDFor#4 step 5.3): hints, alignment, both. The build is done in the job, on the compute node.
+#
+# Usage, from the root of a copy of HDFor whose src/third_party is filled (fobis fetch):
+#   sbatch [-p PARTITION] [-N NODES --ntasks-per-node=N] scripts/bench_mpi.slurm DIRECTORY
+#
+#   DIRECTORY     where the files go: on the file system to measure (default: build/bench_mpi_slurm)
+#   TOOLCHAIN     a script to source for the compiler and MPI (default: medooza's gfortran 16.2 and Open MPI 5.0.11)
+#   HDF5_ROOT     parallel HDF5 built by them (default: medooza's, for ADAM)
+#   VARIANTS      "ALIGN:THRESHOLD:HINTS:GATHER ..." (default: none; hints; 1 MiB from 64 kB; both; both and 4 MiB gathered)
+#   SIZES, CELLS, REPETITIONS, LIMIT, FAMILY: as for scripts/bench_mpi.sh (defaults here: "512 2048", 38, 11, 10)
+#   LOCKING       Open MPI's OMPIO on NFS: how it locks the file (fs_ufs_lock_algorithm; default 1, never: the ranks write
+#                 bytes of their own). Its default (0) locks every write on NFS: on medooza's NFS 4, 64 ranks of two nodes
+#                 wrote 1.1 GB in more than 14 minutes so, both writers alike (job 1374325).
+#
+#SBATCH -J hdfor-bench-mpi
+#SBATCH -A iacroma
+#SBATCH -p prod-gn
+#SBATCH -N 2
+#SBATCH --ntasks-per-node=32
+#SBATCH --mem=64G
+#SBATCH -t 04:00:00
+#SBATCH -o bench_mpi-%j.out
+set -uo pipefail
+: "${TOOLCHAIN:=/ifs/hpc/home/szaghi/gnu/gnu.sh}"
+: "${HDF5_ROOT:=/home/szaghi/adam/lib/hdf5/develop/iac/gnu/16.2.0/openmpi-5.0.11}"
+# shellcheck disable=SC1090
+source "$TOOLCHAIN"
+export HDF5_ROOT
+export OMPI_MCA_coll_hcoll_enable=0 # the user-space Open MPI of medooza loads hcoll, which fails at MPI_Finalize there
+export OMPI_MCA_fs_ufs_lock_algorithm=${LOCKING:-1}
+hints=cb_buffer_size=16777216,cb_nodes=${SLURM_JOB_NUM_NODES:-1},romio_cb_write=enable,striping_unit=1048576
+: "${VARIANTS:=0:1:-:0 0:1:$hints:0 1048576:65536:-:0 1048576:65536:$hints:0 1048576:65536:$hints:4194304}"
+export SIZES=${SIZES:-512 2048} CELLS=${CELLS:-38} REPETITIONS=${REPETITIONS:-11} LIMIT=${LIMIT:-10}
+export LAUNCH="srun --mpi=pmix"
+directory=${1:-build/bench_mpi_slurm}
+mkdir -p "$directory"
+echo "job ${SLURM_JOB_ID:-}: $(hostname), ${SLURM_JOB_NUM_NODES:-1} nodes, ${SLURM_NTASKS:-?} ranks; $(git describe --always --dirty 2>/dev/null)"
+echo "file system of $directory: $(df -T "$directory" | awk 'NR==2 { print $2 }'); OMPIO locking $OMPI_MCA_fs_ufs_lock_algorithm"
+status=0
+for variant in $VARIANTS; do
+  IFS=: read -r ALIGN THRESHOLD HINTS GATHER <<< "$variant"
+  export ALIGN THRESHOLD HINTS GATHER
+  bash scripts/bench_mpi.sh "$directory" || status=1
+done
+echo "BENCH-DONE status $status"
+exit $status

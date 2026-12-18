@@ -94,6 +94,27 @@ now takes 1 MB, as VTKFortran asks. And a flush synced the file twice, before an
 keeps the superblock from leading to metadata not yet on the disk ([Parallel files](./parallel#flush-and-close)), and took
 the smallest series from +24 % to -10 %. Without `chunk_dims`, as VTKFortran gives them, HDFor chooses the same chunks.
 
+### Parallel file systems
+
+The same blocks with the options of the file system ([Parallel files](./parallel#the-file-system-hints-and-alignment)),
+given to both writers alike but gathering, which the library has not: MPI-IO hints (`cb_buffer_size=16777216`, `cb_nodes`,
+`romio_cb_write=enable`, `striping_unit=1048576`), the data of 64 kB or more aligned to 1 MiB, and HDFor gathering a rank's
+writes that follow one another up to 4 MiB. On the disk of one machine (ext4), 7 ranks, medians of 11, 2026-12-18; the times
+of HDFor, and how much it is slower (+) or faster (-) than the library with the same hints and alignment.
+
+| Options | 77 MB | 615 MB |
+|---|---|---|
+| none | 0.022 s, -12.7 % | 0.162 s, -23.8 % |
+| hints | 0.021 s, -21.6 % | 0.176 s, -12.5 % |
+| aligned | 0.023 s, -20.3 % | 0.163 s, -28.9 % |
+| aligned, hints | 0.023 s, -25.3 % | 0.176 s, -22.4 % |
+| aligned, hints, gathered | 0.021 s, -32.3 % | 0.144 s, -35.7 % |
+| gathered | 0.021 s, -22.4 % | 0.147 s, -26.9 % |
+
+On one disk, alignment and hints change little: the page cache takes the writes as they come. Gathering takes 9 % off
+HDFor's time at 615 MB: 5 writes of a block become one. `scripts/bench_mpi.slurm` runs the same on a cluster, in a Slurm
+job.
+
 ## Do it again
 
 ```bash
@@ -103,6 +124,9 @@ HDF5_ROOT=/opt/hdf5 bash scripts/bench.sh read
 CELLS=1 SIZES=20000 HDF5_ROOT=/opt/hdf5 bash scripts/bench.sh write
 bash scripts/bench_lookup.sh
 HDF5_ROOT=/path/to/parallel/hdf5 bash scripts/bench_mpi.sh /dev/shm build/bench_mpi   # NP=7 ranks
+ALIGN=1048576 THRESHOLD=65536 GATHER=4194304 HINTS=cb_buffer_size=16777216 \
+  HDF5_ROOT=/path/to/parallel/hdf5 bash scripts/bench_mpi.sh build/bench_mpi            # the file system's options
+sbatch scripts/bench_mpi.slurm /path/on/the/parallel/file/system                       # on a cluster, 2 x 32 ranks
 ```
 
 `HDF5_ROOT` is an HDF5 with its Fortran modules, built by the same compiler: the images of

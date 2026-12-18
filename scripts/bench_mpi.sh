@@ -12,6 +12,11 @@
 #   CELLS         cells of a block, each way (default 38)
 #   REPETITIONS   default 21
 #   LIMIT         largest median above the library's, per cent (default 10, szaghi/HDFor#4 G1); exit status 1 above it
+#   ALIGN         bytes: data of THRESHOLD bytes or more start at a multiple of them, both writers (default 0: none)
+#   THRESHOLD     bytes (default 1)
+#   HINTS         MPI-IO hints for both writers, key=value,key=value (default -: none)
+#   GATHER        bytes: HDFor holds a rank's adjacent writes up to them and writes them as one (default 0: none)
+#   LAUNCH        the launcher (default "mpirun -np $NP"; in a Slurm job "srun --mpi=pmix")
 #   DIRECTORY     where the files go (default build/bench_mpi)
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -40,7 +45,9 @@ status=0
 for directory in "$@"; do
   echo "$family, $directory:"
   for blocks in ${SIZES:-35 280 1050}; do
-    line=$(mpirun -np "${NP:-7}" "$out/hdfor_bench_mpi" "$directory" "$blocks" "${REPETITIONS:-21}" "${CELLS:-38}")
+    # shellcheck disable=SC2086
+    line=$(${LAUNCH:-mpirun -np ${NP:-7}} "$out/hdfor_bench_mpi" "$directory" "$blocks" "${REPETITIONS:-21}" "${CELLS:-38}" \
+           "${ALIGN:-0}" "${THRESHOLD:-1}" "${HINTS:--}" "${GATHER:-0}")
     echo "  $line"
     awk -v limit="${LIMIT:-10}" '{ exit !($(NF-1) <= limit) }' <<< "$line" || status=1
   done
