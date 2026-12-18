@@ -168,7 +168,10 @@ contains
       call source_bytes(context, source, i1, failure) ! read, but not compared: h5py trims it in its own way
       call failure%set(6_I4P, 'kind text')
    case default
-      call failure%set(6_I4P, 'kind '//trim(source%element%name))
+      ! read as stored, whatever the kind, but not compared: the index of its chunks and their checksums are checked
+      ! (scripts/fuzz.py)
+      call source_bytes(context, source, i1, failure)
+      if (.not.failure%failed()) call failure%set(6_I4P, 'kind '//trim(source%element%name))
    endselect
    if (.not.failure%failed()) done = done + n * source%element%n
    endsubroutine copy

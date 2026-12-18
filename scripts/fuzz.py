@@ -35,7 +35,7 @@ TOOL = ROOT / "exe-tools-debug" / "hdfor_tool_dump"
 SECONDS = 10
 MEMORY = 256 << 20
 SCRATCH = Path("/dev/shm") if Path("/dev/shm").is_dir() else ROOT / "build"
-KNOWN: dict[Path, tuple[bytes, list[tuple[int, int]], int]] = {}
+KNOWN: dict[Path, tuple[bytes, list[tuple[int, int]], int, bool]] = {}
 
 
 def read(path: Path, size: int) -> tuple[str, str]:
@@ -63,23 +63,26 @@ def read(path: Path, size: int) -> tuple[str, str]:
         return "too much memory", out
     if run.returncode not in (0, 1) or "ackward" in err or "Fortran runtime error" in err or "SIG" in err:
         return "crash", err[:600]
+    if run.returncode == 1:
+        out = "stopped\t" + out  # the whole file refused
     return ("refused" if run.returncode == 1 or "refused\t" in out else "read"), out
 
 
-def prepare(path: Path) -> tuple[bytes, list[tuple[int, int]], int]:
-    """Return the bytes of a file, its checksummed blocks and the refusals of the file as it is."""
+def prepare(path: Path) -> tuple[bytes, list[tuple[int, int]], int, bool]:
+    """Return the bytes of a file, its checksummed blocks, the refusals of the file as it is and if it stops the tool."""
     if path not in KNOWN:
         walker = walk.Walker(path)
         walker.only_contract = True
         walker.walk()
         blocks = [(address, size) for address, size, *_ in walker.blocks]
-        KNOWN[path] = (path.read_bytes(), blocks, read(path, path.stat().st_size)[1].count("refused\t"))
+        out = read(path, path.stat().st_size)[1]
+        KNOWN[path] = (path.read_bytes(), blocks, out.count("refused\t"), out.startswith("stopped\t"))
     return KNOWN[path]
 
 
 def damage(path: Path, number: int, seed: int) -> tuple[str, str]:
     """Damage a file, read it, and return the outcome and what was done."""
-    whole, blocks, refusals = prepare(path)
+    whole, blocks, refusals, stops = prepare(path)
     rng = random.Random(f"{seed} {path.name} {number}")
     data = bytearray(whole)
     sealed = bool(blocks) and number % 2 == 0
@@ -104,11 +107,10 @@ def damage(path: Path, number: int, seed: int) -> tuple[str, str]:
     broken = SCRATCH / f"hdfor_fuzz.{os.getpid()}.h5"
     broken.write_bytes(data)
     outcome, out = read(broken, len(whole))
-    if sealed and (
-        outcome == "read" or (outcome == "refused" and out.count("refused\t") == refusals and "amaged" not in out)
-    ):
+    same = out.count("refused\t") == refusals and out.startswith("stopped\t") == stops and "amaged" not in out
+    if sealed and (outcome == "read" or (outcome == "refused" and same)):
         outcome = "damage unseen"
-    if outcome == "refused" and out.count("refused\t") == refusals and "amaged" not in out:
+    if outcome == "refused" and same:
         outcome = "read"  # refused is only what is refused in the sound file
     if outcome not in ("read", "refused"):
         kept = ROOT / "build" / f"fuzz_{path.stem}_{number}.h5"
