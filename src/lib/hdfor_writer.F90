@@ -1505,11 +1505,13 @@ contains
    self%mark = lookup3(record%b, record%n)
    endsubroutine note
 
-   subroutine commit(self, error, closing)
-   !< Agree with the other ranks, place the chunks that wait, then write the metadata and the superblock. Every rank calls it.
+   subroutine commit(self, error, closing, image)
+   !< Agree with the other ranks, place the chunks that wait, then write the metadata and the superblock. Every rank calls it;
+   !< but for an image (a copy of the writer over an image store, on one rank): what a flush would write, for a read.
    class(hdf5_writer), intent(inout) :: self  !< The file.
    type(hdf5_error),   intent(inout)        :: error   !< The error.
    logical,            intent(in), optional :: closing !< The file is closed right after.
+   logical,            intent(in), optional :: image   !< An image: a dataset whose data are not written yet is no error.
    integer(I8P)                             :: b(4)    !< The bytes of the hash of what was declared.
    integer(I8P)                      :: s(8)  !< Their sums, and those of their squares, over the ranks.
    integer(I4P)                      :: k     !< Counter.
@@ -1531,7 +1533,7 @@ contains
       endif
    endif
    if (error%failed()) return
-   call self%settle(error)
+   call self%settle(error, image)
    call index_shared(self, error)
    call self%store%agree(error%failed(), error) ! the chunks are written by their owners: one may have failed alone
    if (error%failed()) return
@@ -1598,7 +1600,7 @@ contains
    if (failure%failed() .and. .not.error%failed()) error = failure
    endsubroutine shared_idle
 
-   subroutine settle(self, error)
+   subroutine settle(self, error, image)
    !< Place the chunks of the declared datasets that wait, in the order they were declared: every rank places them the same way,
    !< from the sizes that the owners give, and only the owner writes them. A chunk waits when it is complete and not yet in the
    !< file (several ranks), or when it is filled in part and changed since it last went to the file: then a copy goes, with zeros
@@ -1606,6 +1608,7 @@ contains
    !< index of the chunks of each such dataset is written again, after them.
    class(hdf5_writer), intent(inout) :: self     !< The file.
    type(hdf5_error),   intent(inout) :: error    !< The error.
+   logical, intent(in), optional     :: image    !< An image: a dataset whose data are not written yet is no error.
    integer(I8P), allocatable         :: sizes(:) !< Bytes, then filters left out, of every chunk; then 1 if the dataset has data.
    integer(I1P), allocatable         :: packed(:) !< Room for a chunk compressed.
    integer(I1P), allocatable         :: raw(:)   !< A chunk filled in part.
@@ -1658,7 +1661,7 @@ contains
    do i = 1_I4P, self%nodes_number
       if (.not.waits(i)) cycle
       associate(node => self%nodes(i))
-         if (.not.node%grows .and. sizes(2_I8P*total+d+1_I8P) == 0_I8P) then
+         if (.not.node%grows .and. sizes(2_I8P*total+d+1_I8P) == 0_I8P .and. .not.is_image()) then
             call error%set(HDF5_ERROR_STATE, 'the data of '//node%name//', declared compressed, are not written: '// &
                            'they must be before the file is flushed or closed')
             return
@@ -1697,6 +1700,14 @@ contains
 
       waits = self%nodes(j)%is_declared .and. allocated(self%nodes(j)%held)
       endfunction waits
+
+      pure function is_image()
+      !< Return true if the commit is an image.
+      logical :: is_image !< It is.
+
+      is_image = .false.
+      if (present(image)) is_image = image
+      endfunction is_image
    endsubroutine settle
    subroutine finish(self, error, closing)
    !< Write the metadata after the data, then the superblock.

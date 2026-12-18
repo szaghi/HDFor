@@ -25,6 +25,7 @@ use hdfor_header, only : object_header, read_header, MESSAGE_ATTRIBUTE, MESSAGE_
 use hdfor_global_heap, only : global_heap, heap_bytes
 use hdfor_selection, only : box_of, data_box
 use hdfor_store, only : byte_store, stream_store
+use hdfor_store_image, only : image_store
 use hdfor_superblock, only : read_superblock
 use hdfor_writer, only : hdf5_writer, SHARED_OWNER
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
@@ -64,7 +65,9 @@ type :: hdf5_file
    integer(I4P)       :: state = CLOSED !< What the file is open for.
    integer(I8P)       :: serial = 0_I8P !< Serial number of the file, as it is open now.
    logical            :: is_changing = .false. !< The file was there before: it is open to be changed.
-   type(hdf5_context) :: context        !< The file being read.
+   type(hdf5_context) :: context        !< The file being read; in a file being written, its image while it is read.
+   type(hdf5_context) :: saved          !< The context of a file being changed, while the image is read in its place.
+   logical            :: is_imaged = .false. !< The context is the image of the file being written.
    type(hdf5_writer)  :: writer         !< The file being written.
    contains
       procedure, pass(self) :: abandon !< Give up a file being written: it is not finished, and close fails on every rank.
@@ -942,6 +945,7 @@ contains
       call error%set(HDF5_ERROR_STATE, 'the file is not open to be written')
       return
    endif
+   call drop_image(self)
    if (self%is_changing .and. present(path)) then
       call adopt_path(self, path, present(attribute), error)
       if (present(attribute)) call take_attributes(self, self%writer%find(path), error)
@@ -965,6 +969,7 @@ contains
 
    if (error%failed()) return
    if (.not.self%writer%nodes(i)%is_kept .or. self%writer%nodes(i)%is_declared .or. self%writer%nodes(i)%is_group) return
+   call drop_image(self)
    call move_alloc(from=self%writer%store, to=self%context%store)
    call self%context%forget
    self%context%n = max(self%context%n, self%writer%n)
@@ -1025,6 +1030,7 @@ contains
    if (error%failed() .or. i == 0_I4P) return
    if (.not.self%writer%nodes(i)%is_kept .or. self%writer%nodes(i)%is_taken) return
    if (self%writer%nodes(i)%link_kind /= 0_I4P) return
+   call drop_image(self)
    call move_alloc(from=self%writer%store, to=self%context%store)
    call self%context%forget                             ! the pages read before may end where the file grew since
    self%context%n = max(self%context%n, self%writer%n) ! what was written since, new headers too, is read
@@ -1092,6 +1098,7 @@ contains
       call conclude(failure, error)
       return
    endif
+   call drop_image(self)
    call move_alloc(from=self%writer%store, to=self%context%store)
    call self%context%forget
    self%context%n = max(self%context%n, self%writer%n)
@@ -1373,6 +1380,7 @@ contains
    if (error%failed()) return
    if (.not.self%writer%nodes(i)%is_kept .or. self%writer%nodes(i)%is_loaded) return
    if (self%writer%nodes(i)%link_kind /= 0_I4P) return ! a soft link: nothing to read
+   call drop_image(self)
    call move_alloc(from=self%writer%store, to=self%context%store)
    call self%context%forget                             ! the pages read before may end where the file grew since
    self%context%n = max(self%context%n, self%writer%n) ! what was written since, new headers too, is read
@@ -1454,6 +1462,7 @@ contains
    call self%context%forget
    self%serial = 0_I8P
    self%is_changing = .false.
+   self%is_imaged = .false.
    if (allocated(self%context%store)) then
       call self%context%store%close(ignored)
       deallocate(self%context%store)
@@ -1466,6 +1475,46 @@ contains
    self%state = CLOSED
    endsubroutine discard
 
+   subroutine make_image(self, error)
+   !< Make the image of a file being written, and read it in place of the file: what a flush would write, written in memory over
+   !< the file, from a copy of the writer. Nothing reaches the file, and the writer does not change. The image is dropped by the
+   !< next call that writes.
+   class(hdf5_file), intent(inout) :: self  !< The file.
+   type(hdf5_error), intent(inout) :: error !< The error.
+   type(hdf5_writer)               :: copy  !< A copy of the writer, which writes the image.
+   type(image_store), allocatable  :: image !< The image.
+
+   call drop_image(self)
+   call self%context%forget  ! its blocks in memory are pointers: the context is kept without them
+   self%saved = self%context ! a file changed: where its root is; it comes back when the image is dropped
+   copy = self%writer
+   allocate(image)
+   call image%start(copy%store)
+   call move_alloc(from=image, to=copy%store)
+   call copy%commit(error, image=.true.)
+   call move_alloc(from=copy%store, to=self%context%store)
+   self%is_imaged = .true.
+   if (.not.error%failed()) call read_superblock(self%context, error)
+   if (error%failed()) then
+      if (index(error%message, 'image') == 0) error%message = trim(error%message)//' (the image of a file being written)'
+   endif
+   endsubroutine make_image
+
+   subroutine drop_image(self)
+   !< Drop the image of a file being written: the context of the file comes back.
+   class(hdf5_file), intent(inout) :: self    !< The file.
+   type(hdf5_error)                :: ignored !< Nothing can fail: the image is in memory.
+
+   if (.not.self%is_imaged) return
+   call self%context%forget
+   if (allocated(self%context%store)) then
+      call self%context%store%close(ignored)
+      deallocate(self%context%store)
+   endif
+   self%context = self%saved
+   self%is_imaged = .false.
+   endsubroutine drop_image
+
    subroutine locate(self, path, header, error)
    !< Find an object and read its header.
    class(hdf5_file),    intent(inout) :: self    !< The file.
@@ -1474,10 +1523,12 @@ contains
    type(hdf5_error),    intent(inout) :: error   !< The error.
    integer(I8P)                       :: address !< Address of the header.
 
-   if (self%state /= READING) then
+   if (self%state == WRITING) then ! what was written so far is read in the image of the file
+      call make_image(self, error)
+   elseif (self%state /= READING) then
       call error%set(HDF5_ERROR_STATE, 'the file is not open to be read')
-      return
    endif
+   if (error%failed()) return
    call resolve(self%context, path, address, error)
    if (error%failed()) return
    call read_header(self%context, address, header, error)
@@ -1565,10 +1616,12 @@ contains
    type(data_source)                       :: source    !< Data of the attribute.
    type(hdf5_error)                        :: failure   !< The error, local var.
 
-   if (self%state == WRITING .and. .not.present(attribute)) then
+   if (self%state == WRITING .and. .not.present(attribute)) then ! what was written, or, in a file changed, what was there
       has = self%writer%find(path) > 0_I4P
-      call conclude(failure, error)
-      return
+      if (has .or. .not.self%is_changing) then
+         call conclude(failure, error)
+         return
+      endif
    endif
    call self%locate(path, header, failure)
    if (present(attribute)) call attribute_source(self%context, header, attribute, source, failure)

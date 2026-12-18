@@ -136,7 +136,8 @@ contains
 
    if (self%me == 0_I4P) call MPI_File_delete(filename, MPI_INFO_NULL, ierror) ! an old file goes, if there is one
    call MPI_Barrier(self%comm)
-   call MPI_File_open(self%comm, filename, ior(MPI_MODE_CREATE, MPI_MODE_WRONLY), MPI_INFO_NULL, self%handle, ierror)
+   call MPI_File_open(self%comm, filename, ior(MPI_MODE_CREATE, MPI_MODE_RDWR), MPI_INFO_NULL, self%handle, ierror) ! read too: a
+   ! file being written is read through its image
    call MPI_Allreduce(ierror, worst, 1, MPI_INTEGER, MPI_MAX, self%comm)
    if (worst /= MPI_SUCCESS) then
       call error%set(HDF5_ERROR_OPEN, 'cannot create '//trim(filename))

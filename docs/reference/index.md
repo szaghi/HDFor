@@ -35,16 +35,19 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | `delete(path, error, attribute)` | writing | deletes an attribute of an object, of a file written or changed |
 | `copy(path, to, error)` | writing | copies a dataset, its data and attributes, in the same file ([Copies](/guide/writing#copies)) |
 | `link(path, target, error)` | writing | makes a soft link: `path` stands for `target` ([Links](/guide/writing#links)) |
-| `link_target(path, target, error)` | reading | the path a soft link stands for |
+| `link_target(path, target, error)` | reading, writing | the path a soft link stands for |
 | `read(d, x, error, start, count, stride, convert)` | reading | reads a box of a dataset through its handle `d` ([Parts of a dataset](/guide/reading#parts-of-a-dataset)) |
-| `read(path, x, attribute, error, convert)` | reading | reads into a variable of the same shape, of the same kind or one that holds it; another with `convert=.true.` ([Kinds](/guide/reading#kinds)) |
-| `read_allocatable(path, x, attribute, error, convert)` | reading | reads into an allocatable variable |
-| `names(path, list, error, order)` | reading | the names of what a group holds, sorted; `order='creation'`: in the order they were made, if the group keeps it |
-| `attribute_names(path, list, error)` | reading | the names of the attributes of an object, sorted |
-| `dims(path, list, attribute, error)` | reading | the dimensions, the fastest first |
-| `has(path, attribute)` | reading | true if it is there |
-| `kind_of(path, attribute)` | reading | `group`, `R8P`, `R4P`, `I8P`, `I4P`, `I2P`, `I1P`, `text`, the name of what is not read, or blank |
+| `read(path, x, attribute, error, convert)` | reading, writing | reads into a variable of the same shape, of the same kind or one that holds it; another with `convert=.true.` ([Kinds](/guide/reading#kinds)) |
+| `read_allocatable(path, x, attribute, error, convert)` | reading, writing | reads into an allocatable variable |
+| `names(path, list, error, order)` | reading, writing | the names of what a group holds, sorted; `order='creation'`: in the order they were made, if the group keeps it |
+| `attribute_names(path, list, error)` | reading, writing | the names of the attributes of an object, sorted |
+| `dims(path, list, attribute, error)` | reading, writing | the dimensions, the fastest first |
+| `has(path, attribute)` | reading, writing | true if it is there |
+| `kind_of(path, attribute)` | reading, writing | `group`, `R8P`, `R4P`, `I8P`, `I4P`, `I2P`, `I1P`, `text`, the name of what is not read, or blank |
 
+A file being written, created or changed, is read by the calls marked *writing*: they read what was written so far
+([Reading a file being written](/guide/reading#reading-a-file-being-written)); a box through a handle is read in a file
+being read.
 `x` is of kind `R8P`, `R4P`, `I8P`, `I4P`, `I2P` or `I1P` of [PENF](https://github.com/szaghi/PENF) and rank 0 to 7, or text.
 `compression` is a level from 0, none, to 9.
 A box is `start` (from 1, 1 by default), `count` (the shape of `x` by default, with 1 in the dimensions `x` has not) and

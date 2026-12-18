@@ -151,10 +151,18 @@ contains
    type(hdf5_error)          :: error    !< The error.
    real(R8P), allocatable    :: grid(:,:,:), expected(:,:,:) !< The grid read, and as it is.
    integer(I4P), allocatable :: owner(:,:,:) !< The rank of each point.
+   integer(I8P), allocatable :: dims(:)  !< The dimensions, an attribute.
    integer                   :: r        !< Counter.
 
    call f%create(filename, error, store=mpi_store(MPI_COMM_WORLD%MPI_VAL))
    call write_grid(f, ranks, [me])
+   ! read while it is written: every rank its own part, through the image of the file (2.8)
+   call f%read_allocatable('/grid/rank', owner, error)
+   call check(.not.error%failed() .and. all(shape(owner) == N), 'the grid read while written '//trim(error%message))
+   if (all(shape(owner) == N)) call check(all(owner(:,:,cut(me, ranks, N(3))+1:cut(me + 1, ranks, N(3))) == me), &
+                                          'its own part of the grid, read while written')
+   call f%read_allocatable('/grid', dims, error, attribute='dims')
+   call check(.not.error%failed() .and. all(dims == N), 'an attribute, read while written '//trim(error%message))
    call f%close(error)
    call check(.not.error%failed(), 'closed '//trim(error%message))
    if (me == 0) then

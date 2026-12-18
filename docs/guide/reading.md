@@ -103,6 +103,32 @@ An attribute is read like a dataset, with its name in `attribute` and the path o
 
 <<< @/examples/snippets/read_file-ask.F90{fortran}
 
+## Reading a file being written
+
+A file open to be written, created or changed, is read as it is so far, before `close` and with no `flush`: `has` (and its
+attributes), `dims`, `kind_of`, `names`, `attribute_names`, `link_target`, `read` and `read_allocatable` find what was
+written, the datasets declared and growing too, their last chunks held in memory included. Nothing reaches the file: the
+read builds, in memory, the image of the file that a flush would leave, from a copy of what the writer holds, and reads it.
+A file read while it is written is byte for byte the file written without the reads.
+
+```fortran
+call f%create('run.h5', error)
+call f%declare('/counts', 0_I8P, [0_I8P], error, max_dims=[HDF5_UNLIMITED])
+d = f%dataset('/counts', error)
+do step = 1, 100
+   call f%append(d, cells(step), error)
+   call f%read_allocatable('/counts', counts, error)   ! the counts of the steps so far
+enddo
+```
+
+A read costs the image: the metadata of the file and a copy of the chunks held in memory (those of the datasets declared
+compressed, and the last chunk of each one that grows), freed by the next call that writes. Read in a loop, it costs that
+each time: what the program knows already is cheaper kept than read again.
+
+In a file of several ranks a rank reads what it wrote itself, and the metadata, which every rank has: the chunks another
+rank holds in memory are not in its image (they read as zeros), and what the others wrote reaches it when the file is
+read again after `close`. A box through a handle (`read(d, x, start=)`) is read in a file open to be read.
+
 ## Errors
 
 Every method takes an optional last argument, `error`:

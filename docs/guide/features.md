@@ -24,6 +24,7 @@ the format, one by one.
 | Soft links: written, read through, their paths read | done: [Writing a file](./writing#links) |
 | Groups that keep the order of creation, written, listed in it, changed; those of the library too | done: [Writing a file](./writing#the-order-of-creation) |
 | Copy a dataset in the same file, of HDFor or of the library, of any layout, its attributes too | done: [Writing a file](./writing#copies) |
+| Read a file while it is written, created or changed: what was written so far, from an image in memory | done: [Reading a file](./reading#reading-a-file-being-written) |
 | Hard links (a second name), copies of groups | [planned](https://github.com/szaghi/HDFor/issues/4) |
 | Numbers read in another kind: widening silently, narrowing with `convert=.true.`, overflow an error | done: [Reading a file](./reading#kinds) |
 | Integers written unsigned (`unsigned=.true.`), for VTKHDF | done: [Writing a file](./writing#unsigned-integers) |

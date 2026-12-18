@@ -176,6 +176,9 @@ call f%write('/results', 200_I4P, error, attribute='last_step')
 call f%close(error)
 ```
 
+What was there and what is added are read before the file is closed ([Reading a file being
+written](/guide/reading#reading-a-file-being-written)).
+
 Nothing there before is written over: what is added goes after the end of the file, and so do the new headers of the groups
 that get a link or whose attributes change, their other messages and links copied (their attributes then in the header,
 dense ones too), and of the groups above them; the superblock, last, leads to them. A
