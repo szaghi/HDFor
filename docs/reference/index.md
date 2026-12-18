@@ -33,7 +33,7 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | `append(d, x, error, start)` | writing | appends to a dataset that grows: a slice, or as many as the last dimension of `x` ([Datasets that grow](/guide/writing#datasets-that-grow)); of a shared dataset, every rank its part, at `start` ([Shared datasets](/guide/parallel#shared-datasets)); texts to a dataset of text of variable length declared to grow ([Text](/guide/writing#text)) |
 | `extend(d, dims, error)` | writing | makes a dataset that grows larger, or smaller (the slices past the end dropped), along its last dimension ([Datasets that grow](/guide/writing#datasets-that-grow)) |
 | `delete(path, error, attribute)` | writing | deletes an attribute of an object, of a file written or changed |
-| `copy(path, to, error)` | writing | copies a dataset, its data and attributes, in the same file ([Copies](/guide/writing#copies)) |
+| `copy(path, to, error, from)` | writing | copies a dataset, its data and attributes, in the same file; with `from`, another file open to be read, a dataset or a group with all it holds ([Copies](/guide/writing#copies)) |
 | `link(path, target, error)` | writing | makes a soft link: `path` stands for `target` ([Links](/guide/writing#links)) |
 | `link_target(path, target, error)` | reading, writing | the path a soft link stands for |
 | `read(d, x, error, start, count, stride, convert)` | reading | reads a box of a dataset through its handle `d` ([Parts of a dataset](/guide/reading#parts-of-a-dataset)) |

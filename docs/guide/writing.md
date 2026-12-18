@@ -166,8 +166,18 @@ and of the library, whatever their layout; what was added before is written firs
 nor a dataset whose elements lead elsewhere (variable length, references) or may (compound, array), nor in a file written by
 several ranks: each is refused by name.
 
+From another file open to be read, `copy(path, to, error, from=g)` copies a dataset or a group with all it holds: its groups
+(those that keep the order of creation keep it), datasets (their data as they are, compressed chunks too), attributes and
+soft links (their paths as they are: a link to an absolute path leads, in the copy, to that path of this file). VTKFortran
+copies so the `/VTKHDF` group of a file into a block of a multiblock file. Text of variable length is not copied yet, nor a
+dataset with filters HDFor does not read.
+
 ```fortran
 call f%copy('/steps/step_200/pressure', '/initial/pressure', error)
+
+call g%open('part_1.vtkhdf', error)
+call f%copy('/VTKHDF', '/VTKHDF/Block_1', error, from=g)
+call g%close(error)
 ```
 
 ## The order of creation
