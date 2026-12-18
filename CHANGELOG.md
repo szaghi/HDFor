@@ -4,6 +4,29 @@ All notable changes to this project are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.7.0] — 2026-12-18
+### Added
+- One group that keeps the order of its links
+
+- Read a file while it is written
+
+- Make a dataset that grows smaller
+
+- The chunks of a dataset, asked and read back
+
+- Text of variable length that grows
+
+- Copy a group or a dataset from another file
+
+- Unsigned integers there before grow
+
+- **mpi**: Change a file by the ranks together
+
+
+### Performance
+- What the writer knows, answered without the image
+
+
 ## [0.6.0] — 2026-12-17
 ### Added
 - Read numbers in another kind
