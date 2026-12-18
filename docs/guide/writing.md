@@ -62,6 +62,22 @@ written unsigned, its bits as they are: `-1_I1P` is 255 for every reader, `-huge
 call f%write('/cells/types', types, error, unsigned=.true.)   ! integer(I1P) :: types(:), uint8 in the file
 ```
 
+## Reals of 16 bytes
+
+Built with `-DPENF_R16P` ([Installation](./installation)), HDFor writes `real(R16P)` as IEEE binary128, little-endian:
+datasets of any rank, compressed if asked, and attributes. The HDF5 library and its tools read them (`h5dump`); h5py
+cannot, as NumPy has no such real.
+
+## Complex numbers
+
+`complex(R4P)`, `complex(R8P)` and, with `-DPENF_R16P`, `complex(R16P)` are written as h5py writes NumPy's complex numbers:
+a compound of two reals, `r` and `i`, which h5py reads back as `complex64` or `complex128` and every HDF5 reader as a
+compound. Ranks 0 to 6, compressed if asked, and attributes.
+
+```fortran
+call f%write('/spectrum/modes', modes, error)                 ! complex(R8P) :: modes(:), complex128 for h5py
+```
+
 ## Logicals
 
 A `logical` is written as h5py writes NumPy's `bool`: an enumeration of 1-byte integers, `FALSE` 0 and `TRUE` 1, which

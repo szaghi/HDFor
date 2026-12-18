@@ -2,7 +2,8 @@
    ! file's kind if it is another (szaghi/HDFor#4, D5): the values are read in their own kind, then converted one by one;
    ! a value that does not fit, or a NaN into an integer, is an error, and the array is then left in part converted.
    ! Unsigned integers (D6) are read as the signed integers of their width, then taken as the unsigned values of their bits;
-   ! one of 8 bytes above huge(I8P) is an error.
+   ! one of 8 bytes above huge(I8P) is an error. Reals of 2 bytes are read exactly into R8P, then converted; those of 16
+   ! bytes are rounded into R8P (one above its range an error), then converted: they are read whole, not by boxes.
    subroutine CONVERTED_VALUES(context, source, x, n, error)
    !< Read the data of a source into an array of this kind and as many elements, converted from the file's kind.
    type(hdf5_context), intent(inout) :: context !< The file.
@@ -56,6 +57,14 @@
       call source_values_I8P(context, source, i8, n, error)
       if (.not.error%failed()) call check_unsigned(i8, n, KIND_NAME, error)
       if (.not.error%failed()) call CONVERT_INTEGERS(i8, x, n, error)
+   case('R2P')
+      allocate(i2(n))
+      call source_values_I2P(context, source, i2, n, error)
+      if (.not.error%failed()) call CONVERT_REALS(half_value(i2), x, n, error)
+   case('R16P')
+      allocate(r8(n))
+      call quad_values(context, source, r8, n, KIND_NAME, error)
+      if (.not.error%failed()) call CONVERT_REALS(r8, x, n, error)
    case('R4P')
       allocate(r4(n))
       call source_values_R4P(context, source, r4, n, error)
@@ -122,6 +131,10 @@
       call box_values_I8P(context, source, box, i8, error)
       if (.not.error%failed()) call check_unsigned(i8, box%n, KIND_NAME, error)
       if (.not.error%failed()) call CONVERT_INTEGERS(i8, x, box%n, error)
+   case('R2P')
+      allocate(i2(box%n))
+      call box_values_I2P(context, source, box, i2, error)
+      if (.not.error%failed()) call CONVERT_REALS(half_value(i2), x, box%n, error)
    case('R4P')
       allocate(r4(box%n))
       call box_values_R4P(context, source, box, r4, error)

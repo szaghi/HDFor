@@ -34,6 +34,8 @@ the format, one by one.
 | Unsigned integers read, into the next wider kind; `uint64` into `I8P`, a value above its range an error | done: [Reading a file](./reading#kinds) |
 | Enumerations read as their integers, their names and values; bitfields as unsigned integers | done: [Reading a file](./reading#kinds) |
 | Logicals written and read as h5py's booleans | done: [Writing](./writing#logicals), [Reading](./reading#kinds) |
+| Reals of 2 bytes read; of 16 bytes read and written (`-DPENF_R16P`) | done: [Reading](./reading#kinds), [Writing](./writing#reals-of-16-bytes) |
+| Complex numbers read (h5py's compound, HDF5 2.0's class) and written | done: [Reading](./reading#kinds), [Writing](./writing#complex-numbers) |
 | Text of variable length read and written, as h5py writes `str`: datasets and attributes; UTF-8 | done: [Reading](./reading#datasets), [Writing](./writing#text) |
 | Text of variable length that grows, appended to a few texts at a time | done: [Writing a file](./writing#text) |
 | Write them | done: [Compression](./compression#writing) |

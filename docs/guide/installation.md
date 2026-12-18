@@ -34,6 +34,11 @@ Then compile your program against it:
 gfortran -I lib/gnu/static/mod my_program.F90 lib/gnu/static/libhdfor.a -o my_program
 ```
 
+Reals of 16 bytes (`real(R16P)`, IEEE binary128) are read and written where the compiler has them, gfortran, ifx and
+LFortran: build HDFor and PENF with `-DPENF_R16P` (the `preproc` of a FoBiS mode). Without it `R16P` is `R8P`, as PENF
+makes it, and reals of 16 bytes in a file are read into `R8P` with `convert=.true.`. The test modes of these three compilers
+define it.
+
 ## As a FoBiS dependency
 
 ```ini

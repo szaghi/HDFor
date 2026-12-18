@@ -330,6 +330,14 @@ def fill_unsigned(f: h5py.File) -> None:
     f.create_dataset("u2_table", data=np.arange(60000, 60006, dtype="<u2").reshape(2, 3), chunks=(1, 3), compression="gzip")
 
 
+def untimed() -> h5py.h5p.PropDCID:
+    """Return the properties of a dataset made by the low-level API without the times of its making, as h5py's own: the
+    same script writes the same bytes."""
+    dcpl = h5py.h5p.create(h5py.h5p.DATASET_CREATE)
+    dcpl.set_obj_track_times(False)
+    return dcpl
+
+
 def fill_enums(f: h5py.File) -> None:
     """Enumerations of every base, as h5py writes them; booleans; bitfields."""
     f.create_dataset("bool", data=np.array([True, False, True]))
@@ -345,8 +353,69 @@ def fill_enums(f: h5py.File) -> None:
         width = kind.get_size()
         order = ">" if name.endswith("_be") else "<"
         data = np.array([0, 1, 2 ** (8 * width) - 1], dtype=f"{order}u{width}")
-        d = h5py.h5d.create(f.id, name.encode(), kind, h5py.h5s.create_simple((3,)))
+        d = h5py.h5d.create(f.id, name.encode(), kind, h5py.h5s.create_simple((3,)), dcpl=untimed())
         d.write(h5py.h5s.ALL, h5py.h5s.ALL, data, mtype=kind)  # the bits as they are
+
+
+def quad_bits(sign: int, exponent: int, mantissa: int) -> bytes:
+    """Return the 16 bytes, little-endian, of an IEEE binary128 real: its sign, its exponent (unbiased; 16384 for an infinity,
+    -16383 for zero) and the 112 bits of its mantissa."""
+    return ((sign << 127) | ((exponent + 16383) << 112) | mantissa).to_bytes(16, "little")
+
+
+def fill_reals(f: h5py.File) -> None:
+    """Reals of 2 bytes as NumPy writes them, both byte orders; reals of 16 bytes (IEEE binary128), which NumPy has not:
+    their bytes are made here, their type told to the library."""
+    half = np.array([0, 1.5, -2.25, 65504, 2.0**-24, np.inf, np.nan])
+    f.create_dataset("half", data=half.astype("<f2"))
+    f.create_dataset("half_be", data=half.astype(">f2"))
+    f.attrs.create("half", np.array([0.5, -0.5], dtype="<f2"))
+    quad = h5py.h5t.IEEE_F64LE.copy()
+    quad.set_size(16)
+    quad.set_precision(128)
+    quad.set_fields(127, 112, 15, 0, 112)
+    quad.set_ebias(16383)
+    values = [
+        quad_bits(0, 0, 1 << 111),  # 1.5
+        quad_bits(1, 1, 1 << 109),  # -2.25
+        quad_bits(0, 0, 1 << 12),  # 1 + 2**-100: rounded to 1 in 8 bytes
+        quad_bits(0, -1000, 0),  # 2**-1000
+        quad_bits(0, -16383, 0),  # 0
+        quad_bits(1, 16384, 0),  # -infinity
+    ]
+    for name, order in (("quad", "little"), ("quad_be", "big")):
+        kind = quad.copy()
+        if order == "big":
+            kind.set_order(h5py.h5t.ORDER_BE)
+        raw = b"".join(v if order == "little" else v[::-1] for v in values)
+        d = h5py.h5d.create(f.id, name.encode(), kind, h5py.h5s.create_simple((len(values),)), dcpl=untimed())
+        d.write(h5py.h5s.ALL, h5py.h5s.ALL, np.frombuffer(raw, dtype="V16"), mtype=kind)
+    d = h5py.h5d.create(f.id, b"quad_big", quad, h5py.h5s.create_simple((1,)), dcpl=untimed())
+    d.write(h5py.h5s.ALL, h5py.h5s.ALL, np.frombuffer(quad_bits(0, 2000, 0), dtype="V16"), mtype=quad)  # 2**2000
+
+
+def fill_complex(f: h5py.File) -> None:
+    """Complex numbers as h5py writes them: a compound of two reals r and i (also named real and imag)."""
+    values = np.array([1 + 2j, 3 - 4j, -0.5 + 0.25j])
+    f.create_dataset("c8", data=values.astype("<c8"))
+    f.create_dataset("c16", data=values.astype("<c16"))
+    f.create_dataset("c16_be", data=values.astype(">c16"))
+    table = (np.arange(6) + 1j * np.arange(6, 12)).reshape(2, 3)
+    f.create_dataset("c16_table", data=table, chunks=(1, 3), compression="gzip")
+    f.attrs.create("c8", values[:2].astype("<c8"))
+    config = h5py.get_config()
+    names = config.complex_names
+    config.complex_names = ("real", "imag")
+    f.create_dataset("c16_named", data=values.astype("<c16"))
+    config.complex_names = names
+
+
+def fill_complex_class(f: h5py.File) -> None:
+    """Complex numbers in HDF5 2.0's own class (its datatype message of version 5: only the newest format holds it)."""
+    values = np.array([1 + 2j, 3 - 4j, -0.5 + 0.25j])
+    for name, kind, dtype in (("complex_f4", h5py.h5t.COMPLEX_IEEE_F32LE, "<c8"), ("complex_f8", h5py.h5t.COMPLEX_IEEE_F64LE, "<c16")):
+        d = h5py.h5d.create(f.id, name.encode(), kind, h5py.h5s.create_simple((3,)), dcpl=untimed())
+        d.write(h5py.h5s.ALL, h5py.h5s.ALL, values.astype(dtype), mtype=kind)
 
 
 def types_file() -> None:
@@ -357,6 +426,12 @@ def types_file() -> None:
         fill_enums(f)
     with h5py.File(FILES / "enums_superblock0.h5", "w", libver=BOUNDS["superblock0"]) as f:
         fill_enums(f)
+    with h5py.File(FILES / "reals.h5", "w", libver=BOUNDS["superblock3"]) as f:
+        fill_reals(f)
+    with h5py.File(FILES / "complex.h5", "w", libver=BOUNDS["superblock3"]) as f:
+        fill_complex(f)
+    with h5py.File(FILES / "complex_class.h5", "w", libver=("v200", "v200")) as f:
+        fill_complex_class(f)
 
 
 def ordered_file() -> None:

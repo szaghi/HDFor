@@ -22,7 +22,7 @@ use hdfor_header, only : object_header, read_header, MESSAGE_ATTRIBUTE, MESSAGE_
 use hdfor_heap, only : fractal_heap, heap_object, open_heap
 use hdfor_selection, only : data_box, BOX_RANK_MAX
 use hdfor_types, only : decode_element, flatten
-use, intrinsic :: ieee_arithmetic, only : ieee_is_finite, ieee_is_nan
+use, intrinsic :: ieee_arithmetic, only : ieee_is_finite, ieee_is_nan, ieee_positive_inf, ieee_quiet_nan, ieee_value
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
 implicit none
 private
@@ -661,7 +661,10 @@ contains
       return
    endif
    m = leaf%n * product(extra)
-   if (offset /= 0_I8P .or. m /= source%element%n) then
+   ! gathered in memory: a member, or numbers in data that are not one piece of the file (the chunks know the dataset's own
+   ! dimensions, not those of its numbers)
+   if (offset /= 0_I8P .or. m /= source%element%n .or. (size(extra) > 0 .and. (source%layout == CHUNKED .or. &
+       (source%layout == CONTIGUOUS .and. source%address == UNDEFINED_ADDRESS)))) then
       if (present(shape_only)) then
          if (shape_only) then
             call reshape_source
@@ -883,7 +886,9 @@ contains
    case('I1P I2P', 'I1P I4P', 'I1P I8P', 'I2P I4P', 'I2P I8P', 'I4P I8P', 'R4P R8P', &
         'I1P R4P', 'I1P R8P', 'I2P R4P', 'I2P R8P', 'I4P R8P', &
         'U1P I2P', 'U1P I4P', 'U1P I8P', 'U2P I4P', 'U2P I8P', 'U4P I8P', 'U1P R4P', 'U1P R8P', 'U2P R4P', 'U2P R8P', &
-        'U4P R8P', 'U8P I8P') ! an unsigned integer into the next wider kind; of 8 bytes, a value above huge(I8P) an error (D6)
+        'U4P R8P', 'U8P I8P', & ! an unsigned integer into the next wider kind; of 8 bytes, a value above huge(I8P) an error (D6)
+        'R2P R4P', 'R2P R8P', 'R2P R16P', 'R4P R16P', 'R8P R16P', 'I1P R16P', 'I2P R16P', 'I4P R16P', 'I8P R16P', &
+        'U1P R16P', 'U2P R16P', 'U4P R16P', 'U8P R16P') ! half reals have no Fortran kind; quad ones where the compiler has it
       is_ = .true.
    case default
       is_ = .false.
@@ -891,17 +896,95 @@ contains
    endfunction is_widening
 
    pure function is_number(kind_) result(is_)
-   !< Return true if a kind is one of the numbers HDFor reads: six kinds of Fortran, and four of unsigned integers.
+   !< Return true if a kind is one of the numbers HDFor reads: six kinds of Fortran, four of unsigned integers, reals of 2 and
+   !< 16 bytes.
    character(*), intent(in) :: kind_ !< The kind.
    logical                  :: is_   !< It is.
 
    select case(trim(kind_))
-   case('I1P', 'I2P', 'I4P', 'I8P', 'R4P', 'R8P', 'U1P', 'U2P', 'U4P', 'U8P')
+   case('I1P', 'I2P', 'I4P', 'I8P', 'R4P', 'R8P', 'U1P', 'U2P', 'U4P', 'U8P', 'R2P', 'R16P')
       is_ = .true.
    case default
       is_ = .false.
    endselect
    endfunction is_number
+
+   elemental function half_value(bits) result(v)
+   !< Return the value of an IEEE real of 2 bytes, given its bits: exact in R8P.
+   integer(I2P), intent(in) :: bits !< Its bits.
+   real(R8P)                :: v    !< Its value.
+   integer(I4P)             :: b    !< The bits, as an unsigned number.
+   integer(I4P)             :: e    !< The exponent.
+   integer(I4P)             :: m    !< The mantissa.
+
+   b = iand(int(bits, I4P), 65535_I4P)
+   e = iand(ishft(b, -10), 31_I4P)
+   m = iand(b, 1023_I4P)
+   if (e == 31_I4P) then
+      if (m == 0_I4P) then
+         v = ieee_value(1._R8P, ieee_positive_inf)
+      else
+         v = ieee_value(1._R8P, ieee_quiet_nan)
+      endif
+   elseif (e == 0_I4P) then
+      v = scale(real(m, R8P), -24) ! subnormal
+   else
+      v = scale(real(1024_I4P + m, R8P), e - 25_I4P)
+   endif
+   if (btest(b, 15)) v = -v
+   endfunction half_value
+
+   subroutine quad_values(context, source, v, n, kind_, error)
+   !< Read IEEE reals of 16 bytes, rounded into R8P: one above its range is an error; one below it is 0.
+   type(hdf5_context), intent(inout) :: context  !< The file.
+   type(data_source),  intent(in)    :: source   !< The data.
+   integer(I8P),       intent(in)    :: n        !< Elements.
+   real(R8P),          intent(out)   :: v(n)     !< The values.
+   character(*),       intent(in)    :: kind_    !< The kind they are read into.
+   type(hdf5_error),   intent(inout) :: error    !< The error.
+   integer(I1P), allocatable         :: bytes(:) !< The data, as they are.
+   integer(I8P)                      :: low      !< The lower 8 bytes of a value.
+   integer(I8P)                      :: high     !< The higher 8 bytes.
+   integer(I8P)                      :: e        !< Its exponent.
+   integer(I8P)                      :: i        !< Counter.
+   integer(I4P)                      :: k        !< Counter.
+
+   call source_bytes(context, source, bytes, error)
+   if (error%failed()) return
+   do i = 1_I8P, n
+      low = 0_I8P
+      high = 0_I8P
+      do k = 8_I4P, 1_I4P, -1_I4P ! little-endian, or big
+         if (source%element%is_big) then
+            low = ior(ishft(low, 8), iand(int(bytes((i-1)*16+17-k), I8P), 255_I8P))
+            high = ior(ishft(high, 8), iand(int(bytes((i-1)*16+9-k), I8P), 255_I8P))
+         else
+            low = ior(ishft(low, 8), iand(int(bytes((i-1)*16+k), I8P), 255_I8P))
+            high = ior(ishft(high, 8), iand(int(bytes((i-1)*16+8+k), I8P), 255_I8P))
+         endif
+      enddo
+      e = ibits(high, 48, 15)
+      ! the mantissa: 48 bits of the higher part, the 53 higher bits of the lower; rounded once, when added
+      v(i) = scale(real(ibits(high, 0, 48), R8P), -48) + scale(real(ishft(low, -11), R8P), -101)
+      if (e == 32767_I8P) then
+         if (v(i) == 0._R8P) then
+            v(i) = ieee_value(1._R8P, ieee_positive_inf)
+         else
+            v(i) = ieee_value(1._R8P, ieee_quiet_nan)
+         endif
+      elseif (e == 0_I8P) then
+         v(i) = scale(v(i), -16382) ! subnormal: far below the range of R8P, 0
+      else
+         if (e - 16383_I8P > int(maxexponent(1._R8P), I8P)) then
+            call error%set(HDF5_ERROR_KIND, 'a real of 16 bytes of exponent '//text_of(e - 16383_I8P)// &
+                           ' does not fit in '//kind_)
+            return
+         endif
+         v(i) = scale(1._R8P + v(i), int(e - 16383_I8P, I4P))
+      endif
+      if (btest(high, 63)) v(i) = -v(i)
+   enddo
+   endsubroutine quad_values
 
    subroutine check_unsigned(v, n, kind_, error)
    !< Check that unsigned integers of 8 bytes, read as the signed ones of their bits, are not above huge(I8P) (#4 D6).

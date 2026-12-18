@@ -14,12 +14,12 @@ use hdfor_dataset, only : attribute_messages, attribute_names, attribute_source,
                           converted_box_I1P, converted_box_I2P, converted_box_I4P, converted_box_I8P, converted_box_R4P, &
                           converted_box_R8P, converted_values_I1P, converted_values_I2P, converted_values_I4P, &
                           converted_values_I8P, converted_values_R4P, converted_values_R8P, is_number, is_widening
-use hdfor_datatype, only : data_shape, element_type
+use hdfor_datatype, only : data_shape, element_type, encode_type
 use hdfor_types, only : enumeration_of
 use hdfor_error, only : conclude, hdf5_error, text_of, HDF5_ERROR_ARGUMENT, HDF5_ERROR_KIND, HDF5_ERROR_MEMORY, &
                         HDF5_ERROR_EXISTS, HDF5_ERROR_FORMAT, HDF5_ERROR_NOT_FOUND, &
                         HDF5_ERROR_RANK, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE, HDF5_ERROR_UNSUPPORTED, HDF5_OK
-use hdfor_bytes, only : byte_writer, UNDEFINED_ADDRESS
+use hdfor_bytes, only : byte_writer, is_host_little, UNDEFINED_ADDRESS
 use hdfor_group, only : group_link, group_links, is_group, link_info, link_names, resolve, LINK_HARD, LINK_SOFT
 use hdfor_header, only : object_header, read_header, MESSAGE_ATTRIBUTE, MESSAGE_ATTRIBUTE_INFO, MESSAGE_CONTINUATION, &
                          MESSAGE_DATATYPE, MESSAGE_GROUP_INFO, MESSAGE_LAYOUT, &
@@ -30,7 +30,7 @@ use hdfor_store, only : byte_store, stream_store
 use hdfor_store_image, only : image_store
 use hdfor_superblock, only : read_superblock
 use hdfor_writer, only : hdf5_writer, SHARED_OWNER
-use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
+use penf, only : I1P, I2P, I4P, I8P, R4P, R8P, R16P
 implicit none
 private
 public :: hdf5_dataset
@@ -577,6 +577,186 @@ type :: hdf5_file
       procedure, pass(self), private :: write_logical_5D !< Write logicals, rank 5.
       procedure, pass(self), private :: write_logical_6D !< Write logicals, rank 6.
       procedure, pass(self), private :: write_logical_7D !< Write logicals, rank 7.
+      procedure, pass(self), private :: read_C4P_0D !< Read complex numbers of R4P, rank 0.
+      procedure, pass(self), private :: read_C4P_1D !< Read complex numbers of R4P, rank 1.
+      procedure, pass(self), private :: read_C4P_2D !< Read complex numbers of R4P, rank 2.
+      procedure, pass(self), private :: read_C4P_3D !< Read complex numbers of R4P, rank 3.
+      procedure, pass(self), private :: read_C4P_4D !< Read complex numbers of R4P, rank 4.
+      procedure, pass(self), private :: read_C4P_5D !< Read complex numbers of R4P, rank 5.
+      procedure, pass(self), private :: read_C4P_6D !< Read complex numbers of R4P, rank 6.
+      procedure, pass(self), private :: read_allocatable_C4P_1D !< Read complex numbers of R4P, rank 1, taking the shape.
+      procedure, pass(self), private :: read_allocatable_C4P_2D !< Read complex numbers of R4P, rank 2, taking the shape.
+      procedure, pass(self), private :: read_allocatable_C4P_3D !< Read complex numbers of R4P, rank 3, taking the shape.
+      procedure, pass(self), private :: read_allocatable_C4P_4D !< Read complex numbers of R4P, rank 4, taking the shape.
+      procedure, pass(self), private :: read_allocatable_C4P_5D !< Read complex numbers of R4P, rank 5, taking the shape.
+      procedure, pass(self), private :: read_allocatable_C4P_6D !< Read complex numbers of R4P, rank 6, taking the shape.
+      procedure, pass(self), private :: write_C4P_0D !< Write complex numbers of R4P, rank 0.
+      procedure, pass(self), private :: write_C4P_1D !< Write complex numbers of R4P, rank 1.
+      procedure, pass(self), private :: write_C4P_2D !< Write complex numbers of R4P, rank 2.
+      procedure, pass(self), private :: write_C4P_3D !< Write complex numbers of R4P, rank 3.
+      procedure, pass(self), private :: write_C4P_4D !< Write complex numbers of R4P, rank 4.
+      procedure, pass(self), private :: write_C4P_5D !< Write complex numbers of R4P, rank 5.
+      procedure, pass(self), private :: write_C4P_6D !< Write complex numbers of R4P, rank 6.
+      generic :: read => &
+                 read_C4P_0D, &
+                 read_C4P_1D, &
+                 read_C4P_2D, &
+                 read_C4P_3D, &
+                 read_C4P_4D, &
+                 read_C4P_5D, &
+                 read_C4P_6D
+      generic :: read_allocatable => &
+                 read_allocatable_C4P_1D, &
+                 read_allocatable_C4P_2D, &
+                 read_allocatable_C4P_3D, &
+                 read_allocatable_C4P_4D, &
+                 read_allocatable_C4P_5D, &
+                 read_allocatable_C4P_6D
+      generic :: write => &
+                 write_C4P_0D, &
+                 write_C4P_1D, &
+                 write_C4P_2D, &
+                 write_C4P_3D, &
+                 write_C4P_4D, &
+                 write_C4P_5D, &
+                 write_C4P_6D
+      procedure, pass(self), private :: read_C8P_0D !< Read complex numbers of R8P, rank 0.
+      procedure, pass(self), private :: read_C8P_1D !< Read complex numbers of R8P, rank 1.
+      procedure, pass(self), private :: read_C8P_2D !< Read complex numbers of R8P, rank 2.
+      procedure, pass(self), private :: read_C8P_3D !< Read complex numbers of R8P, rank 3.
+      procedure, pass(self), private :: read_C8P_4D !< Read complex numbers of R8P, rank 4.
+      procedure, pass(self), private :: read_C8P_5D !< Read complex numbers of R8P, rank 5.
+      procedure, pass(self), private :: read_C8P_6D !< Read complex numbers of R8P, rank 6.
+      procedure, pass(self), private :: read_allocatable_C8P_1D !< Read complex numbers of R8P, rank 1, taking the shape.
+      procedure, pass(self), private :: read_allocatable_C8P_2D !< Read complex numbers of R8P, rank 2, taking the shape.
+      procedure, pass(self), private :: read_allocatable_C8P_3D !< Read complex numbers of R8P, rank 3, taking the shape.
+      procedure, pass(self), private :: read_allocatable_C8P_4D !< Read complex numbers of R8P, rank 4, taking the shape.
+      procedure, pass(self), private :: read_allocatable_C8P_5D !< Read complex numbers of R8P, rank 5, taking the shape.
+      procedure, pass(self), private :: read_allocatable_C8P_6D !< Read complex numbers of R8P, rank 6, taking the shape.
+      procedure, pass(self), private :: write_C8P_0D !< Write complex numbers of R8P, rank 0.
+      procedure, pass(self), private :: write_C8P_1D !< Write complex numbers of R8P, rank 1.
+      procedure, pass(self), private :: write_C8P_2D !< Write complex numbers of R8P, rank 2.
+      procedure, pass(self), private :: write_C8P_3D !< Write complex numbers of R8P, rank 3.
+      procedure, pass(self), private :: write_C8P_4D !< Write complex numbers of R8P, rank 4.
+      procedure, pass(self), private :: write_C8P_5D !< Write complex numbers of R8P, rank 5.
+      procedure, pass(self), private :: write_C8P_6D !< Write complex numbers of R8P, rank 6.
+      generic :: read => &
+                 read_C8P_0D, &
+                 read_C8P_1D, &
+                 read_C8P_2D, &
+                 read_C8P_3D, &
+                 read_C8P_4D, &
+                 read_C8P_5D, &
+                 read_C8P_6D
+      generic :: read_allocatable => &
+                 read_allocatable_C8P_1D, &
+                 read_allocatable_C8P_2D, &
+                 read_allocatable_C8P_3D, &
+                 read_allocatable_C8P_4D, &
+                 read_allocatable_C8P_5D, &
+                 read_allocatable_C8P_6D
+      generic :: write => &
+                 write_C8P_0D, &
+                 write_C8P_1D, &
+                 write_C8P_2D, &
+                 write_C8P_3D, &
+                 write_C8P_4D, &
+                 write_C8P_5D, &
+                 write_C8P_6D
+#ifdef PENF_R16P
+      procedure, pass(self), private :: read_R16P_0D !< Read reals of 16 bytes, rank 0.
+      procedure, pass(self), private :: read_R16P_1D !< Read reals of 16 bytes, rank 1.
+      procedure, pass(self), private :: read_R16P_2D !< Read reals of 16 bytes, rank 2.
+      procedure, pass(self), private :: read_R16P_3D !< Read reals of 16 bytes, rank 3.
+      procedure, pass(self), private :: read_R16P_4D !< Read reals of 16 bytes, rank 4.
+      procedure, pass(self), private :: read_R16P_5D !< Read reals of 16 bytes, rank 5.
+      procedure, pass(self), private :: read_R16P_6D !< Read reals of 16 bytes, rank 6.
+      procedure, pass(self), private :: read_R16P_7D !< Read reals of 16 bytes, rank 7.
+      procedure, pass(self), private :: read_allocatable_R16P_1D !< Read reals of 16 bytes, rank 1, taking the shape.
+      procedure, pass(self), private :: read_allocatable_R16P_2D !< Read reals of 16 bytes, rank 2, taking the shape.
+      procedure, pass(self), private :: read_allocatable_R16P_3D !< Read reals of 16 bytes, rank 3, taking the shape.
+      procedure, pass(self), private :: read_allocatable_R16P_4D !< Read reals of 16 bytes, rank 4, taking the shape.
+      procedure, pass(self), private :: read_allocatable_R16P_5D !< Read reals of 16 bytes, rank 5, taking the shape.
+      procedure, pass(self), private :: read_allocatable_R16P_6D !< Read reals of 16 bytes, rank 6, taking the shape.
+      procedure, pass(self), private :: read_allocatable_R16P_7D !< Read reals of 16 bytes, rank 7, taking the shape.
+      procedure, pass(self), private :: write_R16P_0D !< Write reals of 16 bytes, rank 0.
+      procedure, pass(self), private :: write_R16P_1D !< Write reals of 16 bytes, rank 1.
+      procedure, pass(self), private :: write_R16P_2D !< Write reals of 16 bytes, rank 2.
+      procedure, pass(self), private :: write_R16P_3D !< Write reals of 16 bytes, rank 3.
+      procedure, pass(self), private :: write_R16P_4D !< Write reals of 16 bytes, rank 4.
+      procedure, pass(self), private :: write_R16P_5D !< Write reals of 16 bytes, rank 5.
+      procedure, pass(self), private :: write_R16P_6D !< Write reals of 16 bytes, rank 6.
+      procedure, pass(self), private :: write_R16P_7D !< Write reals of 16 bytes, rank 7.
+      generic :: read => &
+                 read_R16P_0D, &
+                 read_R16P_1D, &
+                 read_R16P_2D, &
+                 read_R16P_3D, &
+                 read_R16P_4D, &
+                 read_R16P_5D, &
+                 read_R16P_6D, &
+                 read_R16P_7D
+      generic :: read_allocatable => &
+                 read_allocatable_R16P_1D, &
+                 read_allocatable_R16P_2D, &
+                 read_allocatable_R16P_3D, &
+                 read_allocatable_R16P_4D, &
+                 read_allocatable_R16P_5D, &
+                 read_allocatable_R16P_6D, &
+                 read_allocatable_R16P_7D
+      generic :: write => &
+                 write_R16P_0D, &
+                 write_R16P_1D, &
+                 write_R16P_2D, &
+                 write_R16P_3D, &
+                 write_R16P_4D, &
+                 write_R16P_5D, &
+                 write_R16P_6D, &
+                 write_R16P_7D
+      procedure, pass(self), private :: read_C16P_0D !< Read complex numbers of R16P, rank 0.
+      procedure, pass(self), private :: read_C16P_1D !< Read complex numbers of R16P, rank 1.
+      procedure, pass(self), private :: read_C16P_2D !< Read complex numbers of R16P, rank 2.
+      procedure, pass(self), private :: read_C16P_3D !< Read complex numbers of R16P, rank 3.
+      procedure, pass(self), private :: read_C16P_4D !< Read complex numbers of R16P, rank 4.
+      procedure, pass(self), private :: read_C16P_5D !< Read complex numbers of R16P, rank 5.
+      procedure, pass(self), private :: read_C16P_6D !< Read complex numbers of R16P, rank 6.
+      procedure, pass(self), private :: read_allocatable_C16P_1D !< Read complex numbers of R16P, rank 1, taking the shape.
+      procedure, pass(self), private :: read_allocatable_C16P_2D !< Read complex numbers of R16P, rank 2, taking the shape.
+      procedure, pass(self), private :: read_allocatable_C16P_3D !< Read complex numbers of R16P, rank 3, taking the shape.
+      procedure, pass(self), private :: read_allocatable_C16P_4D !< Read complex numbers of R16P, rank 4, taking the shape.
+      procedure, pass(self), private :: read_allocatable_C16P_5D !< Read complex numbers of R16P, rank 5, taking the shape.
+      procedure, pass(self), private :: read_allocatable_C16P_6D !< Read complex numbers of R16P, rank 6, taking the shape.
+      procedure, pass(self), private :: write_C16P_0D !< Write complex numbers of R16P, rank 0.
+      procedure, pass(self), private :: write_C16P_1D !< Write complex numbers of R16P, rank 1.
+      procedure, pass(self), private :: write_C16P_2D !< Write complex numbers of R16P, rank 2.
+      procedure, pass(self), private :: write_C16P_3D !< Write complex numbers of R16P, rank 3.
+      procedure, pass(self), private :: write_C16P_4D !< Write complex numbers of R16P, rank 4.
+      procedure, pass(self), private :: write_C16P_5D !< Write complex numbers of R16P, rank 5.
+      procedure, pass(self), private :: write_C16P_6D !< Write complex numbers of R16P, rank 6.
+      generic :: read => &
+                 read_C16P_0D, &
+                 read_C16P_1D, &
+                 read_C16P_2D, &
+                 read_C16P_3D, &
+                 read_C16P_4D, &
+                 read_C16P_5D, &
+                 read_C16P_6D
+      generic :: read_allocatable => &
+                 read_allocatable_C16P_1D, &
+                 read_allocatable_C16P_2D, &
+                 read_allocatable_C16P_3D, &
+                 read_allocatable_C16P_4D, &
+                 read_allocatable_C16P_5D, &
+                 read_allocatable_C16P_6D
+      generic :: write => &
+                 write_C16P_0D, &
+                 write_C16P_1D, &
+                 write_C16P_2D, &
+                 write_C16P_3D, &
+                 write_C16P_4D, &
+                 write_C16P_5D, &
+                 write_C16P_6D
+#endif
       procedure, pass(self), private :: read_box_R8P_0D !< Read a box, kind R8P, rank 0.
       procedure, pass(self), private :: write_box_R8P_0D !< Write a box, kind R8P, rank 0.
       procedure, pass(self), private :: read_box_R8P_1D !< Read a box, kind R8P, rank 1.
@@ -2734,6 +2914,10 @@ contains
 #define WRITE_7D write_I1P_7D
 #include "hdfor_file_write.INC"
 #include "hdfor_file_logical.INC"
+#ifdef PENF_R16P
+#include "hdfor_file_quad.INC"
+#endif
+#include "hdfor_file_complex.INC"
 #define KIND_NAME "R8P"
 #define VARTYPE real(R8P)
 #define BOX_VALUES box_values_R8P

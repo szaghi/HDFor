@@ -129,6 +129,7 @@ contains
    integer(I4P)                   :: k(2)      !< Integers.
    integer(I8P)                   :: k8(3)     !< Integers, kind I8P.
    logical                        :: b(2)      !< Logicals.
+   real(R4P)                      :: h(3)      !< Reals, kind R4P.
    character(16)                  :: what      !< What a dataset is.
    character(:), allocatable      :: words     !< A text of variable length.
 
@@ -154,7 +155,9 @@ contains
    call f%read('/outside/unsigned', k8, error)
    call check(.not.error%failed() .and. all(k8 == [0_I8P, 1_I8P, 2_I8P]), 'unsigned integers read into a wider kind (3.1) '// &
               trim(error%message))
-   call refused(f, 'half', 'real')
+   call f%read('/outside/half', h, error)
+   call check(.not.error%failed() .and. all(h == [0._R4P, 1._R4P, 2._R4P]), 'reals of 2 bytes read into R4P (3.2) '// &
+              trim(error%message))
    call f%read('/outside/boolean', k, error)
    call check(.not.error%failed() .and. all(k == [1, 0]), 'booleans read as their integers (3.1) '//trim(error%message))
    call f%read('/outside/boolean', b, error)

@@ -20,8 +20,8 @@ integer(I4P), parameter :: RANK_MAX = 7_I4P !< Largest rank read and written.
 
 type :: element_type
    !< What an element is.
-   character(16) :: name = ''         !< `R8P`, `R4P`, `I8P`, `I4P`, `I2P`, `I1P`, `text`; unsigned `U1P` to `U8P`; or what
-                                      !< HDFor does not read.
+   character(16) :: name = ''         !< `R8P`, `R4P`, `I8P`, `I4P`, `I2P`, `I1P`, `text`; unsigned `U1P` to `U8P`; reals of
+                                      !< 2 and 16 bytes `R2P`, `R16P`; or what HDFor does not read.
    integer(I8P)  :: n = 0_I8P         !< Its bytes.
    logical       :: is_known = .false. !< HDFor reads it.
    logical       :: is_big = .false.  !< The higher byte comes first.
@@ -92,6 +92,8 @@ contains
           ibits(bits, 8, 8) == used - 1_I8P) then
          if (element%n == 8_I8P .and. all(layout == [52_I8P, 11_I8P, 0_I8P, 52_I8P, 1023_I8P])) element%name = 'R8P'
          if (element%n == 4_I8P .and. all(layout == [23_I8P,  8_I8P, 0_I8P, 23_I8P,  127_I8P])) element%name = 'R4P'
+         if (element%n == 2_I8P .and. all(layout == [10_I8P,  5_I8P, 0_I8P, 10_I8P,   15_I8P])) element%name = 'R2P'
+         if (element%n == 16_I8P .and. all(layout == [112_I8P, 15_I8P, 0_I8P, 112_I8P, 16383_I8P])) element%name = 'R16P'
          element%is_known = element%name /= 'real'
       endif
    case(2_I4P)
@@ -164,7 +166,13 @@ contains
       call w%put(element%n, 4)
       call w%put(0_I8P, 2)                        ! first bit
       call w%put(8_I8P * element%n, 2)            ! bits
-      if (element%n == 8_I8P) then
+      if (element%n == 16_I8P) then ! IEEE binary128
+         call w%put(112_I8P, 1)
+         call w%put(15_I8P, 1)
+         call w%put(0_I8P, 1)
+         call w%put(112_I8P, 1)
+         call w%put(16383_I8P, 4)
+      elseif (element%n == 8_I8P) then
          call w%put(52_I8P, 1)
          call w%put(11_I8P, 1)
          call w%put(0_I8P, 1)

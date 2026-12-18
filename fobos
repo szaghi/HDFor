@@ -92,18 +92,22 @@ template  = template-lib-static template-lfortran template-release
 build_dir = lib/lfortran/static/
 
 # ── test modes: every program of src/tests into exe/, run by scripts/run_tests.sh ──
+# -DPENF_R16P where the compiler has reals of 16 bytes: gfortran, ifx and LFortran; nvfortran has none
 [tests-gnu]
 help      = Tests, gfortran, optimised (fortran-toolchains matrix: family gnu)
 template  = template-tests template-gnu template-release
+preproc   = -DPENF_R16P
 
 [tests-gnu-debug]
 help      = Tests, gfortran, all checks on
 template  = template-tests template-gnu template-debug
+preproc   = -DPENF_R16P
 
 [tests-gnu-coverage]
 help      = Tests, gfortran, coverage instrumentation (rule makecoverage)
 template  = template-tests template-gnu
 build_profile = coverage
+preproc   = -DPENF_R16P
 
 [tests-nvf]
 help      = Tests, nvfortran, optimised (fortran-toolchains matrix: family nvf)
@@ -116,14 +120,17 @@ template  = template-tests template-nvf template-debug
 [tests-intel]
 help      = Tests, ifx, optimised (fortran-toolchains matrix: family intel)
 template  = template-tests template-intel-release template-intel
+preproc   = -DPENF_R16P
 
 [tests-intel-debug]
 help      = Tests, ifx, all checks on
 template  = template-tests template-intel template-debug
+preproc   = -DPENF_R16P
 
 [tests-lfortran]
 help      = Tests, LFortran, optimised (fortran-toolchains matrix: family lfortran)
 template  = template-tests template-lfortran template-release
+preproc   = -DPENF_R16P
 
 # ── tool modes: the programs of src/tools into exe-tools/, driven by scripts (not tests: run_tests.sh ignores them) ──
 [tools-gnu]

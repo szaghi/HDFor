@@ -66,18 +66,20 @@ A group of at most 8 links is written with the links in its header; a larger one
 | `dataspace 2 scalar`, `dataspace 2 simple` | IV.A.2.b | yes, up to rank 7 | yes, with the dimensions it can grow to for a dataset that grows |
 | `dataspace 2 null` | IV.A.2.b | as a dataset without elements | no |
 | `datatype 1 integer`, `datatype 2 integer`, `datatype 3 integer` | IV.A.2.d | signed and unsigned, of 1, 2, 4 and 8 bytes, either byte order | version 1, little-endian; unsigned with `unsigned=.true.` |
-| `datatype 1 real`, `datatype 2 real`, `datatype 3 real` | IV.A.2.d | IEEE, of 4 and 8 bytes, either byte order | version 1, little-endian |
+| `datatype 1 real`, `datatype 2 real`, `datatype 3 real` | IV.A.2.d | IEEE, of 2, 4, 8 and 16 bytes, either byte order | version 1, little-endian; of 16 bytes with `-DPENF_R16P` |
 | `datatype 1 text`, `datatype 2 text`, `datatype 3 text` | IV.A.2.d | fixed length, any padding | version 1, padded with blanks, ASCII or UTF-8 |
-| `datatype 1 compound`, `datatype 2 compound`, `datatype 3 compound`, `datatype 4 compound` | IV.A.2.d | refused | no |
+| `datatype 1 compound`, `datatype 2 compound`, `datatype 3 compound`, `datatype 4 compound` | IV.A.2.d | complex numbers as h5py writes them (two reals `r` and `i`); any other refused | version 3, complex numbers |
 | `datatype 1 enumeration`, `datatype 2 enumeration`, `datatype 3 enumeration`, `datatype 4 enumeration` | IV.A.2.d | as the integers of its base; names and values by `enumeration` | version 1, logicals as h5py's booleans |
 | `datatype 1 variable-length`, `datatype 3 variable-length`, `datatype 4 variable-length` | IV.A.2.d | text, ASCII or UTF-8, from the global heap (III.E); sequences refused | version 1, text, with `variable=.true.` |
 | `datatype 1 reference`, `datatype 3 reference`, `datatype 4 reference` | IV.A.2.d | refused | no |
 | `datatype 2 array`, `datatype 3 array`, `datatype 4 array` | IV.A.2.d | refused | no |
 | `datatype 1 bitfield` | IV.A.2.d | of 1, 2, 4 and 8 bytes, as unsigned integers, either byte order | no |
-| `datatype 1 opaque`, `datatype 1 time`, `datatype 5 complex` | IV.A.2.d | refused | no |
+| `datatype 5 complex` | IV.A.2.d | of reals of 4, 8 and 16 bytes | no |
+| `datatype 1 opaque`, `datatype 1 time` | IV.A.2.d | refused | no |
 
 Unsigned integers have no Fortran kind of their own: they are read into a wider one (`uint64` into `I8P`, a value above
-`huge(1_I8P)` an error). Reals of 2 bytes are refused by name. The six kinds are
+`huge(1_I8P)` an error). Reals of 2 bytes are read into `R4P` or `R8P`; those of 16 bytes into `real(R16P)` where the compiler
+has it, else into `R8P` with `convert=.true.`. The six kinds are
 read into one another as [Reading a file](./reading#kinds) tells: widening silently, any other pair with `convert=.true.`,
 a value that does not fit an error.
 

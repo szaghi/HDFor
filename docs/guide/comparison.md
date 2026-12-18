@@ -12,7 +12,7 @@ HDFor beside the [HDF5 library](https://github.com/HDFGroup/hdf5) with its Fortr
 | To install | nothing: compiled with your program | the library, built again for each compiler and each MPI; zlib for deflate |
 | `.mod` files of another compiler | none | `hdf5.mod` works only with the compiler that wrote it |
 | Calls to write an array | 3 | 9, each with its status |
-| Kinds | integers of 1, 2, 4, 8 bytes, signed and unsigned, reals of 4 and 8, text of fixed and variable length, logicals; enumerations and bitfields read; read into one another | all, and user-defined, compound, variable-length, references |
+| Kinds | integers of 1, 2, 4, 8 bytes, signed and unsigned, reals of 4, 8 and 16 (2 read), text of fixed and variable length, logicals, complex numbers; enumerations and bitfields read; read into one another | all, and user-defined, compound, variable-length, references |
 | Conversion between kinds | widening silently, narrowing with `convert=.true.`, a value that does not fit an error | yes |
 | Part of a dataset | [boxes with steps](./reading#parts-of-a-dataset), through a handle | yes, hyperslabs and points |
 | Change a file | [adding to it](./writing#changing-a-file): groups, datasets, attributes, deleted and replaced; the rest [planned](https://github.com/szaghi/HDFor/issues/4) | yes |

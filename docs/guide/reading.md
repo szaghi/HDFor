@@ -68,6 +68,21 @@ integer(I2P) :: types(1000)
 call f%read('/cells/types', types, error)                  ! uint8 in the file (VTKHDF): widened, nothing asked
 ```
 
+Reals of 2 bytes (NumPy's `float16`, `R2P` for `kind_of`) have no Fortran kind: they are read exactly into `R4P` or `R8P`,
+with nothing asked. Reals of 16 bytes (IEEE binary128, `R16P`) are read as they are into `real(R16P)` where HDFor is built
+with `-DPENF_R16P` ([Installation](./installation)), and any other number widens into them; without it they are read into
+`R8P` with `convert=.true.`, rounded, and one beyond its range is an error. They are read whole, not by parts through a handle.
+
+Complex numbers are read into `complex(R4P)`, `complex(R8P)` or, with `-DPENF_R16P`, `complex(R16P)`, as reals are:
+widened with nothing asked, narrowed with `convert=.true.`. HDFor knows them in both forms a file holds: the compound of two
+reals `r` and `i` (or `real` and `imag`) that h5py and NumPy write, and the complex class of HDF5 2.0. `kind_of` names them
+`C4P`, `C8P` or `C16P`, the bytes of a part; ranks 0 to 6, read whole, not by parts through a handle.
+
+```fortran
+complex(R8P) :: modes(64)
+call f%read('/spectrum/modes', modes, error)                ! NumPy's complex128, or complex64 widened
+```
+
 An enumeration is read as the integers of its base, and `kind_of` names that base. Its members, their names and values in
 the order of the file, come from `enumeration`. h5py's booleans are an enumeration of 1-byte integers, `FALSE` 0 and `TRUE`
 1: they read into integers, or into `logical`, as any integers do (0 is false, any other value true). A bitfield of 1, 2, 4

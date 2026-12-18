@@ -10,9 +10,18 @@ program hdfor_test_types
 !< Enumerations (3.1): those h5py writes (src/tests/files/enums.h5, superblock 3, and enums_superblock0.h5, the oldest
 !< encoding), of signed and unsigned bases, big-endian, of 8 bytes, attributes: read as their integers, their names and
 !< values by `enumeration`. h5py's booleans read into logicals; bitfields read as unsigned integers. Logicals written by
-!< HDFor as h5py's booleans, read back. With HDFOR_TEST_OUTPUT the files stay in that directory.
+!< HDFor as h5py's booleans, read back.
+!<
+!< Reals of 2 bytes (3.2): NumPy's float16, both byte orders, read exactly into R4P and R8P. Reals of 16 bytes (IEEE
+!< binary128, src/tests/files/reals.h5): into R8P with convert, rounded, one above its range an error; built with -DPENF_R16P,
+!< into real(R16P) as they are, and written.
+!<
+!< Complex numbers (3.2): those h5py writes, a compound of two reals `r` and `i` (or `real` and `imag`), both byte orders,
+!< chunked and compressed, an attribute (src/tests/files/complex.h5); HDF5 2.0's complex class (complex_class.h5). Written by
+!< HDFor as h5py's compound, read back. With HDFOR_TEST_OUTPUT the files stay in that directory.
 use hdfor
-use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
+use penf, only : I1P, I2P, I4P, I8P, R4P, R8P, R16P
+use, intrinsic :: ieee_arithmetic, only : ieee_is_finite, ieee_is_nan
 implicit none
 character(*), parameter   :: REFERENCE = 'src/tests/files/' !< The reference files of the library.
 character(512)            :: argument     !< Value of HDFOR_TEST_OUTPUT.
@@ -28,7 +37,15 @@ call write_unsigned(output//'hdfor_written_types_unsigned.h5')
 call read_enums('enums')
 call read_enums('enums_superblock0')
 call write_logicals(output//'hdfor_written_types_logical.h5')
+call read_reals
+call read_complex
+call write_complex(output//'hdfor_written_types_complex.h5')
+#ifdef PENF_R16P
+call write_quads(output//'hdfor_written_types_quad.h5')
+#endif
 if (argument == '') then ! no directory asked: the files go
+   call delete('hdfor_written_types_quad.h5')
+   call delete('hdfor_written_types_complex.h5')
    call delete('hdfor_written_types_unsigned.h5')
    call delete('hdfor_written_types_logical.h5')
 endif
@@ -265,6 +282,196 @@ contains
                                     'FALSE 0, TRUE 1, as h5py writes them')
    call f%close(error)
    endsubroutine write_logicals
+
+   subroutine read_reals()
+   !< Read the reals of 2 and of 16 bytes.
+   type(hdf5_file)  :: f       !< The file.
+   type(hdf5_error) :: error   !< The error.
+   real(R4P)        :: h4(7)   !< Reals of 2 bytes, into R4P.
+   real(R8P)        :: h8(7)   !< Reals of 2 bytes, into R8P.
+   real(R4P)        :: a(2)    !< An attribute.
+   real(R8P)        :: q8(6)   !< Reals of 16 bytes, into R8P.
+   real(R8P)        :: big(1)  !< A real of 16 bytes above the range of R8P.
+   integer(I4P)     :: k(7)    !< Integers.
+   integer(I4P)     :: o       !< Counter.
+   character(3)     :: suffix(2) = ['   ', '_be'] !< The byte orders.
+#ifdef PENF_R16P
+   real(R16P)       :: q(6)    !< Reals of 16 bytes.
+   real(R16P)       :: w(7)    !< Reals of 2 bytes, into R16P.
+#endif
+
+   call f%open(REFERENCE//'reals.h5', error)
+   call check(.not.error%failed(), 'reals.h5 opened '//trim(error%message))
+   call check(f%kind_of('/half') == 'R2P' .and. f%kind_of('/quad') == 'R16P', 'reals of 2 and 16 bytes have a kind: '// &
+              f%kind_of('/half')//' '//f%kind_of('/quad'))
+   do o = 1, 2
+      call f%read('/half'//trim(suffix(o)), h4, error)
+      call check(.not.error%failed() .and. all(h4(1:5) == [0._R4P, 1.5_R4P, -2.25_R4P, 65504._R4P, 2._R4P**(-24)]) .and. &
+                 .not.ieee_is_finite(h4(6)) .and. h4(6) > 0._R4P .and. ieee_is_nan(h4(7)), 'float16 into R4P'// &
+                 trim(suffix(o))//' '//trim(error%message))
+      call f%read('/half'//trim(suffix(o)), h8, error)
+      call check(.not.error%failed() .and. all(h8(1:5) == [0._R8P, 1.5_R8P, -2.25_R8P, 65504._R8P, 2._R8P**(-24)]) .and. &
+                 ieee_is_nan(h8(7)), 'float16 into R8P'//trim(suffix(o))//' '//trim(error%message))
+      call f%read('/quad'//trim(suffix(o)), q8, error)
+      call check(error%code == HDF5_ERROR_KIND .and. index(error%message, 'convert') > 0, 'a real of 16 bytes into R8P: '// &
+                 'refused without convert: '//trim(error%message))
+      call f%read('/quad'//trim(suffix(o)), q8, error, convert=.true.)
+      call check(.not.error%failed() .and. all(q8(1:5) == [1.5_R8P, -2.25_R8P, 1._R8P, 2._R8P**(-1000), 0._R8P]) .and. &
+                 .not.ieee_is_finite(q8(6)) .and. q8(6) < 0._R8P, 'reals of 16 bytes into R8P, rounded'//trim(suffix(o))// &
+                 ' '//trim(error%message))
+   enddo
+   call f%read('/', a, error, attribute='half')
+   call check(.not.error%failed() .and. all(a == [0.5_R4P, -0.5_R4P]), 'an attribute of float16 '//trim(error%message))
+   call f%read('/half', k, error, convert=.true.)
+   call check(error%code == HDF5_ERROR_KIND, 'float16 into integers: inf does not fit: '//trim(error%message))
+   call f%read('/quad_big', big, error, convert=.true.)
+   call check(error%code == HDF5_ERROR_KIND .and. index(error%message, '2000') > 0, 'a real of 16 bytes above the range '// &
+              'of R8P: '//trim(error%message))
+#ifdef PENF_R16P
+   call f%read('/quad', q, error)
+   call check(.not.error%failed() .and. all(q(1:5) == [1.5_R16P, -2.25_R16P, 1._R16P + 2._R16P**(-100), 2._R16P**(-1000), &
+              0._R16P]) .and. .not.ieee_is_finite(q(6)), 'reals of 16 bytes into R16P, as they are '//trim(error%message))
+   call f%read('/quad_be', q, error)
+   call check(.not.error%failed() .and. q(3) == 1._R16P + 2._R16P**(-100), 'big-endian, into R16P '//trim(error%message))
+   call f%read('/half', w, error)
+   call check(.not.error%failed() .and. all(w(1:5) == [0._R16P, 1.5_R16P, -2.25_R16P, 65504._R16P, 2._R16P**(-24)]), &
+              'float16 into R16P, widened '//trim(error%message))
+#endif
+   call f%close(error)
+   endsubroutine read_reals
+
+#ifdef PENF_R16P
+   subroutine write_quads(filename)
+   !< Reals of 16 bytes written, read back.
+   character(*), intent(in) :: filename !< The file.
+   type(hdf5_file)          :: f        !< The file.
+   type(hdf5_error)         :: error    !< The error.
+   real(R16P)               :: x(4)     !< Reals of 16 bytes.
+   real(R16P), allocatable  :: y(:,:)   !< Reals of 16 bytes, rank 2.
+   real(R16P)               :: s        !< One.
+   real(R8P)                :: d(4)     !< Into R8P.
+   complex(R16P)            :: q(2)     !< Complex numbers of 16 bytes a part.
+   integer(I4P)             :: i        !< Counter.
+
+   x = [1._R16P / 3._R16P, huge(1._R16P), tiny(1._R16P), -0.5_R16P]
+   call f%create(filename, error)
+   call f%write('/quad', x, error)
+   call f%write('/grid', reshape([(real(i, R16P) / 7._R16P, i=1, 60)], [6, 10]), error, compression=4)
+   call f%write('/', 1._R16P / 3._R16P, error, attribute='third')
+   call f%write('/q', [cmplx(1._R16P / 3._R16P, -1._R16P, R16P), cmplx(2._R16P, 0.5_R16P, R16P)], error)
+   call check(f%kind_of('/quad') == 'R16P', 'reals of 16 bytes being written: '//f%kind_of('/quad'))
+   call f%close(error)
+   call check(.not.error%failed(), 'reals of 16 bytes written '//trim(error%message))
+   call f%open(filename, error)
+   call f%read('/quad', x, error)
+   call check(.not.error%failed() .and. x(1) == 1._R16P / 3._R16P .and. x(2) == huge(1._R16P) .and. &
+              x(3) == tiny(1._R16P) .and. x(4) == -0.5_R16P, 'reals of 16 bytes read back '//trim(error%message))
+   call f%read_allocatable('/grid', y, error)
+   call check(.not.error%failed() .and. all(shape(y) == [6, 10]), 'compressed, rank 2 '//trim(error%message))
+   if (all(shape(y) == [6, 10])) call check(all(y == reshape([(real(i, R16P) / 7._R16P, i=1, 60)], [6, 10])), 'their values')
+   call f%read('/', s, error, attribute='third')
+   call check(.not.error%failed() .and. s == 1._R16P / 3._R16P, 'an attribute of 16 bytes '//trim(error%message))
+   call f%read('/quad', d, error, convert=.true.)
+   call check(error%code == HDF5_ERROR_KIND, 'huge(R16P) into R8P: does not fit: '//trim(error%message))
+   call f%read('/q', q, error)
+   call check(.not.error%failed() .and. q(1) == cmplx(1._R16P / 3._R16P, -1._R16P, R16P) .and. &
+              q(2) == cmplx(2._R16P, 0.5_R16P, R16P), 'complex numbers of 16 bytes a part read back '//trim(error%message))
+   call f%close(error)
+   endsubroutine write_quads
+#endif
+
+   subroutine read_complex()
+   !< Read complex numbers, as h5py writes them and in HDF5 2.0's class.
+   type(hdf5_file)              :: f        !< The file.
+   type(hdf5_error)             :: error    !< The error.
+   complex(R4P)                 :: z4(3)    !< Complex numbers, kind R4P.
+   complex(R8P)                 :: z8(3)    !< Complex numbers, kind R8P.
+   complex(R8P)                 :: one      !< A complex number.
+   complex(R8P), allocatable    :: table(:,:) !< Complex numbers, rank 2.
+   real(R8P)                    :: r(3)     !< Reals.
+   integer(I8P), allocatable    :: dims(:)  !< Dimensions.
+   integer(I4P)                 :: i        !< Counter.
+   character(9)                 :: names(4) = ['c16      ', 'c16_be   ', 'c16_named', 'c8       '] !< Datasets.
+   complex(R8P), parameter      :: VALUES(3) = [(1._R8P, 2._R8P), (3._R8P, -4._R8P), (-0.5_R8P, 0.25_R8P)] !< Their values.
+   complex(R4P), parameter      :: VALUES4(3) = [(1._R4P, 2._R4P), (3._R4P, -4._R4P), (-0.5_R4P, 0.25_R4P)] !< In R4P (LFortran
+                                                                                                         !< 0.69 refuses cmplx(z, kind=))
+
+   call f%open(REFERENCE//'complex.h5', error)
+   call check(.not.error%failed(), 'complex.h5 opened '//trim(error%message))
+   call check(f%kind_of('/c8') == 'C4P' .and. f%kind_of('/c16') == 'C8P', 'complex numbers have a kind: '//f%kind_of('/c8'))
+   do i = 1, size(names)
+      call f%read('/'//trim(names(i)), z8, error)
+      call check(.not.error%failed() .and. all(z8 == VALUES), 'complex into complex(R8P): '//trim(names(i))//' '// &
+                 trim(error%message))
+   enddo
+   call f%read('/c8', z4, error)
+   call check(.not.error%failed() .and. all(z4 == VALUES4), 'complex64 into complex(R4P) '//trim(error%message))
+   call f%read('/c16', z4, error)
+   call check(error%code == HDF5_ERROR_KIND .and. index(error%message, 'convert') > 0, 'complex128 into complex(R4P): '// &
+              'refused without convert: '//trim(error%message))
+   call f%read('/c16', z4, error, convert=.true.)
+   call check(.not.error%failed() .and. all(z4 == VALUES4), 'complex128 into complex(R4P), converted '// &
+              trim(error%message))
+   call f%read('/c16', r, error)
+   call check(error%code == HDF5_ERROR_KIND, 'complex numbers into reals: refused: '//trim(error%message))
+   call f%read('/c16', one, error)
+   call check(error%code == HDF5_ERROR_RANK, 'complex numbers of rank 1 into rank 0: '//trim(error%message))
+   call f%dims('/c16', dims, error)
+   call check(.not.error%failed() .and. size(dims) == 1, 'the dimensions of complex numbers: theirs '//trim(error%message))
+   if (size(dims) == 1) call check(dims(1) == 3_I8P, 'three of them')
+   call f%read_allocatable('/c16_table', table, error)
+   call check(.not.error%failed() .and. all(shape(table) == [3, 2]), 'complex numbers chunked, compressed, rank 2 '// &
+              trim(error%message))
+   if (all(shape(table) == [3, 2])) call check(all(table == reshape([(cmplx(i, i + 6, kind=R8P), i=0, 5)], [3, 2])), &
+                                               'their values')
+   call f%read('/', z4(1:2), error, attribute='c8')
+   call check(.not.error%failed() .and. all(z4(1:2) == VALUES4(1:2)), 'an attribute of complex numbers '// &
+              trim(error%message))
+   call f%close(error)
+   call f%open(REFERENCE//'complex_class.h5', error)
+   call check(.not.error%failed(), 'complex_class.h5 opened '//trim(error%message))
+   if (.not.error%failed()) then
+      call check(f%kind_of('/complex_f4') == 'C4P' .and. f%kind_of('/complex_f8') == 'C8P', 'HDF5 2.0 complex numbers have '// &
+                 'a kind: '//f%kind_of('/complex_f4'))
+      call f%read('/complex_f8', z8, error)
+      call check(.not.error%failed() .and. all(z8 == VALUES), 'HDF5 2.0 complex numbers of R8P '//trim(error%message))
+      call f%read('/complex_f4', z8, error)
+      call check(.not.error%failed() .and. all(z8 == VALUES), 'HDF5 2.0 complex numbers of R4P into R8P '//trim(error%message))
+      call f%close(error)
+   endif
+   endsubroutine read_complex
+
+   subroutine write_complex(filename)
+   !< Complex numbers written, read back.
+   character(*), intent(in)  :: filename   !< The file.
+   type(hdf5_file)           :: f          !< The file.
+   type(hdf5_error)          :: error      !< The error.
+   complex(R8P)              :: z(4)       !< Complex numbers.
+   complex(R8P)              :: zw(4)      !< Those written.
+   complex(R4P)              :: s          !< One.
+   complex(R8P), allocatable :: grid(:,:)  !< Complex numbers, rank 2.
+   integer(I4P)              :: i          !< Counter.
+
+   zw = [cmplx(1._R8P, -1._R8P, R8P), cmplx(0._R8P, 0._R8P, R8P), cmplx(huge(1._R8P), tiny(1._R8P), R8P), &
+         cmplx(-0.5_R8P, 1._R8P / 3._R8P, R8P)]
+   call f%create(filename, error)
+   call f%write('/z', zw, error)
+   call f%write('/grid', reshape([(cmplx(i, -i, kind=R8P), i=1, 40)], [5, 8]), error, compression=5)
+   call f%write('/', (1.5_R4P, -2.5_R4P), error, attribute='s')
+   call check(f%kind_of('/z') == 'C8P', 'complex numbers being written: '//f%kind_of('/z'))
+   call f%close(error)
+   call check(.not.error%failed(), 'complex numbers written '//trim(error%message))
+   call f%open(filename, error)
+   call f%read('/z', z, error)
+   call check(.not.error%failed() .and. all(z == zw), 'complex numbers read back '//trim(error%message))
+   call f%read_allocatable('/grid', grid, error)
+   call check(.not.error%failed() .and. all(shape(grid) == [5, 8]), 'compressed, rank 2 '//trim(error%message))
+   if (all(shape(grid) == [5, 8])) call check(all(grid == reshape([(cmplx(i, -i, kind=R8P), i=1, 40)], [5, 8])), &
+                                              'their values')
+   call f%read('/', s, error, attribute='s')
+   call check(.not.error%failed() .and. s == (1.5_R4P, -2.5_R4P), 'an attribute, complex(R4P) '//trim(error%message))
+   call f%close(error)
+   endsubroutine write_complex
 
    subroutine delete(name)
    !< Delete a file.

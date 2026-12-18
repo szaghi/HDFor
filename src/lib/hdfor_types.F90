@@ -317,7 +317,7 @@ contains
 
    element%name = 'complex'
    element%is_known = .false.
-   if (base%name == 'R4P' .or. base%name == 'R8P') then
+   if (base%name == 'R4P' .or. base%name == 'R8P' .or. base%name == 'R16P') then
       element%name = 'C'//base%name(2:)
       element%is_known = .true.
       element%is_big = base%is_big
