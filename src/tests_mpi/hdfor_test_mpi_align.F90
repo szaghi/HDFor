@@ -1,12 +1,16 @@
-!< HDFor test: the file system's options of a file written by all the ranks: hints and alignment (szaghi/HDFor#4, step 5.3).
+!< HDFor test: the file system's options of a file written by all the ranks: hints, alignment, gathering (szaghi/HDFor#4, 5.3).
 program hdfor_test_mpi_align
-!< HDFor test: the file system's options of a file written by all the ranks: hints and alignment (szaghi/HDFor#4, step 5.3).
+!< HDFor test: the file system's options of a file written by all the ranks: hints, alignment, gathering (szaghi/HDFor#4, 5.3).
 !<
 !< Every rank declares a small dataset, a block for each rank, a grid shared by all, a shared series that grows (3 steps) and a
 !< compressed block, with `mpi_store(comm, info=, align=4096, threshold=1024)`, and writes its part. Read back, every value is
 !< the one written; the data of every dataset of one piece of at least 1024 bytes start at a multiple of 4096, the small one
 !< where it falls. Hints alone change no byte: the file is that of `mpi_store(comm)`, byte for byte. An alignment below 0, or
 !< one that differs on one rank, is an error on every rank, and no file is left half made.
+!<
+!< Gathering (`gather=`) changes no byte either: the same datasets, and three fields of a block for each rank (writes that follow
+!< one another), give the file of `mpi_store(comm)`, and aligned the file aligned without gathering, byte for byte; a block
+!< read back by its rank before the file is flushed is the one it wrote (what is held is written before a read).
 !<
 !< With HDFOR_TEST_OUTPUT the files go to that directory and stay there, for scripts/judge.py.
 use hdfor
@@ -51,6 +55,15 @@ call MPI_Info_set(info, 'romio_cb_write', 'enable')
 call test_aligned(output//'hdfor_written_mpi_align.h5')
 call test_hints(output//'hdfor_written_mpi_hints.h5', output//'hdfor_written_mpi_plain.h5')
 call test_refused(output//'hdfor_written_mpi_align_refused.h5')
+call test_same(mpi_store(MPI_COMM_WORLD%MPI_VAL, gather=65536), mpi_store(MPI_COMM_WORLD%MPI_VAL), &
+               output//'hdfor_written_mpi_gather.h5', output//'hdfor_written_mpi_gather_plain.h5', 'gathered')
+call test_same(mpi_store(MPI_COMM_WORLD%MPI_VAL, gather=1000), mpi_store(MPI_COMM_WORLD%MPI_VAL), &
+               output//'hdfor_written_mpi_gather_small.h5', output//'hdfor_written_mpi_gather_small_plain.h5', &
+               'gathered by less than a block')
+call test_same(mpi_store(MPI_COMM_WORLD%MPI_VAL, align=ALIGN, threshold=THRESHOLD, gather=1048576), &
+               mpi_store(MPI_COMM_WORLD%MPI_VAL, align=ALIGN, threshold=THRESHOLD), &
+               output//'hdfor_written_mpi_gather_align.h5', output//'hdfor_written_mpi_gather_align_plain.h5', &
+               'gathered and aligned')
 call MPI_Info_free(info)
 call MPI_Allreduce(failures, all_failures, 1, MPI_INTEGER, MPI_SUM, MPI_COMM_WORLD)
 if (me == 0 .and. all_failures == 0) print '(A,I0,A,I0,A)', 'hdfor_test_mpi_align: ok (', checks, ' checks, ', ranks, &
@@ -280,6 +293,62 @@ contains
    read(unit) bytes
    close(unit)
    endsubroutine bytes_of
+
+   subroutine test_same(one, other, first, second, what)
+   !< Write the same datasets, and three fields of a block for each rank, with two stores: the files are the same, byte by byte.
+   type(mpi_store), intent(in) :: one        !< A store.
+   type(mpi_store), intent(in) :: other      !< The other.
+   character(*),    intent(in) :: first      !< The file of the one.
+   character(*),    intent(in) :: second     !< The file of the other.
+   character(*),    intent(in) :: what       !< What is compared.
+   type(hdf5_file)             :: f          !< A file.
+   type(hdf5_error)            :: error      !< The error.
+   integer(I1P), allocatable   :: a(:), b(:) !< Their bytes.
+
+   call f%create(first, error, store=one)
+   call write_fields(f)
+   call write_all(f)
+   call f%close(error)
+   call check(.not.error%failed(), what//': '//trim(error%message))
+   call f%create(second, error, store=other)
+   call write_fields(f)
+   call write_all(f)
+   call f%close(error)
+   call check(.not.error%failed(), what//', the other: '//trim(error%message))
+   call MPI_Barrier(MPI_COMM_WORLD)
+   if (me == 0) then
+      call bytes_of(first, a)
+      call bytes_of(second, b)
+      call check(size(a) == size(b), what//': as large as the other')
+      if (size(a) == size(b)) call check(all(a == b), what//': the other, byte by byte')
+   endif
+   call delete(first)
+   call delete(second)
+   endsubroutine test_same
+
+   subroutine write_fields(f)
+   !< Declare three fields of a block for each rank, one after the other; each rank writes its own, then reads the first back.
+   type(hdf5_file), intent(inout) :: f         !< The file.
+   type(hdf5_error)               :: error     !< The error.
+   real(R8P), allocatable         :: x(:,:,:)  !< A field read back.
+   character(24)                  :: name      !< Name of a field.
+   integer                        :: r, q      !< Counters.
+
+   do r = 0, ranks - 1
+      do q = 1, 3
+         write(name, '(A,I0,A,I0)') '/fields_', r, '_q', q
+         call f%declare(trim(name), 0._R8P, [7_I8P, 6_I8P, 5_I8P], error, owner=int(r, I4P))
+      enddo
+   enddo
+   do q = 1, 3
+      write(name, '(A,I0,A,I0)') '/fields_', me, '_q', q
+      call f%write(trim(name), block_of(me) + real(q, R8P), error)
+   enddo
+   write(name, '(A,I0,A)') '/fields_', me, '_q1'
+   call f%read_allocatable(trim(name), x, error)
+   call check(.not.error%failed(), 'a field read back while it is written: '//trim(error%message))
+   if (allocated(x)) call check(all(x == block_of(me) + 1._R8P), 'a field read back while it is written, its values')
+   endsubroutine write_fields
 
    subroutine test_refused(filename)
    !< An alignment below 0, and one that differs on a rank, are errors on every rank.

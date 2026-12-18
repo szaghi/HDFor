@@ -27,6 +27,10 @@ module hdfor_mpi
 !<
 !< Every rank gives the same. Without them the file is the same, byte for byte.
 !<
+!< `gather=` bytes: the writes of a rank that follow one another in the file are held, up to that many bytes, and written as
+!< one: the blocks of a rank, each of a few datasets, reach the file system in large writes. What is held is written before any
+!< read, collective write, `flush` or `close`, so the file is the same, byte for byte; a rank holds `gather` bytes more.
+!<
 !< The module is compiled only by the MPI modes of the build (`src/mpi/`); the library needs no MPI without it. The communicator
 !< and the info object are `integer`s, as `mpi` and `mpi_f08` give them (`comm%MPI_VAL`).
 use hdfor_error, only : hdf5_error, HDF5_ERROR_ARGUMENT, HDF5_ERROR_IO, HDF5_ERROR_OPEN
@@ -47,6 +51,10 @@ type, extends(byte_store) :: mpi_store
    type(MPI_Info)            :: info               !< Hints for MPI-IO, from the user; MPI_INFO_NULL if none.
    integer(I8P)              :: align = 0_I8P      !< Data start at a multiple of it, if above 0.
    integer(I8P)              :: threshold = 1_I8P  !< Bytes of the smallest data aligned.
+   integer(I8P)              :: gather = 0_I8P     !< Writes that follow one another held up to these bytes, if above 0.
+   integer(I1P), allocatable :: held(:)            !< The writes held: one run of the file.
+   integer(I8P)              :: held_at = 0_I8P    !< Byte of the file where the run held starts.
+   integer(I8P)              :: held_n = 0_I8P     !< Bytes held.
    integer(I4P)              :: me = 0_I4P         !< This rank.
    integer(I4P)              :: size_ = 1_I4P      !< The ranks.
    logical                   :: is_open = .false.  !< The file is open.
@@ -86,12 +94,13 @@ interface mpi_store
 endinterface mpi_store
 
 contains
-   function new_mpi_store(comm, info, align, threshold) result(store)
+   function new_mpi_store(comm, info, align, threshold, gather) result(store)
    !< Return the store of the ranks of a communicator: give it to `create`, on every rank, with the same arguments.
    integer, intent(in)           :: comm      !< The communicator, as `mpi` gives it, or `comm%MPI_VAL` of `mpi_f08`.
    integer, intent(in), optional :: info      !< Hints for MPI-IO: an info object, as `mpi` gives it, or `info%MPI_VAL`.
    integer, intent(in), optional :: align     !< Bytes: data start at a multiple of them.
    integer, intent(in), optional :: threshold !< Bytes of the smallest data aligned (1 by default).
+   integer, intent(in), optional :: gather    !< Bytes: writes of a rank that follow one another held up to them, written as one.
    type(mpi_store)               :: store     !< The store.
    integer                       :: me        !< This rank.
    integer                       :: size_     !< The ranks.
@@ -101,6 +110,7 @@ contains
    if (present(info)) store%info%MPI_VAL = info
    if (present(align)) store%align = int(align, I8P)
    if (present(threshold)) store%threshold = int(threshold, I8P)
+   if (present(gather)) store%gather = max(0_I8P, int(gather, I8P))
    call MPI_Comm_rank(store%comm, me)
    call MPI_Comm_size(store%comm, size_)
    store%me = int(me, I4P)
@@ -175,6 +185,7 @@ contains
    self%filename = filename
    self%writer = 0_I4P
    self%n = 0_I8P
+   self%held_n = 0_I8P
    endsubroutine mpi_create
 
    subroutine mpi_change(self, filename, error)
@@ -203,6 +214,7 @@ contains
    self%writer = 0_I4P
    call MPI_File_get_size(self%handle, size_, ierror)
    self%n = int(size_, I8P)
+   self%held_n = 0_I8P
    endsubroutine mpi_change
 
    subroutine mpi_open(self, filename, error)
@@ -234,6 +246,7 @@ contains
    integer                         :: ierror !< Status of an MPI call.
 
    if (.not.self%is_open) return
+   call put_out(self, error)
    call MPI_File_close(self%handle, ierror)
    self%is_open = .false.
    if (ierror /= MPI_SUCCESS .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot close '//self%filename)
@@ -246,6 +259,7 @@ contains
    integer                         :: ierror !< Status of an MPI call.
 
    if (.not.self%is_open) return
+   call put_out(self, error)
    call MPI_File_sync(self%handle, ierror)
    if (ierror /= MPI_SUCCESS .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot write '//self%filename)
    endsubroutine mpi_flush
@@ -258,6 +272,7 @@ contains
    type(hdf5_error), intent(inout) :: error !< The error.
 
    if (.not.self%is_open .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'the file is not open')
+   call put_out(self, error)
    endsubroutine mpi_flush_at_close
 
    subroutine mpi_publish(self, error)
@@ -267,6 +282,7 @@ contains
    type(hdf5_error), intent(inout) :: error !< The error.
 
    if (.not.self%is_open .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'the file is not open')
+   call put_out(self, error)
    endsubroutine mpi_publish
 
    subroutine mpi_write_runs(self, position, length, bytes, error)
@@ -287,6 +303,7 @@ contains
    integer                         :: failed      !< 1 if this rank cannot write its runs, the sum over the ranks after.
    integer                         :: n           !< Runs.
 
+   call put_out(self, error) ! the independent writes held go before the collective one
    n = size(position)
    total = sum(length)
    failed = 0
@@ -316,6 +333,20 @@ contains
    call MPI_Type_free(view, ierror)
    if (n > 0) self%n = max(self%n, position(n) + length(n))
    endsubroutine mpi_write_runs
+
+   subroutine put_out(self, error)
+   !< Write what is held, by this rank alone.
+   class(mpi_store), intent(inout) :: self   !< The store.
+   type(hdf5_error), intent(inout) :: error  !< The error.
+   type(MPI_Status)                :: status !< Status of the write.
+   integer                         :: ierror !< Status of an MPI call.
+
+   if (self%held_n == 0_I8P) return
+   call MPI_File_write_at(self%handle, int(self%held_at, MPI_OFFSET_KIND), self%held, int(self%held_n), MPI_BYTE, status, &
+                          ierror)
+   self%held_n = 0_I8P
+   if (ierror /= MPI_SUCCESS .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot write '//self%filename)
+   endsubroutine put_out
 
    pure function mpi_place(self, first, n) result(address)
    !< Return where data of some bytes go, the first free byte of the file given: at the next multiple of `align`, if they have

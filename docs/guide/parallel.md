@@ -131,8 +131,13 @@ call f%create('run.h5', error, store=mpi_store(comm, info=info%MPI_VAL, align=10
   block of its server, and no two ranks share one. The metadata are not aligned. The space before an aligned piece is
   left empty: with pieces just above `threshold` the file grows by up to `align` bytes each.
 
-Every rank gives the same; an alignment below 0, or one that differs on a rank, is an error on every rank at `create` or
-`open`. Without them the file is the same, byte for byte, as without the options.
+- `gather=`: bytes; the writes of a rank that follow one another in the file are held, up to that many bytes, and go to
+  the file system as one: a block of a few datasets owned by a rank becomes one large write instead of one per dataset.
+  What is held is written before any read, collective write, `flush` or `close`; the file is the same, byte for byte,
+  and a rank holds `gather` bytes more. A write as large as `gather` or larger goes as it is.
+
+Every rank gives the same alignment; an alignment below 0, or one that differs on a rank, is an error on every rank at
+`create` or `open`. Without the options the file is the same, byte for byte.
 
 ## What is checked
 
@@ -159,7 +164,9 @@ Intel MPI:
 `src/tests_mpi/hdfor_test_mpi_align.F90`, on the same ranks and compilers: with hints and an alignment of 4096 bytes
 from 1024, every value of owned, shared, growing and compressed datasets read back; every piece and chunk of 1024 bytes or
 more at a multiple of 4096, the smaller ones where they fall; the file with hints alone that without, byte by byte; an
-alignment below 0, or different on a rank, refused on every rank.
+alignment below 0, or different on a rank, refused on every rank; gathered by 64 kB, by less than a block and by 1 MiB with
+alignment, the files those of the same calls without gathering, byte by byte, and a block read back by its rank while held
+is the one it wrote.
 
 ## Building
 
