@@ -147,7 +147,23 @@ bash scripts/run_tests.sh --exe-dir exe-mpi --np 7
 LFortran is left out of the MPI modes. With ifx the MPI mode compiles with `-assume nostd_mod_proc_name`: the
 `-standard-semantics` of the other modes names module procedures as Intel MPI's `mpi_f08` was not compiled.
 
+## Changing a file together
+
+A file that exists is changed by the ranks together, as one written by them: `open(name, error, action='readwrite',
+store=mpi_store(comm))` on every rank. What is added follows the rules above; a dataset there before that grows is shared by
+the ranks (its chunks stay where they are, the new ones are placed by every rank alike), so each rank extends it and writes
+its part, together, as VTKFortran continues a time series written by its ranks. A compressed one does not grow so (a shared
+dataset is not compressed yet). What a rank reads while the file is changed is what it wrote, and what was there.
+
+```fortran
+call f%open('series.h5', error, action='readwrite', store=mpi_store(comm))
+d = f%dataset('/columns', error)                      ! there before: shared by the ranks
+call f%extend(d, [4_I8P, columns + ranks], error)
+call f%write(d, my_column, error, start=[1_I8P, columns + me + 1])
+call f%close(error)
+```
+
 ## Not yet
 
-Datasets shared by the ranks, each writing its part, and reading in parallel come in the next phases of the
+Compressed shared datasets, and reading in parallel, come in the next phases of the
 [plan](https://github.com/szaghi/HDFor/issues/4).

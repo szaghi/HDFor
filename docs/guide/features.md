@@ -38,6 +38,7 @@ the format, one by one.
 | One file written by the ranks of an MPI program, each dataset by one rank, compressed or not | done: [Parallel files](./parallel) |
 | Parts of datasets, boxes with steps, read and written through a handle; only the chunks a box reaches are read | done: [Reading](./reading#parts-of-a-dataset), [Writing](./writing#parts-of-a-dataset) |
 | Datasets shared by the ranks, each writing its part, by collective MPI-IO | done: [Parallel files](./parallel#shared-datasets) |
+| A file changed by the ranks together, its datasets there before shared as they grow | done: [Parallel files](./parallel#changing-a-file-together) |
 | Reading in parallel | [planned](https://github.com/szaghi/HDFor/issues/4) |
 
 ## Outside its scope

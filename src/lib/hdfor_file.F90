@@ -675,14 +675,16 @@ type :: hdf5_file
       procedure, pass(self), private :: append_text_1D !< Append, text of variable length, rank 1.
 endtype hdf5_file
 contains
-   subroutine open(self, filename, error, action)
+   subroutine open(self, filename, error, action, store)
    !< Open a file that exists, to read it; with `action='readwrite'`, to change it: what is written goes after what is there,
    !< the objects there before that change get new headers there too, and the superblock, last, leads to them. A file killed
-   !< while it changes is as it was at the last `flush` or `close`, or after.
-   class(hdf5_file), intent(inout)         :: self     !< The file.
-   character(*),     intent(in)            :: filename !< Its name.
-   type(hdf5_error), intent(out), optional :: error    !< The error.
-   character(*),     intent(in),  optional :: action   !< 'read', by default, or 'readwrite'.
+   !< while it changes is as it was at the last `flush` or `close`, or after. With `store=mpi_store(comm)` (`hdfor_mpi`) the
+   !< ranks of `comm` open it together, every rank; changed so, the datasets there before that grow are shared by the ranks.
+   class(hdf5_file),  intent(inout)         :: self     !< The file.
+   character(*),      intent(in)            :: filename !< Its name.
+   type(hdf5_error),  intent(out), optional :: error    !< The error.
+   character(*),      intent(in),  optional :: action   !< 'read', by default, or 'readwrite'.
+   class(byte_store), intent(in),  optional :: store    !< Where the bytes are; a file of the system by default.
    type(hdf5_error)                        :: failure  !< The error, local var.
    logical                                 :: is_changing !< The file is opened to be changed.
 
@@ -699,7 +701,11 @@ contains
          return
       endselect
    endif
-   allocate(stream_store :: self%context%store)
+   if (present(store)) then
+      allocate(self%context%store, source=store)
+   else
+      allocate(stream_store :: self%context%store)
+   endif
    if (is_changing) then
       call self%context%store%change(filename, failure)
    else
@@ -980,9 +986,11 @@ contains
    integer(I8P)                    :: j       !< Counter.
    integer(I4P)                    :: level   !< Level of compression.
    integer(I4P)                    :: r       !< Rank.
+   logical                         :: is_shared !< The file is written by several ranks.
 
    if (error%failed()) return
    if (.not.self%writer%nodes(i)%is_kept .or. self%writer%nodes(i)%is_declared .or. self%writer%nodes(i)%is_group) return
+   is_shared = self%writer%store%ranks() > 1_I4P ! a file of several ranks: the dataset is shared by them
    call drop_image(self)
    call move_alloc(from=self%writer%store, to=self%context%store)
    call self%context%forget
@@ -994,8 +1002,9 @@ contains
                                              error)
    if (.not.error%failed()) call self%writer%adopt_growth(i, source%element, source%shape, source%chunks%dims(1:r), level, &
                                                          list%first(:,1:list%n), list%address(1:list%n), &
-                                                         list%bytes(1:list%n), list%mask(1:list%n), edge, error)
-   if (.not.error%failed() .and. edge > 0_I8P) then ! its last chunk, filled in part, is read again to be filled
+                                                         list%bytes(1:list%n), list%mask(1:list%n), edge, error, is_shared)
+   if (.not.error%failed() .and. edge > 0_I8P .and. self%writer%nodes(i)%owner /= SHARED_OWNER) then
+      ! its last chunk, filled in part, is read again to be filled (a shared one is written where it is, by every rank)
       do j = 1_I8P, list%n
          if (list%address(j) /= self%writer%nodes(i)%plan%address(edge)) cycle
          call read_chunk(self%context, source%chunks, list, j, self%writer%nodes(i)%plan%elements * source%element%n, &

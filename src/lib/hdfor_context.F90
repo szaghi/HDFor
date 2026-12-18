@@ -156,6 +156,10 @@ contains
       endif
       at = position + done - number * PAGE
       part = min(n - done, size(self%pages(slot)%b, kind=I8P) - at)
+      if (part <= 0_I8P) then ! past the end of the store: not written yet (a read ahead, as of a header); zeros
+         bytes(done+1:n) = 0_I1P
+         exit
+      endif
       bytes(done+1:done+part) = self%pages(slot)%b(at+1:at+part)
       done = done + part
    enddo

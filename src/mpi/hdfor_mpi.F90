@@ -45,6 +45,7 @@ type, extends(byte_store) :: mpi_store
       procedure, pass(self) :: flush_at_close => mpi_flush_at_close !< No sync: `close` follows, as in HDF5's MPI-IO driver.
       procedure, pass(self) :: create    => mpi_create    !< Create an empty file, replacing an old one, every rank.
       procedure, pass(self) :: open      => mpi_open      !< Open a file that exists, to read it, every rank.
+      procedure, pass(self) :: change    => mpi_change    !< Open a file that exists, to read and change it, every rank.
       procedure, pass(self) :: bytes     => mpi_bytes     !< Return the size of the file, bytes.
       procedure, pass(self) :: rank      => mpi_rank      !< Return the rank of this process, from 0.
       procedure, pass(self) :: ranks     => mpi_ranks     !< Return the ranks that write the file.
@@ -148,6 +149,29 @@ contains
    self%writer = 0_I4P
    self%n = 0_I8P
    endsubroutine mpi_create
+
+   subroutine mpi_change(self, filename, error)
+   !< Open a file that exists, to read it and to write in it, every rank: what is written goes after what is there, but for the
+   !< superblock. Every rank calls it.
+   class(mpi_store), intent(inout) :: self     !< The store.
+   character(*),     intent(in)    :: filename !< Name of the file.
+   type(hdf5_error), intent(inout) :: error    !< The error.
+   integer                         :: ierror   !< Status of an MPI call.
+   integer                         :: worst    !< The worst status over the ranks.
+   integer(MPI_OFFSET_KIND)        :: size_    !< Size of the file, as MPI gives it.
+
+   call MPI_File_open(self%comm, filename, MPI_MODE_RDWR, MPI_INFO_NULL, self%handle, ierror)
+   call MPI_Allreduce(ierror, worst, 1, MPI_INTEGER, MPI_MAX, self%comm)
+   if (worst /= MPI_SUCCESS) then
+      call error%set(HDF5_ERROR_OPEN, 'cannot open '//trim(filename)//' to change it')
+      return
+   endif
+   self%is_open = .true.
+   self%filename = filename
+   self%writer = 0_I4P
+   call MPI_File_get_size(self%handle, size_, ierror)
+   self%n = int(size_, I8P)
+   endsubroutine mpi_change
 
    subroutine mpi_open(self, filename, error)
    !< Open a file that exists, to read it. Every rank calls it.

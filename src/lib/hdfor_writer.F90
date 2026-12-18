@@ -331,7 +331,7 @@ contains
       endfunction is_named
    endsubroutine delete_attribute
 
-   subroutine adopt_growth(self, i, element, shape_, chunk_dims, level, first, address, bytes, mask, edge, error)
+   subroutine adopt_growth(self, i, element, shape_, chunk_dims, level, first, address, bytes, mask, edge, error, shared)
    !< Make a dataset there before one that grows, declared, its chunks where they are. Its chunks must be laid out as HDFor lays
    !< them out (the dimensions before one whole, those after it of one element); `edge` returns the last chunk along the last
    !< dimension if it is filled in part (0 if none): it must be opened again, with `open_chunk`.
@@ -347,6 +347,7 @@ contains
    integer(I8P),       intent(in)    :: mask(:)       !< Their filters left out.
    integer(I8P),       intent(out)   :: edge          !< The last chunk if filled in part, 0 if none.
    type(hdf5_error),   intent(inout) :: error         !< The error.
+   logical,            intent(in)    :: shared        !< A file of several ranks: the dataset is shared by them.
    type(byte_writer)                 :: others        !< The messages kept, but the shape and the layout.
    integer(I8P)                      :: o, stride, c, at, n !< Counters.
    integer(I4P)                      :: r, k, m, kind !< Rank, dimension divided, counters.
@@ -367,6 +368,11 @@ contains
          return
       endif
    enddo
+   if (shared .and. level > 0_I4P) then
+      call error%set(HDF5_ERROR_UNSUPPORTED, self%nodes(i)%name//' is compressed: in a file of several ranks it is shared, '// &
+                     'and a shared dataset is not compressed yet')
+      return
+   endif
    associate(node => self%nodes(i))
       node%element = element
       node%shape = shape_
@@ -383,7 +389,7 @@ contains
       node%plan%address = UNDEFINED_ADDRESS
       node%plan%bytes = 0_I8P
       node%plan%mask = 0_I8P
-      allocate(node%held(node%plan%n))
+      if (.not.shared) allocate(node%held(node%plan%n)) ! shared: written where its chunks are
       do n = 1_I8P, size(address, kind=I8P)
          o = 0_I8P
          stride = 1_I8P
@@ -396,7 +402,7 @@ contains
          node%plan%address(c) = address(n)
          node%plan%bytes(c) = bytes(n)
          node%plan%mask(c) = mask(n)
-         node%held(c)%is_final = .true.
+         if (allocated(node%held)) node%held(c)%is_final = .true.
       enddo
       if (k == r .and. node%plan%n > 0_I8P .and. mod(shape_%dims(r), chunk_dims(r)) /= 0_I8P) then
          if (node%plan%address(node%plan%n) /= UNDEFINED_ADDRESS) edge = node%plan%n
@@ -411,6 +417,7 @@ contains
       node%kept = others
       node%is_declared = .true.
       node%owner = 0_I4P
+      if (shared) node%owner = SHARED_OWNER ! every rank writes its part
    endassociate
    call self%mark_changed(i)
    endsubroutine adopt_growth
