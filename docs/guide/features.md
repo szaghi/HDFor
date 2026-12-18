@@ -20,6 +20,7 @@ the format, one by one.
 | Write datasets that grow along their last dimension, a step at a time, flushed as they grow | done: [Writing a file](./writing#datasets-that-grow) |
 | Open a file that exists to add groups, datasets and attributes, delete and replace attributes, in files of the library or of HDFor, of both families | done: [Writing a file](./writing#changing-a-file) |
 | Grow the datasets a file has, in chunks laid out as HDFor writes them | done: [Writing a file](./writing#changing-a-file) |
+| Make a dataset that grows smaller (`extend`), then grow it again; in a file changed too | done: [Writing a file](./writing#datasets-that-grow) |
 | Grow those of any chunk shape | [planned](https://github.com/szaghi/HDFor/issues/4) |
 | Soft links: written, read through, their paths read | done: [Writing a file](./writing#links) |
 | Groups that keep the order of creation, written, listed in it, changed; those of the library too | done: [Writing a file](./writing#the-order-of-creation) |

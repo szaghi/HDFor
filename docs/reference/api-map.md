@@ -97,7 +97,7 @@ Paths for whole datasets; a handle, `d = f%dataset(path)`, for parts, growth and
 
 | Routine | HDFor | Status | Note |
 |---|---|---|---|
-| `h5dextend_f` | `f%extend(d, dims)` | today | the last dimension, up to `max_dims` |
+| `h5dextend_f` | `f%extend(d, dims)` | today | the last dimension, up to `max_dims`, or smaller |
 | `h5dwrite_f` | `f%write(path, x)`; parts: `f%write(d, x, start=, count=, stride=)` | today |  |
 | `h5dread_f` | `f%read(path, x)`, `f%read_allocatable(path, x)`; parts: `f%read(d, x, start=, ...)` | today |  |
 | `h5dread_vl_f` | `f%read(path, x)` with `x` of `type(hdf5_ragged)` | step 3.5 | texts in 2.6, numbers in 3.5 |
@@ -138,7 +138,7 @@ Paths for whole datasets; a handle, `d = f%dataset(path)`, for parts, growth and
 
 | Routine | HDFor | Status | Note |
 |---|---|---|---|
-| `h5dset_extent_f` | `f%extend(d, dims)` | today | the last dimension, up to `max_dims` |
+| `h5dset_extent_f` | `f%extend(d, dims)` | today | the last dimension, up to `max_dims`, or smaller |
 | `h5dset_extent_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5dsset_scale_f` | `f%scale(path, dimension, scale)` | step 4.2 | dimension scales, as netCDF-4 uses them |
 | `h5dsattach_scale_f` | `f%scale(path, dimension, scale)` | step 4.2 | dimension scales, as netCDF-4 uses them |
@@ -750,7 +750,7 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 | `H5Dget_type` | `f%kind_of(path)` | today |  |
 | `H5Dopen2` | `d = f%dataset(path)` | today |  |
 | `H5Dread` | `f%read(d, x, start=, count=)` | today |  |
-| `H5Dset_extent` | `f%extend(d, dims)`, `f%append(d, x)` | today |  |
+| `H5Dset_extent` | `f%extend(d, dims)`, `f%append(d, x)` | today | larger or smaller: VTKFortran trims a series it continues |
 | `H5Dwrite` | `f%write(d, x, start=, count=)` | today | of a declared dataset |
 | `H5Eset_auto2` | — | none | HDFor never prints: every call returns its error in `error=` |
 | `H5Fclose` | `f%close(error)` | today |  |

@@ -8,12 +8,12 @@ module hdfor_writer
 !<
 !< The layout is that of superblock 2: object headers of version 2, links in the header of a group up to `COMPACT_MAX` and in
 !< a fractal heap of one block with a version 2 B-tree above it. Every block of metadata has a checksum.
-use hdfor_bytes, only : byte_writer, is_host_little, swap_bytes, to_i1p, UNDEFINED_ADDRESS
+use hdfor_bytes, only : byte_cursor, byte_writer, is_host_little, swap_bytes, to_i1p, UNDEFINED_ADDRESS
 use hdfor_checksum, only : lookup3
 use hdfor_datatype, only : data_shape, element_type, encode_shape, encode_type, RANK_MAX
 use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_ARGUMENT, HDF5_ERROR_EXISTS, HDF5_ERROR_KIND, HDF5_ERROR_NOT_FOUND, &
                         HDF5_ERROR_IO, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE, HDF5_ERROR_UNSUPPORTED
-use hdfor_filter, only : apply_filters, encode_filters
+use hdfor_filter, only : apply_filters, decode_filters, encode_filters, filter_pipeline, undo_filters
 use hdfor_group, only : first_name, hash_of_name, is_before
 use hdfor_header, only : MESSAGE_ATTRIBUTE, MESSAGE_DATASPACE, MESSAGE_DATATYPE, MESSAGE_FILL, MESSAGE_FILTERS, &
                          MESSAGE_ATTRIBUTE_INFO, MESSAGE_GROUP_INFO, MESSAGE_LAYOUT, MESSAGE_LINK, MESSAGE_LINK_INFO
@@ -1325,9 +1325,6 @@ contains
                         text_of(size(dims, kind=I8P)))
       elseif (any(dims(1:r-1) /= node%shape%dims(1:r-1))) then
          call error%set(HDF5_ERROR_SHAPE, node%name//' grows only along its last dimension')
-      elseif (dims(r) < node%shape%dims(r)) then
-         call error%set(HDF5_ERROR_SHAPE, node%name//' does not shrink: it has '//text_of(node%shape%dims(r))// &
-                        ' along its last dimension')
       elseif (node%shape%most(r) /= UNDEFINED_ADDRESS .and. dims(r) > node%shape%most(r)) then
          call error%set(HDF5_ERROR_SHAPE, node%name//' grows up to '//text_of(node%shape%most(r))// &
                         ' along its last dimension')
@@ -1335,6 +1332,14 @@ contains
    endassociate
    if (error%failed()) then
       self%is_broken = .true. ! a change of the metadata that the other ranks may not see
+      return
+   endif
+   if (dims(r) < self%nodes(i)%shape%dims(r)) then
+      call shrink(self, i, dims(r), error)
+      call record%put(4_I8P, 1)
+      call record%put_text(self%nodes(i)%name//achar(0))
+      call record%put(dims(r), 8)
+      call self%note(record)
       return
    endif
    associate(node => self%nodes(i))
@@ -1379,6 +1384,109 @@ contains
    call record%put(dims(r), 8)
    call self%note(record)
    endsubroutine extend
+
+   subroutine shrink(self, i, n, error)
+   !< Make a dataset that grows smaller, along its last dimension, to `n`: the chunks past it are dropped; a chunk it now ends in is
+   !< opened again, its elements past the end not written, so that the dataset grows there again (in a new copy of the chunk:
+   !< the file is never written over). Of a shared dataset, the chunks stay where they are placed.
+   class(hdf5_writer), intent(inout) :: self    !< The file.
+   integer(I4P),       intent(in)    :: i       !< The dataset.
+   integer(I8P),       intent(in)    :: n       !< Its new last dimension.
+   type(hdf5_error),   intent(inout) :: error   !< The error.
+   integer(I8P)                      :: old(RANK_MAX) !< Its dimensions before.
+   integer(I8P), allocatable         :: one(:)  !< A list of the plan, cut.
+   type(held_chunk), allocatable     :: held(:) !< The chunks kept.
+   integer(I8P)                      :: first   !< Elements before a chunk.
+   integer(I8P)                      :: had, has_ !< Elements of a chunk in the dataset, before and now.
+   integer(I8P)                      :: c       !< Counter.
+   integer(I4P)                      :: r       !< Rank.
+
+   associate(node => self%nodes(i))
+      r = node%shape%rank
+      old = node%shape%dims
+      node%shape%dims(r) = n
+      node%shape%n = product(node%shape%dims(1:r))
+      call count_chunks(node%plan, node%shape)
+      one = node%plan%address(1:node%plan%n)
+      call move_alloc(from=one, to=node%plan%address)
+      one = node%plan%bytes(1:node%plan%n)
+      call move_alloc(from=one, to=node%plan%bytes)
+      one = node%plan%mask(1:node%plan%n)
+      call move_alloc(from=one, to=node%plan%mask)
+      if (allocated(node%held)) then
+         allocate(held(node%plan%n))
+         do c = 1_I8P, node%plan%n ! the chunks kept move, they are not copied
+            call move_alloc(from=node%held(c)%b, to=held(c)%b)
+            call move_alloc(from=node%held(c)%raw, to=held(c)%raw)
+            call move_alloc(from=node%held(c)%got, to=held(c)%got)
+            held(c)%filled = node%held(c)%filled
+            held(c)%need = node%held(c)%need
+            held(c)%is_final = node%held(c)%is_final
+            held(c)%is_dirty = node%held(c)%is_dirty
+         enddo
+         call move_alloc(from=held, to=node%held)
+      endif
+   endassociate
+   if (self%nodes(i)%owner == SHARED_OWNER .or. .not.allocated(self%nodes(i)%held)) return
+   if (self%nodes(i)%owner /= self%store%rank()) return ! its chunks are its owner's
+   do c = 1_I8P, self%nodes(i)%plan%n
+      call chunk_place(self%nodes(i)%plan, old(1:r), c, first, had)
+      call chunk_place(self%nodes(i)%plan, self%nodes(i)%shape%dims(1:r), c, first, has_)
+      if (has_ >= had) cycle
+      call cut_chunk(c, has_)
+      if (error%failed()) return
+   enddo
+   contains
+      subroutine cut_chunk(c, kept)
+      !< Open a chunk again with its first `kept` elements; those after them are not written.
+      integer(I8P), intent(in)               :: c        !< The chunk.
+      integer(I8P), intent(in)               :: kept     !< Its elements kept.
+      integer(I1P), allocatable              :: bytes(:) !< Its data.
+      integer(I1P), allocatable, target      :: message(:) !< Its filters, as written.
+      type(byte_cursor)                      :: cursor   !< Reader of them.
+      type(filter_pipeline)                  :: filters  !< Its filters.
+      type(byte_writer)                      :: own      !< HDFor's filters, written.
+      integer(I8P)                           :: m        !< Bytes of the chunk.
+      integer(I8P)                           :: width    !< Bytes of an element.
+
+      associate(node => self%nodes(i))
+         width = node%element%n
+         if (allocated(node%held(c)%raw)) then ! filling: the elements past the end are not written
+            node%held(c)%raw(kept*width+1_I8P:) = 0_I1P
+            node%held(c)%got(kept+1_I8P:) = 0_I1P
+            node%held(c)%filled = count(node%held(c)%got == 1_I1P, kind=I8P)
+            node%held(c)%is_dirty = .true.
+            return
+         endif
+         if (allocated(node%held(c)%b)) then ! complete, waiting to be placed
+            call move_alloc(from=node%held(c)%b, to=bytes)
+         elseif (node%plan%address(c) /= UNDEFINED_ADDRESS) then ! complete, in the file
+            allocate(bytes(node%plan%bytes(c)))
+            call self%store%read_I1P(node%plan%address(c), bytes, node%plan%bytes(c), error)
+         else
+            return ! never written: nothing to cut
+         endif
+         m = size(bytes, kind=I8P)
+         if (node%filters%n > 0_I8P) then
+            message = node%filters%b(1:node%filters%n)
+         elseif (node%level > 0_I4P) then ! a dataset there before: its filters, HDFor's own, are among the messages it keeps
+            call encode_filters(own, width, node%level)
+            message = own%b(1:own%n)
+         endif
+         if (allocated(message) .and. .not.error%failed()) then
+            cursor%b => message
+            cursor%n = size(message, kind=I8P)
+            call decode_filters(cursor, filters, error)
+            if (.not.error%failed()) call undo_filters(filters, node%plan%mask(c), bytes, m, node%plan%elements * width, &
+                                                       node%plan%address(c), error)
+         endif
+         if (error%failed()) return
+         bytes(kept*width+1_I8P:) = 0_I1P
+      endassociate
+      call self%open_chunk(i, c, bytes)
+      self%nodes(i)%held(c)%is_dirty = .true. ! it goes to the file again, elsewhere
+      endsubroutine cut_chunk
+   endsubroutine shrink
 
    subroutine chunk_need(self, i, c, need)
    !< Return the elements of a chunk in its dataset, at its largest: a chunk of a dataset that grows is complete when every element

@@ -121,6 +121,16 @@ of the chunk goes elsewhere, the file is never written over. Only the last dimen
 written by several ranks `extend` and `append` are called by every rank, with the same dimensions: they change the metadata;
 the owner's array is written.
 
+`extend` makes it smaller too, as `H5Dset_extent` does: the slices past the new end are dropped, and the dataset grows there
+again with what is appended next (a step written again after a restart, an entry replaced). A chunk it now ends in is opened
+again, from memory or from the file; it goes to the file again elsewhere, as a chunk filled in part does. A dataset there
+before, in a file changed, is made smaller the same way.
+
+```fortran
+call f%extend(d, [nx, ny, steps_kept], error)   ! the steps after steps_kept dropped
+call f%append(d, t, error)                      ! the next one written in their place
+```
+
 The datasets that grow are written as the HDF5 library of every version reads them (layout 3, chunks listed by a version 1
 B-tree); HDFor reads also those of the newer format, listed by an extensible array or a version 2 B-tree.
 

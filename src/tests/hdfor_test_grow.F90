@@ -269,8 +269,8 @@ contains
    call f%create(filename, error)
    call f%declare('/boxes', 0_I4P, [4_I8P, 3_I8P], error, max_dims=[4_I8P, HDF5_UNLIMITED])
    d = f%dataset('/boxes', error)
-   call f%extend(d, [4_I8P, 2_I8P], error)
-   call check(error%code == HDF5_ERROR_SHAPE, 'shrunk: '//trim(error%message))
+   call f%extend(d, [4_I8P, 2_I8P], error) ! smaller: the rows past it dropped (2.8); hdfor_test_shrink tests it
+   call check(.not.error%failed(), 'shrunk '//trim(error%message))
    call f%close(error)
    call f%create(filename, error)
    call f%declare('/boxes', 0_I4P, [4_I8P, 3_I8P], error, max_dims=[4_I8P, HDF5_UNLIMITED])
