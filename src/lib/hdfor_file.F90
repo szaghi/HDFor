@@ -1007,9 +1007,18 @@ contains
    call move_alloc(from=self%context%store, to=self%writer%store)
    contains
       subroutine check_growth()
-      !< Check that the dataset can grow, and find its level of compression.
+      !< Check that the dataset can grow, and find its level of compression. Unsigned integers grow too: what is appended is
+      !< written as they are (`unsigned=.true.`), their values are not read (#4 D6).
       r = source%shape%rank
       level = 0_I4P
+      if (source%element%name == 'unsigned' .and. .not.source%element%is_big) then
+         select case(source%element%n)
+         case(1_I8P, 2_I8P, 4_I8P, 8_I8P)
+            source%element%name = 'I'//achar(48 + int(source%element%n, I4P))//'P'
+            source%element%is_unsigned = .true.
+            source%element%is_known = .true.
+         endselect
+      endif
       if (source%layout /= 2_I4P .or. r < 1_I4P) then
          call error%set(HDF5_ERROR_UNSUPPORTED, self%writer%nodes(i)%name//' is not in chunks: it does not grow')
       elseif (source%shape%most(r) /= UNDEFINED_ADDRESS .and. source%shape%most(r) <= source%shape%dims(r)) then

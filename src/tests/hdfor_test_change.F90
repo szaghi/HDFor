@@ -9,7 +9,7 @@ program hdfor_test_change
 !< copies before the change stay beside them (`hdfor_original_*.h5`), for scripts/check_change.py, which checks with h5py that
 !< every object there before is unchanged. With HDFOR_TEST_OUTPUT the files go to that directory and stay there.
 use hdfor
-use penf, only : I4P, I8P, R8P
+use penf, only : I1P, I4P, I8P, R8P
 implicit none
 character(*), parameter   :: REFERENCE = 'src/tests/files/' !< The reference files of the library.
 character(512)            :: argument     !< Value of an environment variable.
@@ -33,6 +33,7 @@ call from_hdfor('compressed', '/', '/packed')
 call from_hdfor('grows', '/', '/series')
 call from_hdfor('text', '/', '/words')
 call test_errors
+call test_unsigned(output//'hdfor_changed_unsigned.h5')
 if (.not.is_kept) call clean
 if (failures > 0) error stop 'hdfor_test_change: failed'
 print '(A,I0,A)', 'hdfor_test_change: ok (', checks, ' checks)'
@@ -211,7 +212,38 @@ contains
       open(newunit=unit, file=output//'hdfor_changed_'//trim(LABELS(i))//'.h5', status='old', iostat=ios)
       if (ios == 0_I4P) close(unit, status='delete')
    enddo
+   open(newunit=unit, file=output//'hdfor_changed_unsigned.h5', status='old', iostat=ios)
+   if (ios == 0_I4P) close(unit, status='delete')
    endsubroutine clean
+
+   subroutine test_unsigned(filename)
+   !< A dataset of unsigned integers that grows, there before, grown again (VTKHDF's Types, when a series is continued): its
+   !< values are not read by HDFor (#4 D6), h5py reads them (the file stays with HDFOR_TEST_OUTPUT: uint8 200, 201, 202, 203).
+   character(*), intent(in)  :: filename !< The file.
+   type(hdf5_file)           :: f        !< The file.
+   type(hdf5_error)          :: error    !< The error.
+   type(hdf5_dataset)        :: d        !< The dataset.
+   integer(I8P), allocatable :: dims(:)  !< Its dimensions.
+
+   call f%create(filename, error)
+   call f%declare('/Types', 0_I1P, [0_I8P], error, max_dims=[HDF5_UNLIMITED], unsigned=.true.)
+   d = f%dataset('/Types', error)
+   call f%append(d, [-56_I1P, -55_I1P], error) ! the bits of 200 and 201
+   call f%close(error)
+   call check(.not.error%failed(), 'unsigned integers that grow, written '//trim(error%message))
+   call f%open(filename, error, action='readwrite')
+   d = f%dataset('/Types', error)
+   call check(.not.error%failed(), 'unsigned integers there before, made to grow '//trim(error%message))
+   call f%append(d, [-54_I1P, -53_I1P], error)
+   call check(.not.error%failed(), 'unsigned integers there before, grown '//trim(error%message))
+   call f%close(error)
+   call f%open(filename, error)
+   call f%dims('/Types', dims, error)
+   call check(.not.error%failed() .and. size(dims) == 1, 'unsigned integers grown: rank 1 '//trim(error%message))
+   if (size(dims) == 1) call check(dims(1) == 4_I8P, 'unsigned integers grown: 4 of them')
+   call check(f%kind_of('/Types', error) == 'unsigned', 'unsigned integers grown: still unsigned')
+   call f%close(error)
+   endsubroutine test_unsigned
 
    subroutine test_errors
    !< What is refused.

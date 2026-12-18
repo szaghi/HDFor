@@ -227,7 +227,9 @@ A dataset there before grows through its handle, as one written by HDFor: `d = f
 `f%extend(d, dims)`, if it is in chunks with room along its last dimension in its `max_dims`, of a kind HDFor writes, and its
 chunks laid out as HDFor lays them out (the dimensions before one whole, those after it of one element: a time series
 written by HDFor is) and filtered as HDFor filters them, or not at all. Its last chunk, if filled in part, is read and filled
-on; the index of its chunks is written again, as HDFor writes it (layout 3, a version 1 B-tree).
+on; the index of its chunks is written again, as HDFor writes it (layout 3, a version 1 B-tree). Unsigned integers (as
+VTKHDF's `Types`) grow too: what is appended is written as they are written (`unsigned=.true.`), though HDFor does not read
+their values yet.
 
 ## What is in the file
 
