@@ -2,7 +2,7 @@
 """Write the reference HDF5 files of the tests, src/tests/files/*.h5, and that of the documentation, with h5py.
 
 Usage: build/judges/h5py-3.16/bin/python scripts/make_files.py [grow|ordered]   (the environment is made by
-       scripts/judge.py; grow: only chunks_grow.h5; ordered: only ordered.h5; vlen: only vlen.h5 and vlen_superblock0.h5)
+       scripts/judge.py; grow: only chunks_grow.h5; ordered: only ordered.h5; vlen: only vlen.h5 and vlen_superblock0.h5; types: only the files of phase 3)
 
 One file for each bound of the file format (h5py's libver): superblocks 0, 2 and 3. All hold the same objects:
 
@@ -317,6 +317,25 @@ def vlen_file() -> None:
         fill_vlen(f)
 
 
+def fill_unsigned(f: h5py.File) -> None:
+    """Unsigned integers of 1 to 8 bytes, as NumPy writes them: both byte orders, the largest values, one of 8 bytes above
+    the largest signed one; chunked and compressed; an attribute."""
+    for n in (1, 2, 4, 8):
+        top = 2 ** (8 * n) - 1
+        data = [0, 1, 2 ** (8 * n - 1) - 1, top] if n < 8 else [0, 1, 2**63 - 1]
+        f.create_dataset(f"u{n}", data=np.array(data, dtype=f"<u{n}"))
+        f.create_dataset(f"u{n}_be", data=np.array(data, dtype=f">u{n}"))
+        f.attrs.create(f"u{n}", np.array(data, dtype=f"<u{n}"))
+    f.create_dataset("u8_big", data=np.array([1, 2**63, 2**64 - 1], dtype="<u8"))
+    f.create_dataset("u2_table", data=np.arange(60000, 60006, dtype="<u2").reshape(2, 3), chunks=(1, 3), compression="gzip")
+
+
+def types_file() -> None:
+    """Write the reference files of the kinds and types of phase 3 (szaghi/HDFor#4), alone: the other files stay."""
+    with h5py.File(FILES / "unsigned.h5", "w", libver=BOUNDS["superblock3"]) as f:
+        fill_unsigned(f)
+
+
 def ordered_file() -> None:
     """Write the reference file of the groups that keep the order of creation, alone: the other files stay as they are."""
     with h5py.File(FILES / "ordered.h5", "w", libver=BOUNDS["superblock3"], track_order=True) as f:
@@ -334,6 +353,7 @@ def main() -> None:
     grow_file()
     ordered_file()
     vlen_file()
+    types_file()
     for name, libver in BOUNDS.items():
         path = FILES / f"{name}.h5"
         with h5py.File(path, "w", libver=libver) as f:
@@ -354,5 +374,7 @@ if __name__ == "__main__":
         ordered_file()
     elif sys.argv[1:] == ["vlen"]:
         vlen_file()
+    elif sys.argv[1:] == ["types"]:
+        types_file()
     else:
         main()

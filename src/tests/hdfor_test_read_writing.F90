@@ -164,7 +164,7 @@ contains
    call check(.not.error%failed(), 'appended, read and written in turn '//trim(error%message))
    call f%delete('/plain/field', error, attribute='ids')
    if (reads) then ! what the writer answers itself: kinds, dimensions, attributes
-      call check(f%kind_of('/grow/types', error) == 'unsigned', 'an unsigned dataset declared, its kind')
+      call check(f%kind_of('/grow/types', error) == 'U1P', 'an unsigned dataset declared, its kind')
       call check(f%kind_of('/grow', error) == 'group', 'a group') ! one call of the file per statement
       call check(f%kind_of('/plain/r4', error) == 'R4P', 'a dataset')
       call f%dims('/grow/rows', dims, error)

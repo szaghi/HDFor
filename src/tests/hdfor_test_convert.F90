@@ -282,9 +282,10 @@ contains
    call g%close(error)
    call check(.not.error%failed(), 'closed '//trim(error%message))
    call g%open(name, error)
-   call check(g%kind_of('/u32') == 'unsigned' .and. g%kind_of('/signed') == 'I4P', 'unsigned told apart: '//g%kind_of('/u32'))
+   call check(g%kind_of('/u32') == 'U4P' .and. g%kind_of('/signed') == 'I4P', 'unsigned told apart: '//g%kind_of('/u32'))
    call g%read('/u32', x4, error)
-   call check(error%code == HDF5_ERROR_UNSUPPORTED, 'unsigned not read yet (D6, 3.1): '//trim(error%message))
+   call check(error%code == HDF5_ERROR_KIND, 'unsigned of 4 bytes into I4P: refused without convert (D6): '// &
+              trim(error%message))
    call g%close(error)
    if (argument == '') call delete(name)
    endsubroutine write_unsigned

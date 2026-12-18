@@ -1017,16 +1017,12 @@ contains
    contains
       subroutine check_growth()
       !< Check that the dataset can grow, and find its level of compression. Unsigned integers grow too: what is appended is
-      !< written as they are (`unsigned=.true.`), their values are not read (#4 D6).
+      !< written as they are (`unsigned=.true.`).
       r = source%shape%rank
       level = 0_I4P
-      if (source%element%name == 'unsigned' .and. .not.source%element%is_big) then
-         select case(source%element%n)
-         case(1_I8P, 2_I8P, 4_I8P, 8_I8P)
-            source%element%name = 'I'//achar(48 + int(source%element%n, I4P))//'P'
-            source%element%is_unsigned = .true.
-            source%element%is_known = .true.
-         endselect
+      if (source%element%name(1:1) == 'U') then ! written as the bits of the signed kind of its width
+         source%element%name(1:1) = 'I'
+         if (source%element%is_big) source%element%is_known = .false.
       endif
       if (source%layout /= 2_I4P .or. r < 1_I4P) then
          call error%set(HDF5_ERROR_UNSUPPORTED, self%writer%nodes(i)%name//' is not in chunks: it does not grow')
@@ -1981,8 +1977,8 @@ contains
    function kind_of(self, path, error, attribute) result(kind_)
    !< Return what an object or an attribute is.
    !<
-   !< `group`; for data the kind, `R8P`, `R4P`, `I8P`, `I4P`, `I2P`, `I1P` or `text`, or the name of what HDFor does not read,
-   !< such as `compound`; blank if there is nothing.
+   !< `group`; for data the kind, `R8P`, `R4P`, `I8P`, `I4P`, `I2P`, `I1P` or `text`, unsigned integers `U1P` to `U8P` (read
+   !< into a wider kind), or the name of what HDFor does not read, such as `compound`; blank if there is nothing.
    class(hdf5_file), intent(inout)         :: self      !< The file.
    character(*),     intent(in)            :: path      !< Path of the object.
    type(hdf5_error), intent(out), optional :: error     !< The error.
@@ -2002,7 +1998,7 @@ contains
                kind_ = 'group'
             elseif (.not.node%is_kept .or. node%is_declared) then
                kind_ = node%element%name
-               if (node%element%is_unsigned) kind_ = 'unsigned' ! as it is read
+               if (node%element%is_unsigned) kind_(1:1) = 'U' ! as it is read: U1P to U8P
             endif
          endassociate
          if (kind_ /= '') then

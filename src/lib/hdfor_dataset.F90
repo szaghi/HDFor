@@ -30,7 +30,7 @@ public :: box_values_I1P, box_values_I2P, box_values_I4P, box_values_I8P, box_va
 public :: converted_box_I1P, converted_box_I2P, converted_box_I4P, converted_box_I8P, converted_box_R4P, converted_box_R8P
 public :: converted_values_I1P, converted_values_I2P, converted_values_I4P, converted_values_I8P, converted_values_R4P, &
           converted_values_R8P
-public :: is_number, is_widening
+public :: check_unsigned, is_number, is_widening
 public :: attribute_messages
 public :: attribute_names
 public :: data_source
@@ -791,14 +791,17 @@ contains
 
    pure function is_widening(from, to) result(is_)
    !< Return true if a number of one kind always goes into another unchanged (szaghi/HDFor#4, D5): an integer into a wider
-   !< integer, a real into a wider real, an integer into a real that holds every value of it.
+   !< integer, a real into a wider real, an integer into a real that holds every value of it; an unsigned integer as if it
+   !< were signed and one byte wider (#4 D6), and one of 8 bytes into `I8P`, its values checked.
    character(*), intent(in) :: from !< The kind of the file.
    character(*), intent(in) :: to   !< The kind of the variable.
    logical                  :: is_  !< It does.
 
    select case(trim(from)//' '//trim(to))
    case('I1P I2P', 'I1P I4P', 'I1P I8P', 'I2P I4P', 'I2P I8P', 'I4P I8P', 'R4P R8P', &
-        'I1P R4P', 'I1P R8P', 'I2P R4P', 'I2P R8P', 'I4P R8P')
+        'I1P R4P', 'I1P R8P', 'I2P R4P', 'I2P R8P', 'I4P R8P', &
+        'U1P I2P', 'U1P I4P', 'U1P I8P', 'U2P I4P', 'U2P I8P', 'U4P I8P', 'U1P R4P', 'U1P R8P', 'U2P R4P', 'U2P R8P', &
+        'U4P R8P', 'U8P I8P') ! an unsigned integer into the next wider kind; of 8 bytes, a value above huge(I8P) an error (D6)
       is_ = .true.
    case default
       is_ = .false.
@@ -806,15 +809,46 @@ contains
    endfunction is_widening
 
    pure function is_number(kind_) result(is_)
-   !< Return true if a kind is one of the six numbers HDFor reads.
+   !< Return true if a kind is one of the numbers HDFor reads: six kinds of Fortran, and four of unsigned integers.
    character(*), intent(in) :: kind_ !< The kind.
    logical                  :: is_   !< It is.
 
    select case(trim(kind_))
-   case('I1P', 'I2P', 'I4P', 'I8P', 'R4P', 'R8P')
+   case('I1P', 'I2P', 'I4P', 'I8P', 'R4P', 'R8P', 'U1P', 'U2P', 'U4P', 'U8P')
       is_ = .true.
    case default
       is_ = .false.
    endselect
    endfunction is_number
+
+   subroutine check_unsigned(v, n, kind_, error)
+   !< Check that unsigned integers of 8 bytes, read as the signed ones of their bits, are not above huge(I8P) (#4 D6).
+   integer(I8P),     intent(in)    :: n     !< Elements.
+   integer(I8P),     intent(in)    :: v(n)  !< The values, their bits as signed integers.
+   character(*),     intent(in)    :: kind_ !< The kind they are read into.
+   type(hdf5_error), intent(inout) :: error !< The error.
+   integer(I8P)                    :: i     !< Counter.
+
+   do i = 1_I8P, n
+      if (v(i) < 0_I8P) then
+         call error%set(HDF5_ERROR_KIND, 'the unsigned value '//unsigned_text(v(i))//' does not fit in '//kind_)
+         return
+      endif
+   enddo
+   endsubroutine check_unsigned
+
+   pure function unsigned_text(v) result(text)
+   !< Return the decimal digits of the unsigned integer of 8 bytes whose bits are those of a signed one.
+   integer(I8P), intent(in)  :: v    !< The bits, as a signed integer.
+   character(:), allocatable :: text !< Its digits.
+   integer(I8P)              :: half !< The value halved, below huge(I8P).
+
+   if (v >= 0_I8P) then
+      text = text_of(v)
+      return
+   endif
+   ! the value u = 2*half + its last bit = 10*(half/5) + 2*mod(half, 5) + its last bit: no step overflows
+   half = ishft(v, -1)
+   text = text_of(half / 5_I8P)//text_of(2_I8P * mod(half, 5_I8P) + iand(v, 1_I8P))
+   endfunction unsigned_text
 endmodule hdfor_dataset

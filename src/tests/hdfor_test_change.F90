@@ -241,7 +241,7 @@ contains
    call f%dims('/Types', dims, error)
    call check(.not.error%failed() .and. size(dims) == 1, 'unsigned integers grown: rank 1 '//trim(error%message))
    if (size(dims) == 1) call check(dims(1) == 4_I8P, 'unsigned integers grown: 4 of them')
-   call check(f%kind_of('/Types', error) == 'unsigned', 'unsigned integers grown: still unsigned')
+   call check(f%kind_of('/Types', error) == 'U1P', 'unsigned integers grown: still unsigned')
    call f%close(error)
    endsubroutine test_unsigned
 

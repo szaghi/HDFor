@@ -127,6 +127,7 @@ contains
    real(R8P)                      :: z(4,3)    !< Reals of another rank.
    real(R4P)                      :: s(4,3,2)  !< Reals of another kind.
    integer(I4P)                   :: k(2)      !< Integers.
+   integer(I8P)                   :: k8(3)     !< Integers, kind I8P.
    character(16)                  :: what      !< What a dataset is.
    character(:), allocatable      :: words     !< A text of variable length.
 
@@ -149,7 +150,9 @@ contains
    call check(.not.error%failed() .and. words == 'a string of variable length', 'text of variable length read (2.6): '// &
               trim(error%message))
    call refused(f, 'compound', 'compound')
-   call refused(f, 'unsigned', 'unsigned')
+   call f%read('/outside/unsigned', k8, error)
+   call check(.not.error%failed() .and. all(k8 == [0_I8P, 1_I8P, 2_I8P]), 'unsigned integers read into a wider kind (3.1) '// &
+              trim(error%message))
    call refused(f, 'half', 'real')
    call refused(f, 'boolean', 'enumeration')
    what = f%kind_of('/outside/compound', error)

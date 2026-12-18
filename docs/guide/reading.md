@@ -23,7 +23,7 @@ call file%close
 | `close()` | closes it |
 | `has(path)` | true if there is an object at the path |
 | `names(path, list)` | the names of what a group holds, sorted; with `order='creation'`, in the order they were made |
-| `kind_of(path)` | what is there: `group`, a kind such as `R8P`, `text`, the name of what HDFor does not read, or blank for nothing |
+| `kind_of(path)` | what is there: `group`, a kind such as `R8P`, `text`, `U1P` to `U8P` for unsigned integers, the name of what HDFor does not read, or blank for nothing |
 | `dims(path, list)` | the dimensions of a dataset |
 | `read(path, x)` | reads a dataset into a variable of its kind and shape |
 | `read_allocatable(path, x)` | reads a dataset into an allocatable variable, which takes its shape |
@@ -55,6 +55,17 @@ wider integer, a real into a wider real, an integer into a real whose mantissa h
 for it with `convert=.true.`: a narrower kind, `I4P` into `R4P`, `I8P` into `R8P` (rounded), a real into an integer (toward
 zero). A value that does not fit is an error either way, and so is a NaN read into an integer; the variable may then be
 left in part written. Whole datasets, attributes, arrays that take the shape and parts through a handle convert alike.
+
+Fortran has no unsigned integers. `kind_of` names those of a file by their width, `U1P`, `U2P`, `U4P` and `U8P`, and they are
+read as if they were signed and one size wider: `uint8` into `I2P`, `I4P`, `I8P`, `R4P` or `R8P` with nothing asked,
+`uint32` into `I8P` or `R8P`. Into their own width they need `convert=.true.`, and a value above the signed range is then an
+error (255 does not fit in `I1P`). `uint64` has no wider kind: it is read into `I8P` as long as every value is at most
+`huge(1_I8P)`, and a larger one is an error, with its value in the message (szaghi/HDFor#4, D6).
+
+```fortran
+integer(I2P) :: types(1000)
+call f%read('/cells/types', types, error)                  ! uint8 in the file (VTKHDF): widened, nothing asked
+```
 
 ```fortran
 real(R8P) :: p(100)

@@ -65,7 +65,7 @@ A group of at most 8 links is written with the links in its header; a larger one
 | `dataspace 1 scalar`, `dataspace 1 simple` | IV.A.2.b | yes, up to rank 7 | no |
 | `dataspace 2 scalar`, `dataspace 2 simple` | IV.A.2.b | yes, up to rank 7 | yes, with the dimensions it can grow to for a dataset that grows |
 | `dataspace 2 null` | IV.A.2.b | as a dataset without elements | no |
-| `datatype 1 integer`, `datatype 2 integer`, `datatype 3 integer` | IV.A.2.d | signed, of 1, 2, 4 and 8 bytes, either byte order | version 1, little-endian; unsigned with `unsigned=.true.` |
+| `datatype 1 integer`, `datatype 2 integer`, `datatype 3 integer` | IV.A.2.d | signed and unsigned, of 1, 2, 4 and 8 bytes, either byte order | version 1, little-endian; unsigned with `unsigned=.true.` |
 | `datatype 1 real`, `datatype 2 real`, `datatype 3 real` | IV.A.2.d | IEEE, of 4 and 8 bytes, either byte order | version 1, little-endian |
 | `datatype 1 text`, `datatype 2 text`, `datatype 3 text` | IV.A.2.d | fixed length, any padding | version 1, padded with blanks, ASCII or UTF-8 |
 | `datatype 1 compound`, `datatype 2 compound`, `datatype 3 compound`, `datatype 4 compound` | IV.A.2.d | refused | no |
@@ -75,7 +75,8 @@ A group of at most 8 links is written with the links in its header; a larger one
 | `datatype 2 array`, `datatype 3 array`, `datatype 4 array` | IV.A.2.d | refused | no |
 | `datatype 1 opaque`, `datatype 1 bitfield`, `datatype 1 time`, `datatype 5 complex` | IV.A.2.d | refused | no |
 
-Unsigned integers and reals of 2 bytes have no Fortran kind of their own: they are refused by name. The six kinds are
+Unsigned integers have no Fortran kind of their own: they are read into a wider one (`uint64` into `I8P`, a value above
+`huge(1_I8P)` an error). Reals of 2 bytes are refused by name. The six kinds are
 read into one another as [Reading a file](./reading#kinds) tells: widening silently, any other pair with `convert=.true.`,
 a value that does not fit an error.
 
