@@ -20,7 +20,7 @@ Read back, the field is the one written:
 | `write(path, x)` | writes a dataset, and makes the groups of its path |
 | `write(path, x, attribute=name)` | writes an attribute of the object at the path |
 | `write(path, x, compression=level)` | writes a dataset [compressed](./compression) |
-| `create_group(path)` | makes a group, for one that stays empty |
+| `create_group(path)` | makes a group, for one that stays empty; with `track_order=.true.`, one that keeps the order of its links |
 | `flush()` | makes readable what was written so far |
 | `close()` | writes the metadata and closes the file |
 
@@ -151,10 +151,16 @@ A file created with `track_order=.true.` has groups that keep the order their li
 `track_order=True` does; `names(path, list, error, order='creation')` lists them in it, and so do h5py and `h5dump -q
 creation_order`. The groups of a file changed keep it if they had it, those of the library too.
 
+One group keeps it, in a file that does not, when it is made with `create_group(path, error, track_order=.true.)` (as
+VTKHDF's assemblies): the groups made in it later keep it too, unless they are made with `track_order=.false.`. A group
+that exists must already be as `track_order` says, or `create_group` returns `HDF5_ERROR_EXISTS`.
+
 ```fortran
 call f%create('run.h5', error, track_order=.true.)
 ...
 call f%names('/steps', list, error, order='creation')   ! the steps in the order they were written
+
+call f%create_group('/VTKHDF/Assembly', error, track_order=.true.) ! this group only, in any file
 ```
 
 ## Changing a file

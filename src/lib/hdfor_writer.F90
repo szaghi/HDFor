@@ -555,20 +555,33 @@ contains
    enddo
    endfunction find
 
-   subroutine add_group(self, path, error)
-   !< Add a group, and those above it. It is not an error if it exists.
-   class(hdf5_writer), intent(inout) :: self  !< The file.
-   character(*),       intent(in)    :: path  !< Path of the group.
-   type(hdf5_error),   intent(inout) :: error !< The error.
-   integer(I4P)                      :: i     !< The group.
-
-   type(byte_writer)                 :: record !< What is added, for the hash.
+   subroutine add_group(self, path, error, track_order)
+   !< Add a group, and those above it. It is not an error if it exists. With `track_order`, the group (the last of the path)
+   !< keeps the order its links are made in, or not; a group that exists must already be so.
+   class(hdf5_writer), intent(inout)        :: self        !< The file.
+   character(*),       intent(in)           :: path        !< Path of the group.
+   type(hdf5_error),   intent(inout)        :: error       !< The error.
+   logical,            intent(in), optional :: track_order !< The group keeps the order its links are made in.
+   integer(I4P)                             :: i           !< The group.
+   integer(I4P)                             :: before      !< Objects before the call.
+   type(byte_writer)                        :: record      !< What is added, for the hash.
 
    i = 0_I4P
+   before = self%nodes_number
    call make_groups(self, trim(path), .true., i, error)
    if (error%failed()) return
+   if (present(track_order)) then
+      if (i > before) then ! made now
+         self%nodes(i)%is_ordered = track_order
+      elseif (self%nodes(i)%is_ordered .neqv. track_order) then
+         call error%set(HDF5_ERROR_EXISTS, 'the group '//trim(path)//' exists, and '// &
+                        trim(merge('keeps   ', 'does not', self%nodes(i)%is_ordered))//' keep the order of its links')
+         return
+      endif
+   endif
    call record%put(1_I8P, 1)
    call record%put_text(trim(path))
+   if (present(track_order)) call record%put(merge(2_I8P, 1_I8P, track_order), 1)
    call self%note(record)
    endsubroutine add_group
 

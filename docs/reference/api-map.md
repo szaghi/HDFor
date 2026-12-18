@@ -485,7 +485,7 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pget_attr_creation_order_f` | `f%attribute_names(path, list, order='creation')` | step 6.3 | the order of creation of attributes, with that of the objects |
 | `h5pget_libver_bounds_f` | `layout=` of `create` | step 4.5 | the format's versions and sizes, chosen per file |
 | `h5pset_libver_bounds_f` | `layout=` of `create` | step 4.5 | the format's versions and sizes, chosen per file |
-| `h5pset_link_creation_order_f` | `f%create(name, track_order=.true.)` | today | for every group of the file; the groups of a file changed keep theirs |
+| `h5pset_link_creation_order_f` | `f%create(name, track_order=.true.)`; one group: `f%create_group(path, track_order=.true.)` | today | for every group of the file, or for one; the groups of a file changed keep theirs |
 | `h5pget_link_phase_change_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
 | `h5pget_obj_track_times_f` | — | none | HDFor writes no times: the same data give the same bytes |
 | `h5pset_obj_track_times_f` | — | none | HDFor writes no times: the same data give the same bytes |
@@ -773,7 +773,7 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 | `H5Pget_layout` | — | step 2.8 | as `H5Dget_create_plist` |
 | `H5Pset_chunk` | — | none | HDFor chooses the chunks: about 1 MB, 64 kB for a dataset that grows; the reader takes any |
 | `H5Pset_deflate` | `f%write(path, x, compression=level)` | today |  |
-| `H5Pset_link_creation_order` | `f%create(name, track_order=.true.)` | today | for every group of the file |
+| `H5Pset_link_creation_order` | `f%create_group(path, track_order=.true.)` | today | for one group (VTKHDF's assemblies); every group of the file: `f%create(name, track_order=.true.)` |
 | `H5Sclose` | — | none | a dataspace is the shape of the Fortran array, or `dims=`; HDFor has no dataspace object |
 | `H5Screate` | — | none | a dataspace is the shape of the Fortran array, or `dims=`; HDFor has no dataspace object |
 | `H5Screate_simple` | — | none | a dataspace is the shape of the Fortran array, or `dims=`; HDFor has no dataspace object |

@@ -25,7 +25,7 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | `close(error)` | any | closes the file; not an error if it is closed |
 | `flush(error)` | writing | makes readable what was written so far |
 | `write(path, x, attribute, compression, error, unsigned)` | writing | writes a dataset, or an attribute; integers unsigned with `unsigned=.true.` ([Unsigned integers](/guide/writing#unsigned-integers)); text of variable length with `variable=.true.`, in UTF-8 with `encoding='utf-8'` ([Text](/guide/writing#text)) |
-| `create_group(path, error)` | writing | creates a group and those above it |
+| `create_group(path, error, track_order)` | writing | creates a group and those above it; with `track_order=.true.`, the group keeps the order its links are made in ([The order of creation](/guide/writing#the-order-of-creation)) |
 | `abandon(error)` | writing | gives the file up: the next `flush` or `close` fails, on every rank, and the file has no superblock ([Parallel files](/guide/parallel#errors)) |
 | `declare(path, mold, dims, error, owner, compression, max_dims, unsigned, shared)` | writing | adds a dataset of the kind of `mold` (a number, or a text whose length is that of the texts) whose data `write` puts later; with `max_dims` (the last dimension up to it, or `HDF5_UNLIMITED`) it grows; see [Declaring a dataset](/guide/writing#declaring-a-dataset-before-its-data) |
 | `dataset(path, error)` | reading, writing | the handle of a dataset, `type(hdf5_dataset)`: its parts are read or written through it; in a file being written, a dataset declared ([Parts of a dataset](/guide/writing#parts-of-a-dataset)) |

@@ -1416,15 +1416,18 @@ contains
    call self%writer%keep(i, kept, is_group_, is_ordered, largest + 1_I8P)
    endsubroutine load
 
-   subroutine create_group(self, path, error)
-   !< Create a group, and those above it. It is not an error if it exists.
-   class(hdf5_file), intent(inout)         :: self    !< The file.
-   character(*),     intent(in)            :: path    !< Path of the group.
-   type(hdf5_error), intent(out), optional :: error   !< The error.
-   type(hdf5_error)                        :: failure !< The error, local var.
+   subroutine create_group(self, path, error, track_order)
+   !< Create a group, and those above it. It is not an error if it exists. With `track_order=.true.` the group keeps the order
+   !< its links are made in (`names(..., order='creation')` lists them in it), as do the groups made in it later; `.false.`, it
+   !< does not; by default, as the group above it. A group that exists must already be as `track_order` says.
+   class(hdf5_file), intent(inout)         :: self        !< The file.
+   character(*),     intent(in)            :: path        !< Path of the group.
+   type(hdf5_error), intent(out), optional :: error       !< The error.
+   logical,          intent(in),  optional :: track_order !< The group keeps the order its links are made in.
+   type(hdf5_error)                        :: failure     !< The error, local var.
 
    call check_writing(self, failure, path)
-   if (.not.failure%failed()) call self%writer%add_group(path, failure)
+   if (.not.failure%failed()) call self%writer%add_group(path, failure, track_order)
    call conclude(failure, error)
    endsubroutine create_group
 

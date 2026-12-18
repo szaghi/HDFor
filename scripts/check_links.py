@@ -31,6 +31,10 @@ ORDERS = {  # file: {group: its links in the order of creation}
         "dense": [*DENSE, "sub", "added"],
         "dense/sub": ["inner"],
     },
+    "hdfor_written_ordered.h5.plain.h5": {  # one group made to keep the order, in a file that does not
+        "assembly": MADE,
+        "assembly/zeta": ["flat"],
+    },
     "hdfor_changed_ordered.h5": {
         "/": ["compact", "dense", "plain"],
         "compact": [*LIBRARY, "soft", "added"],
