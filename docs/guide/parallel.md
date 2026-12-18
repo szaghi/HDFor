@@ -112,6 +112,28 @@ disk with the next sync, so a crash of the machine leaves the file whole, as at 
 the same without the sync, as the MPI-IO driver of the HDF5 library (`H5FD__mpio_flush`: it does not sync a file that is
 closed right after): the sync costs as much as writing the file again, and `MPI_File_close` follows.
 
+## The file system: hints and alignment
+
+`mpi_store` takes what the HDF5 library's file access list gives for the file system:
+
+```fortran
+type(MPI_Info) :: info
+call MPI_Info_create(info)
+call MPI_Info_set(info, 'cb_buffer_size', '16777216')   ! hints, for the MPI-IO of the machine
+call f%create('run.h5', error, store=mpi_store(comm, info=info%MPI_VAL, align=1048576, threshold=65536))
+```
+
+- `info=`: an MPI info object, its hints given to `MPI_File_open` (`h5pset_fapl_mpio_f`). Which hints count depends on
+  the MPI-IO of the machine (ROMIO's `cb_*`, `romio_*`, `striping_*`; Open MPI's OMPIO reads some of them). The store
+  keeps the object: free it after the file is closed. Hints change no byte of the file.
+- `align=`: bytes; the data of a dataset of one piece, and each chunk, of at least `threshold=` bytes (1 unless told)
+  start at a multiple of them (`h5pset_alignment_f`), so that a rank's write begins on a stripe of the file system, or a
+  block of its server, and no two ranks share one. The metadata are not aligned. The space before an aligned piece is
+  left empty: with pieces just above `threshold` the file grows by up to `align` bytes each.
+
+Every rank gives the same; an alignment below 0, or one that differs on a rank, is an error on every rank at `create` or
+`open`. Without them the file is the same, byte for byte, as without the options.
+
 ## What is checked
 
 `src/tests_mpi/hdfor_test_mpi_owned.F90`, on 1, 2 and 7 ranks with gfortran and Open MPI, nvfortran and its MPI, ifx and
@@ -133,6 +155,11 @@ Intel MPI:
 - a compressed dataset that its owner never writes is an error on every rank at `close`;
 - with `HDFOR_TEST_LARGE=1`, 6 compressed datasets of 256 MiB: the memory of a rank grows by less than 1.25 datasets,
   its array and its chunks compressed: no copy of the data.
+
+`src/tests_mpi/hdfor_test_mpi_align.F90`, on the same ranks and compilers: with hints and an alignment of 4096 bytes
+from 1024, every value of owned, shared, growing and compressed datasets read back; every piece and chunk of 1024 bytes or
+more at a multiple of 4096, the smaller ones where they fall; the file with hints alone that without, byte by byte; an
+alignment below 0, or different on a rank, refused on every rank.
 
 ## Building
 

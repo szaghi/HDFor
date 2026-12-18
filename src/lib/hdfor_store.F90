@@ -45,6 +45,7 @@ type, abstract :: byte_store
       procedure, pass(self) :: publish       => store_publish       !< Hand the bytes to the system, readable, not made durable.
       procedure, pass(self) :: change        => store_change        !< Open a store that exists, to read and change it.
       procedure, pass(self) :: write_runs    => store_write_runs    !< Write runs of bytes, every rank its own, together.
+      procedure, pass(self) :: place         => store_place         !< Return where data go, the first free byte given.
 endtype byte_store
 
 type, extends(byte_store) :: stream_store
@@ -133,6 +134,16 @@ contains
 
    rank = 0_I4P
    endfunction store_rank
+
+   pure function store_place(self, first, n) result(address)
+   !< Return where data of some bytes go, the first free byte of the file given: there, by default; a store may align them.
+   class(byte_store), intent(in) :: self    !< The store.
+   integer(I8P),      intent(in) :: first   !< The first free byte, from 0.
+   integer(I8P),      intent(in) :: n       !< Bytes of the data.
+   integer(I8P)                  :: address !< Where they go.
+
+   address = first
+   endfunction store_place
 
    pure function store_ranks(self) result(ranks)
    !< Return the ranks that write the store.

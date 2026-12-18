@@ -917,7 +917,7 @@ contains
    if (error%failed()) return
    n = shape_%n * element%n
    if (n > 0_I8P) then
-      address = (self%n + 7_I8P) / 8_I8P * 8_I8P
+      address = self%store%place((self%n + 7_I8P) / 8_I8P * 8_I8P, n)
       self%n = address + n
    endif
    call self%nodes(i)%layout%put(3_I8P, 1) ! version
@@ -1080,6 +1080,7 @@ contains
    type(hdf5_error),                 intent(inout) :: error     !< The error.
 
    call apply_filters(bytes, size(bytes, kind=I8P), element, level, packed, plan%bytes(c), plan%mask(c))
+   self%n = self%store%place(self%n, plan%bytes(c))
    plan%address(c) = self%n
    call self%store%write_I1P(self%n, packed, plan%bytes(c), error)
    self%n = self%n + plan%bytes(c)
@@ -1635,6 +1636,7 @@ contains
    self%nodes(i)%held(c)%is_final = .true.
    self%nodes(i)%held(c)%is_dirty = .false.
    if (self%store%ranks() == 1_I4P) then
+      self%n = self%store%place(self%n, self%nodes(i)%plan%bytes(c))
       self%nodes(i)%plan%address(c) = self%n
       call self%store%write_I1P(self%n, self%nodes(i)%held(c)%b, self%nodes(i)%plan%bytes(c), error)
       self%n = self%n + self%nodes(i)%plan%bytes(c)
@@ -1741,9 +1743,9 @@ contains
 
    associate(plan => self%nodes(i)%plan)
       do c = first, plan%n
-         self%n = (self%n + 7_I8P) / 8_I8P * 8_I8P
-         plan%address(c) = self%n
          plan%bytes(c) = plan%elements * self%nodes(i)%element%n
+         self%n = self%store%place((self%n + 7_I8P) / 8_I8P * 8_I8P, plan%bytes(c))
+         plan%address(c) = self%n
          plan%mask(c) = 0_I8P
          self%n = self%n + plan%bytes(c)
       enddo
@@ -1860,6 +1862,7 @@ contains
             if (node%owner == self%store%rank()) call self%store%select_writer(self%store%rank())
             do c = 1_I8P, node%plan%n
                if (sizes(k+c) == 0_I8P) cycle
+               self%n = self%store%place(self%n, sizes(k+c))
                node%plan%address(c) = self%n
                node%plan%bytes(c) = sizes(k+c)
                node%plan%mask(c) = sizes(total+k+c)

@@ -17,9 +17,19 @@ module hdfor_mpi
 !< collective: there the ranks agree first, so that an error on one rank, or a declaration that differs, is an error on all,
 !< and none waits for the others. Rank 0 writes the metadata.
 !<
+!< For the file system, as the HDF5 library's file access list gives them: `info=` an MPI info object, its hints passed to
+!< `MPI_File_open` (`h5pset_fapl_mpio_f`); `align=` bytes, the data of a dataset, or a chunk, of at least `threshold=` bytes (1
+!< unless told) start at a multiple of them (`h5pset_alignment_f`), as a stripe of the file system asks:
+!<
+!<```fortran
+!< call f%create('run.h5', error, store=mpi_store(comm, info=info, align=1048576, threshold=65536))
+!<```
+!<
+!< Every rank gives the same. Without them the file is the same, byte for byte.
+!<
 !< The module is compiled only by the MPI modes of the build (`src/mpi/`); the library needs no MPI without it. The communicator
-!< is an `integer`, as `mpi` and `mpi_f08` give it (`comm%MPI_VAL`).
-use hdfor_error, only : hdf5_error, HDF5_ERROR_IO, HDF5_ERROR_OPEN
+!< and the info object are `integer`s, as `mpi` and `mpi_f08` give them (`comm%MPI_VAL`).
+use hdfor_error, only : hdf5_error, HDF5_ERROR_ARGUMENT, HDF5_ERROR_IO, HDF5_ERROR_OPEN
 use hdfor_store, only : byte_store
 use mpi_f08
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
@@ -34,6 +44,9 @@ type, extends(byte_store) :: mpi_store
    private
    type(MPI_Comm)            :: comm               !< The ranks.
    type(MPI_File)            :: handle             !< The file.
+   type(MPI_Info)            :: info               !< Hints for MPI-IO, from the user; MPI_INFO_NULL if none.
+   integer(I8P)              :: align = 0_I8P      !< Data start at a multiple of it, if above 0.
+   integer(I8P)              :: threshold = 1_I8P  !< Bytes of the smallest data aligned.
    integer(I4P)              :: me = 0_I4P         !< This rank.
    integer(I4P)              :: size_ = 1_I4P      !< The ranks.
    logical                   :: is_open = .false.  !< The file is open.
@@ -53,6 +66,7 @@ type, extends(byte_store) :: mpi_store
       procedure, pass(self) :: agree     => mpi_agree     !< Fail on every rank if one has failed.
       procedure, pass(self) :: total_I8P => mpi_total_I8P !< Return the sums of numbers over the ranks.
       procedure, pass(self) :: write_runs => mpi_write_runs !< Write runs of bytes, every rank its own, by collective MPI-IO.
+      procedure, pass(self) :: place     => mpi_place     !< Return where data go: aligned, if asked.
       procedure, pass(self) :: read_I1P  => mpi_read_I1P  !< Read numbers, kind I1P.
       procedure, pass(self) :: read_I2P  => mpi_read_I2P  !< Read numbers, kind I2P.
       procedure, pass(self) :: read_I4P  => mpi_read_I4P  !< Read numbers, kind I4P.
@@ -72,14 +86,21 @@ interface mpi_store
 endinterface mpi_store
 
 contains
-   function new_mpi_store(comm) result(store)
-   !< Return the store of the ranks of a communicator: give it to `create`, on every rank.
-   integer, intent(in) :: comm  !< The communicator, as `mpi` gives it, or `comm%MPI_VAL` of `mpi_f08`.
-   type(mpi_store)     :: store !< The store.
-   integer             :: me    !< This rank.
-   integer             :: size_ !< The ranks.
+   function new_mpi_store(comm, info, align, threshold) result(store)
+   !< Return the store of the ranks of a communicator: give it to `create`, on every rank, with the same arguments.
+   integer, intent(in)           :: comm      !< The communicator, as `mpi` gives it, or `comm%MPI_VAL` of `mpi_f08`.
+   integer, intent(in), optional :: info      !< Hints for MPI-IO: an info object, as `mpi` gives it, or `info%MPI_VAL`.
+   integer, intent(in), optional :: align     !< Bytes: data start at a multiple of them.
+   integer, intent(in), optional :: threshold !< Bytes of the smallest data aligned (1 by default).
+   type(mpi_store)               :: store     !< The store.
+   integer                       :: me        !< This rank.
+   integer                       :: size_     !< The ranks.
 
    store%comm%MPI_VAL = comm
+   store%info = MPI_INFO_NULL
+   if (present(info)) store%info%MPI_VAL = info
+   if (present(align)) store%align = int(align, I8P)
+   if (present(threshold)) store%threshold = int(threshold, I8P)
    call MPI_Comm_rank(store%comm, me)
    call MPI_Comm_size(store%comm, size_)
    store%me = int(me, I4P)
@@ -136,9 +157,14 @@ contains
    integer                         :: ierror   !< Status of an MPI call.
    integer                         :: worst    !< The worst status over the ranks.
 
+   if (.not.agreed(self)) then
+      call error%set(HDF5_ERROR_ARGUMENT, 'cannot create '//trim(filename)//': align and threshold must be 0 or more, '// &
+                     'and the same on every rank')
+      return
+   endif
    if (self%me == 0_I4P) call MPI_File_delete(filename, MPI_INFO_NULL, ierror) ! an old file goes, if there is one
    call MPI_Barrier(self%comm)
-   call MPI_File_open(self%comm, filename, ior(MPI_MODE_CREATE, MPI_MODE_RDWR), MPI_INFO_NULL, self%handle, ierror) ! read too: a
+   call MPI_File_open(self%comm, filename, ior(MPI_MODE_CREATE, MPI_MODE_RDWR), self%info, self%handle, ierror) ! read too: a
    ! file being written is read through its image
    call MPI_Allreduce(ierror, worst, 1, MPI_INTEGER, MPI_MAX, self%comm)
    if (worst /= MPI_SUCCESS) then
@@ -161,7 +187,12 @@ contains
    integer                         :: worst    !< The worst status over the ranks.
    integer(MPI_OFFSET_KIND)        :: size_    !< Size of the file, as MPI gives it.
 
-   call MPI_File_open(self%comm, filename, MPI_MODE_RDWR, MPI_INFO_NULL, self%handle, ierror)
+   if (.not.agreed(self)) then
+      call error%set(HDF5_ERROR_ARGUMENT, 'cannot open '//trim(filename)//': align and threshold must be 0 or more, '// &
+                     'and the same on every rank')
+      return
+   endif
+   call MPI_File_open(self%comm, filename, MPI_MODE_RDWR, self%info, self%handle, ierror)
    call MPI_Allreduce(ierror, worst, 1, MPI_INTEGER, MPI_MAX, self%comm)
    if (worst /= MPI_SUCCESS) then
       call error%set(HDF5_ERROR_OPEN, 'cannot open '//trim(filename)//' to change it')
@@ -184,7 +215,7 @@ contains
 
    integer(MPI_OFFSET_KIND)        :: size_   !< Size of the file, as MPI gives it.
 
-   call MPI_File_open(self%comm, filename, MPI_MODE_RDONLY, MPI_INFO_NULL, self%handle, ierror)
+   call MPI_File_open(self%comm, filename, MPI_MODE_RDONLY, self%info, self%handle, ierror)
    call MPI_Allreduce(ierror, worst, 1, MPI_INTEGER, MPI_MAX, self%comm)
    if (worst /= MPI_SUCCESS) then
       call error%set(HDF5_ERROR_OPEN, 'cannot open '//trim(filename))
@@ -285,6 +316,31 @@ contains
    call MPI_Type_free(view, ierror)
    if (n > 0) self%n = max(self%n, position(n) + length(n))
    endsubroutine mpi_write_runs
+
+   pure function mpi_place(self, first, n) result(address)
+   !< Return where data of some bytes go, the first free byte of the file given: at the next multiple of `align`, if they have
+   !< `threshold` bytes or more (`h5pset_alignment_f`); there, if not.
+   class(mpi_store), intent(in) :: self    !< The store.
+   integer(I8P),     intent(in) :: first   !< The first free byte, from 0.
+   integer(I8P),     intent(in) :: n       !< Bytes of the data.
+   integer(I8P)                 :: address !< Where they go.
+
+   address = first
+   if (self%align > 1_I8P .and. n >= self%threshold) address = (first + self%align - 1_I8P) / self%align * self%align
+   endfunction mpi_place
+
+   function agreed(self)
+   !< Return true if the alignment is sound and the same on every rank. Every rank calls it.
+   class(mpi_store), intent(inout) :: self    !< The store.
+   logical                         :: agreed  !< They agree.
+   integer(I8P)                    :: mine(4) !< This rank's: align, threshold, and their negatives.
+   integer(I8P)                    :: most(4) !< The largest over the ranks.
+
+   mine = [self%align, self%threshold, -self%align, -self%threshold]
+   call MPI_Allreduce(mine, most, 4, MPI_INTEGER8, MPI_MAX, self%comm)
+   agreed = most(1) == -most(3) .and. most(2) == -most(4) .and. self%align >= 0_I8P .and. self%threshold >= 0_I8P
+   call MPI_Allreduce(MPI_IN_PLACE, agreed, 1, MPI_LOGICAL, MPI_LAND, self%comm)
+   endfunction agreed
 
    pure function mpi_bytes(self) result(n)
    !< Return the size of the file, bytes: when it was opened, or as far as this rank has written.

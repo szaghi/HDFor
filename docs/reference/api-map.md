@@ -389,7 +389,7 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pget_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `h5pregister_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `h5pinsert_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
-| `h5pset_fapl_mpio_f` | `f%create(name, error, store=mpi_store(comm))` | today | the info object: hints in 5.3 |
+| `h5pset_fapl_mpio_f` | `f%create(name, error, store=mpi_store(comm, info=))` | today | the info object: its hints to `MPI_File_open` |
 | `h5pget_fapl_mpio_f` | — | none | the caller gave the communicator |
 | `h5pset_mpi_params_f` | `mpi_store(comm)` | today |  |
 | `h5pget_mpi_params_f` | `mpi_store(comm)` | today |  |
@@ -418,8 +418,8 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pget_driver_f` | — | none | a file driver of the library: HDFor has one store per kind of I/O (`stream_store`, `mpi_store`) |
 | `h5pset_fapl_stdio_f` | — | none | a file driver of the library: HDFor has one store per kind of I/O (`stream_store`, `mpi_store`) |
 | `h5pset_fapl_sec2_f` | — | none | a file driver of the library: HDFor has one store per kind of I/O (`stream_store`, `mpi_store`) |
-| `h5pset_alignment_f` | `mpi_store(comm, align=)` | step 5.3 | data aligned to the stripe size |
-| `h5pget_alignment_f` | `mpi_store(comm, align=)` | step 5.3 | data aligned to the stripe size |
+| `h5pset_alignment_f` | `mpi_store(comm, align=, threshold=)` | today | data and chunks aligned, from a threshold; metadata not |
+| `h5pget_alignment_f` | `mpi_store(comm, align=, threshold=)` | today | given by the caller, as it is |
 | `h5pset_fapl_core_f` | a store in memory | step 4.6 | files in memory |
 | `h5pget_fapl_core_f` | a store in memory | step 4.6 | files in memory |
 | `h5pset_fapl_family_f` | — | none | a file driver of the library: HDFor has one store per kind of I/O (`stream_store`, `mpi_store`) |
