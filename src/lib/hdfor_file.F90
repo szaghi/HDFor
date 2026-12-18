@@ -7,6 +7,7 @@ module hdfor_file
 use hdfor_context, only : hdf5_context
 use hdfor_chunk, only : chunk_list, list_chunks, read_chunk
 use hdfor_dataset, only : attribute_messages, attribute_names, attribute_source, data_source, dataset_source, source_bytes, &
+                          flatten_source, &
                           source_values_I1P, source_values_I2P, source_values_I4P, source_values_I8P, &
                           source_values_R4P, source_values_R8P, box_values_I1P, box_values_I2P, box_values_I4P, &
                           box_values_I8P, box_values_R4P, box_values_R8P, &
@@ -14,6 +15,7 @@ use hdfor_dataset, only : attribute_messages, attribute_names, attribute_source,
                           converted_box_R8P, converted_values_I1P, converted_values_I2P, converted_values_I4P, &
                           converted_values_I8P, converted_values_R4P, converted_values_R8P, is_number, is_widening
 use hdfor_datatype, only : data_shape, element_type
+use hdfor_types, only : enumeration_of
 use hdfor_error, only : conclude, hdf5_error, text_of, HDF5_ERROR_ARGUMENT, HDF5_ERROR_KIND, HDF5_ERROR_MEMORY, &
                         HDF5_ERROR_EXISTS, HDF5_ERROR_FORMAT, HDF5_ERROR_NOT_FOUND, &
                         HDF5_ERROR_RANK, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE, HDF5_ERROR_UNSUPPORTED, HDF5_OK
@@ -87,6 +89,7 @@ type :: hdf5_file
       procedure, pass(self) :: flush   !< Make what was written so far readable.
       procedure, pass(self) :: has     !< Return true if there is an object at a path.
       procedure, pass(self) :: kind_of !< Return what an object is.
+      procedure, pass(self) :: enumeration !< Return the names and values of the members of an enumeration.
       procedure, pass(self) :: names   !< Return the names of what a group holds.
       procedure, pass(self) :: open    !< Open a file that exists, to read it.
       generic :: read => &
@@ -187,6 +190,14 @@ type :: hdf5_file
                  read_I1P_6D, &
                  read_I1P_7D, &
                  read_text_0D, &
+                 read_logical_0D, &
+                 read_logical_1D, &
+                 read_logical_2D, &
+                 read_logical_3D, &
+                 read_logical_4D, &
+                 read_logical_5D, &
+                 read_logical_6D, &
+                 read_logical_7D, &
                  read_text_1D !< Read a dataset or an attribute into a variable of its kind and shape.
       generic :: read_allocatable => &
                  read_allocatable_R8P_1D, &
@@ -232,6 +243,13 @@ type :: hdf5_file
                  read_allocatable_I1P_6D, &
                  read_allocatable_I1P_7D, &
                  read_allocatable_text_0D, &
+                 read_allocatable_logical_1D, &
+                 read_allocatable_logical_2D, &
+                 read_allocatable_logical_3D, &
+                 read_allocatable_logical_4D, &
+                 read_allocatable_logical_5D, &
+                 read_allocatable_logical_6D, &
+                 read_allocatable_logical_7D, &
                  read_allocatable_text_1D !< Read a dataset or an attribute into a variable that takes its shape.
       generic :: append => &
                  append_R8P_0D, &
@@ -381,6 +399,14 @@ type :: hdf5_file
                  write_I1P_6D, &
                  write_I1P_7D, &
                  write_text_0D, &
+                 write_logical_0D, &
+                 write_logical_1D, &
+                 write_logical_2D, &
+                 write_logical_3D, &
+                 write_logical_4D, &
+                 write_logical_5D, &
+                 write_logical_6D, &
+                 write_logical_7D, &
                  write_text_1D !< Write a dataset or an attribute.
       procedure, pass(self), private :: locate  !< Find an object and read its header.
       procedure, pass(self), private :: prepare !< Find the data of a dataset or of an attribute.
@@ -528,6 +554,29 @@ type :: hdf5_file
       procedure, pass(self), private :: write_I1P_7D !< Write, kind I1P, rank 7.
       procedure, pass(self), private :: write_text_0D !< Write, text, rank 0.
       procedure, pass(self), private :: write_text_1D !< Write, text, rank 1.
+      procedure, pass(self), private :: read_logical_0D !< Read logicals, rank 0.
+      procedure, pass(self), private :: read_logical_1D !< Read logicals, rank 1.
+      procedure, pass(self), private :: read_logical_2D !< Read logicals, rank 2.
+      procedure, pass(self), private :: read_logical_3D !< Read logicals, rank 3.
+      procedure, pass(self), private :: read_logical_4D !< Read logicals, rank 4.
+      procedure, pass(self), private :: read_logical_5D !< Read logicals, rank 5.
+      procedure, pass(self), private :: read_logical_6D !< Read logicals, rank 6.
+      procedure, pass(self), private :: read_logical_7D !< Read logicals, rank 7.
+      procedure, pass(self), private :: read_allocatable_logical_1D !< Read logicals, rank 1, taking the shape.
+      procedure, pass(self), private :: read_allocatable_logical_2D !< Read logicals, rank 2, taking the shape.
+      procedure, pass(self), private :: read_allocatable_logical_3D !< Read logicals, rank 3, taking the shape.
+      procedure, pass(self), private :: read_allocatable_logical_4D !< Read logicals, rank 4, taking the shape.
+      procedure, pass(self), private :: read_allocatable_logical_5D !< Read logicals, rank 5, taking the shape.
+      procedure, pass(self), private :: read_allocatable_logical_6D !< Read logicals, rank 6, taking the shape.
+      procedure, pass(self), private :: read_allocatable_logical_7D !< Read logicals, rank 7, taking the shape.
+      procedure, pass(self), private :: write_logical_0D !< Write logicals, rank 0.
+      procedure, pass(self), private :: write_logical_1D !< Write logicals, rank 1.
+      procedure, pass(self), private :: write_logical_2D !< Write logicals, rank 2.
+      procedure, pass(self), private :: write_logical_3D !< Write logicals, rank 3.
+      procedure, pass(self), private :: write_logical_4D !< Write logicals, rank 4.
+      procedure, pass(self), private :: write_logical_5D !< Write logicals, rank 5.
+      procedure, pass(self), private :: write_logical_6D !< Write logicals, rank 6.
+      procedure, pass(self), private :: write_logical_7D !< Write logicals, rank 7.
       procedure, pass(self), private :: read_box_R8P_0D !< Read a box, kind R8P, rank 0.
       procedure, pass(self), private :: write_box_R8P_0D !< Write a box, kind R8P, rank 0.
       procedure, pass(self), private :: read_box_R8P_1D !< Read a box, kind R8P, rank 1.
@@ -928,7 +977,10 @@ contains
          call error%set(HDF5_ERROR_STATE, 'a handle that serves no file: make it with dataset')
       endif
    elseif (state == READING) then
-      if (.not.d%source%element%is_known) then
+      if (d%source%element%is_derived) then
+         call error%set(HDF5_ERROR_UNSUPPORTED, d%path//' is made of '//trim(d%source%element%name)// &
+                        ': it is read whole, not by parts through a handle')
+      elseif (.not.d%source%element%is_known) then
          call error%set(HDF5_ERROR_UNSUPPORTED, d%path//' is of a kind that HDFor does not read: '// &
                         trim(d%source%element%name)//' of '//text_of(d%source%element%n)//' bytes')
       elseif (.not.is_readable_as(d%source%element%name, kind_, convert)) then
@@ -1867,8 +1919,10 @@ contains
    call read_header(self%context, address, header, error)
    endsubroutine locate
 
-   subroutine prepare(self, path, kind_, rank, source, error, attribute, dims, convert)
-   !< Find the data of a dataset or of an attribute, and check that they have the kind, the rank and the shape asked.
+   subroutine prepare(self, path, kind_, rank, source, error, attribute, dims, convert, member, parts)
+   !< Find the data of a dataset or of an attribute, and check that they have the kind, the rank and the shape asked. Data of
+   !< an array type, opaque data, a member of a compound, complex numbers as two reals (`parts`) are made numbers of one kind
+   !< first, with more dimensions (hdfor_types).
    class(hdf5_file),  intent(inout)        :: self      !< The file.
    character(*),      intent(in)           :: path      !< Path of the object.
    character(*),      intent(in)           :: kind_     !< Kind asked, blank for any.
@@ -1878,6 +1932,8 @@ contains
    character(*),      intent(in), optional :: attribute !< Name of the attribute.
    integer(I8P),      intent(in), optional :: dims(:)   !< Dimensions asked.
    logical,           intent(in), optional :: convert   !< Another kind of number is read also if it is narrower (D5).
+   character(*),      intent(in), optional :: member    !< Path of a member, in compounds.
+   logical,           intent(in), optional :: parts     !< A complex number is read as two reals.
    type(object_header), target             :: header    !< Header of the object.
    character(:), allocatable               :: what      !< Name of the data in a message.
    integer(I4P)                            :: i         !< Counter.
@@ -1895,6 +1951,11 @@ contains
       return
    endif
    if (kind_ == '') return
+   call flatten_source(self%context, source, error, member, parts)
+   if (error%failed()) then
+      if (index(error%message, trim(path)) == 0) error%message = trim(error%message)//' ('//what//')'
+      return
+   endif
    if (.not.source%element%is_known) then
       call error%set(HDF5_ERROR_UNSUPPORTED, what//' is of a kind that HDFor does not read: '//trim(source%element%name)// &
                      ' of '//text_of(source%element%n)//' bytes')
@@ -2024,6 +2085,47 @@ contains
    call conclude(failure, error)
    endfunction kind_of
 
+   subroutine enumeration(self, path, names, values, error, attribute)
+   !< Return the names and the values of the members of an enumeration, in the order of the file; its data are read as the
+   !< integers of its base (h5py's booleans are one, FALSE 0 and TRUE 1).
+   class(hdf5_file),          intent(inout)         :: self      !< The file.
+   character(*),              intent(in)            :: path      !< Path of the object.
+   character(:), allocatable, intent(out)           :: names(:)  !< Names of the members.
+   integer(I8P), allocatable, intent(out)           :: values(:) !< Their values.
+   type(hdf5_error),          intent(out), optional :: error     !< The error.
+   character(*),              intent(in),  optional :: attribute !< Name of the attribute.
+   type(data_source)                                :: source    !< The data.
+   type(hdf5_error)                                 :: failure   !< The error, local var.
+   character(:), allocatable                        :: local(:)  !< The names, a local first (nvfortran 26.9).
+
+   call self%prepare(path, '', -1_I4P, source, failure, attribute)
+   if (.not.failure%failed()) then
+      call enumeration_of(source%element, local, values, failure)
+      if (failure%failed()) failure%message = trim(path)//' is '//trim(failure%message)
+      call move_alloc(from=local, to=names)
+   else
+      allocate(character(0) :: names(0))
+      allocate(values(0))
+   endif
+   call conclude(failure, error)
+   endsubroutine enumeration
+
+   pure function boolean_element() result(element)
+   !< Return what an element of h5py's booleans is: an enumeration of 1-byte integers, FALSE 0 and TRUE 1 (version 1).
+   type(element_type) :: element !< What an element is.
+
+   element%name = 'I1P'
+   element%n = 1_I8P
+   element%is_known = .true.
+   element%is_enum = .true.
+   allocate(element%message(38)) ! allocated first: nvfortran 26.9 does not allocate a component of a result on assignment
+   element%message = int([24, 2, 0, 0, 1, 0, 0, 0, &                ! version 1, enumeration, 2 members, 1 byte
+                          16, 8, 0, 0, 1, 0, 0, 0, 0, 0, 8, 0, &    ! its base: signed integer of 1 byte
+                          70, 65, 76, 83, 69, 0, 0, 0, &            ! FALSE, padded to 8 bytes
+                          84, 82, 85, 69, 0, 0, 0, 0, &             ! TRUE
+                          0, 1], I1P)                              ! their values
+   endfunction boolean_element
+
    subroutine dims(self, path, list, error, attribute)
    !< Return the dimensions of a dataset or of an attribute, the fastest first; none for a single value.
    class(hdf5_file),          intent(inout)         :: self      !< The file.
@@ -2048,6 +2150,7 @@ contains
       endif
    endif
    call self%prepare(path, '', -1_I4P, source, failure, attribute)
+   call flatten_source(self%context, source, failure, shape_only=.true.) ! an array type: its dimensions first
    if (failure%failed()) then
       allocate(list(0))
    else
@@ -2630,6 +2733,7 @@ contains
 #define WRITE_6D write_I1P_6D
 #define WRITE_7D write_I1P_7D
 #include "hdfor_file_write.INC"
+#include "hdfor_file_logical.INC"
 #define KIND_NAME "R8P"
 #define VARTYPE real(R8P)
 #define BOX_VALUES box_values_R8P

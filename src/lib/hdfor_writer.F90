@@ -162,6 +162,7 @@ type :: hdf5_writer
       procedure, pass(self) :: write_R4P => writer_write_R4P !< Write a dataset or an attribute, kind R4P.
       procedure, pass(self) :: write_R8P => writer_write_R8P !< Write a dataset or an attribute, kind R8P.
       procedure, pass(self) :: write_text => writer_write_text !< Write a dataset or an attribute of text.
+      procedure, pass(self) :: write_elements !< Write a dataset or an attribute of elements given as bytes, their type given.
       procedure, pass(self) :: box_I1P => writer_box_I1P !< Write a box of a declared dataset, kind I1P.
       procedure, pass(self) :: box_I2P => writer_box_I2P !< Write a box of a declared dataset, kind I2P.
       procedure, pass(self) :: box_I4P => writer_box_I4P !< Write a box of a declared dataset, kind I4P.
@@ -2691,6 +2692,68 @@ contains
       endif
       endsubroutine write_variable
    endsubroutine writer_write_text
+
+   subroutine write_elements(self, path, element, shape_, bytes, error, attribute, compression)
+   !< Write a dataset, or an attribute, of elements given as their bytes, little-endian, with their datatype encoded by the
+   !< caller (`element%message`): booleans, complex numbers, tables, sequences, references. Not declared, nor by several ranks.
+   class(hdf5_writer), intent(inout)        :: self      !< The file.
+   character(*),       intent(in)           :: path      !< Path of the object.
+   type(element_type), intent(in)           :: element   !< What an element is, its datatype message given.
+   type(data_shape),   intent(in)           :: shape_    !< Shape of the elements.
+   integer(I1P),       intent(in)           :: bytes(:)  !< Their bytes.
+   type(hdf5_error),   intent(inout)        :: error     !< The error.
+   character(*),       intent(in), optional :: attribute !< Name of the attribute.
+   integer(I4P),       intent(in), optional :: compression !< Level of compression, 0 (none) to 9.
+   type(chunk_plan)                         :: plan      !< How the dataset is divided.
+   integer(I1P), allocatable                :: data(:)   !< Data of a chunk.
+   integer(I1P), allocatable                :: packed(:) !< A chunk as it goes to the file.
+   integer(I8P)                             :: first     !< Elements before a chunk.
+   integer(I8P)                             :: held      !< Its elements.
+   integer(I4P)                             :: node      !< The dataset.
+   integer(I8P)                             :: address   !< Address of the data.
+   integer(I8P)                             :: i         !< Counter.
+
+   call check_compression(compression, present(attribute), error)
+   if (error%failed()) return
+   if (size(bytes, kind=I8P) /= shape_%n * element%n) then
+      call error%set(HDF5_ERROR_ARGUMENT, trim(path)//': '//text_of(size(bytes, kind=I8P))//' bytes for '// &
+                     text_of(shape_%n)//' elements of '//text_of(element%n))
+      return
+   endif
+   if (present(attribute)) then
+      call self%add_attribute(path, attribute, element, shape_, bytes, error)
+      return
+   endif
+   node = self%find(path)
+   if (node > 0_I4P) then
+      call error%set(HDF5_ERROR_EXISTS, 'there is already '//trim(path))
+      return
+   endif
+   if (self%store%ranks() > 1_I4P) then
+      call error%set(HDF5_ERROR_STATE, trim(path)//': of '//trim(element%name)//', not written in a file written by '// &
+                     'several ranks')
+      return
+   endif
+   if (is_chunked(shape_, compression)) then
+      call self%start_chunks(path, element, shape_, compression, node, plan, error)
+      if (error%failed()) return
+      allocate(data(plan%elements*element%n), packed(plan%elements*element%n+4))
+      do i = 1_I8P, plan%n
+         call chunk_place(plan, shape_%dims, i, first, held)
+         data(1:held*element%n) = bytes(first*element%n+1:(first+held)*element%n)
+         data(held*element%n+1:) = 0_I1P
+         call self%put_chunk(plan, i, data, element%n, compression, packed, error)
+         if (error%failed()) exit
+      enddo
+      if (.not.error%failed()) call self%end_chunks(node, plan, error)
+      if (error%failed()) self%is_broken = .true. ! failed while writing
+   else
+      call add_piece(self, path, element, shape_, address, error)
+      if (error%failed()) return ! refused: nothing added
+      if (size(bytes) > 0) call self%store%write_I1P(address, bytes, size(bytes, kind=I8P), error)
+      if (error%failed()) self%is_broken = .true. ! failed while writing
+   endif
+   endsubroutine write_elements
 #define KIND_NAME 'I1P'
 #define VARTYPE integer(I1P)
 #define WRITER_WRITE writer_write_I1P

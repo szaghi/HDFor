@@ -24,6 +24,7 @@ call file%close
 | `has(path)` | true if there is an object at the path |
 | `names(path, list)` | the names of what a group holds, sorted; with `order='creation'`, in the order they were made |
 | `kind_of(path)` | what is there: `group`, a kind such as `R8P`, `text`, `U1P` to `U8P` for unsigned integers, the name of what HDFor does not read, or blank for nothing |
+| `enumeration(path, names, values)` | the names and values of the members of an enumeration |
 | `dims(path, list)` | the dimensions of a dataset |
 | `read(path, x)` | reads a dataset into a variable of its kind and shape |
 | `read_allocatable(path, x)` | reads a dataset into an allocatable variable, which takes its shape |
@@ -65,6 +66,19 @@ error (255 does not fit in `I1P`). `uint64` has no wider kind: it is read into `
 ```fortran
 integer(I2P) :: types(1000)
 call f%read('/cells/types', types, error)                  ! uint8 in the file (VTKHDF): widened, nothing asked
+```
+
+An enumeration is read as the integers of its base, and `kind_of` names that base. Its members, their names and values in
+the order of the file, come from `enumeration`. h5py's booleans are an enumeration of 1-byte integers, `FALSE` 0 and `TRUE`
+1: they read into integers, or into `logical`, as any integers do (0 is false, any other value true). A bitfield of 1, 2, 4
+or 8 bytes reads as an unsigned integer of its width, its bits as they are.
+
+```fortran
+character(:), allocatable :: names(:)
+integer(I8P), allocatable :: values(:)
+logical :: is_wet(500)
+call f%enumeration('/cells/material', names, values, error)  ! ['WATER', 'ROCK', 'AIR'], [0, 1, 2]
+call f%read('/cells/is_wet', is_wet, error)                  ! numpy bool in the file
 ```
 
 ```fortran

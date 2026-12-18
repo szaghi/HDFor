@@ -11,7 +11,7 @@ use hdfor_chunk, only : chunk_layout, chunk_values_I1P, chunk_values_I2P, chunk_
                         chunk_box_R4P, chunk_box_R8P, INDEX_BTREE, INDEX_BTREE2, INDEX_EARRAY, INDEX_FIXED, &
                         INDEX_IMPLICIT, INDEX_SINGLE
 use hdfor_context, only : hdf5_context
-use hdfor_datatype, only : data_shape, decode_shape, decode_type, element_type
+use hdfor_datatype, only : data_shape, decode_shape, element_type, RANK_MAX
 use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_FORMAT, HDF5_ERROR_KIND, HDF5_ERROR_MEMORY, HDF5_ERROR_NOT_FOUND, &
                         HDF5_ERROR_UNSUPPORTED
 use hdfor_filter, only : decode_filters
@@ -21,6 +21,7 @@ use hdfor_header, only : object_header, read_header, MESSAGE_ATTRIBUTE, MESSAGE_
                          MESSAGE_LAYOUT
 use hdfor_heap, only : fractal_heap, heap_object, open_heap
 use hdfor_selection, only : data_box, BOX_RANK_MAX
+use hdfor_types, only : decode_element, flatten
 use, intrinsic :: ieee_arithmetic, only : ieee_is_finite, ieee_is_nan
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
 implicit none
@@ -35,6 +36,7 @@ public :: attribute_messages
 public :: attribute_names
 public :: data_source
 public :: dataset_source
+public :: flatten_source
 public :: source_bytes
 public :: source_values_I1P, source_values_I2P, source_values_I4P, source_values_I8P, source_values_R4P, source_values_R8P
 
@@ -105,7 +107,7 @@ contains
    if (header%messages(i)%is_shared) then
       call shared_type(context, c, element, error)
    else
-      call decode_type(c, element, error)
+      call decode_element(c, element, error)
    endif
    endsubroutine read_type
 
@@ -146,7 +148,7 @@ contains
       return
    endif
    call header%cursor(i, there)
-   call decode_type(there, element, error)
+   call decode_element(there, element, error)
    endsubroutine shared_type
 
    subroutine read_fill(header, source)
@@ -483,7 +485,7 @@ contains
    if (version > 1_I8P .and. btest(flags, 0)) then
       call shared_type(context, part, source%element, error)
    else
-      call decode_type(part, source%element, error)
+      call decode_element(part, source%element, error)
    endif
    call c%skip((n(2) + pad - 1_I8P) / pad * pad)
    part = c
@@ -620,6 +622,86 @@ contains
    endsubroutine attribute_messages
 
    ! values
+   subroutine flatten_source(context, source, error, member, parts, shape_only)
+   !< Make the data of a source numbers of one kind: those of a member of a compound, of an array type (its dimensions before
+   !< those of the data, the fastest first), opaque data as bytes, a complex number as two reals if `parts`. The data that
+   !< need it are read whole and gathered in memory; with `shape_only` only the kind and the shape change.
+   type(hdf5_context), intent(inout)        :: context    !< The file.
+   type(data_source),  intent(inout)        :: source     !< The data.
+   type(hdf5_error),   intent(inout)        :: error      !< The error.
+   character(*),       intent(in), optional :: member     !< Path of the member, in compounds.
+   logical,            intent(in), optional :: parts      !< A complex number is two reals.
+   logical,            intent(in), optional :: shape_only !< Only the kind and the shape.
+   type(element_type)                       :: leaf       !< What one number is.
+   integer(I8P), allocatable                :: extra(:)   !< The dimensions the numbers of an element make.
+   integer(I1P), allocatable                :: bytes(:)   !< The data as they are.
+   integer(I1P), allocatable                :: gathered(:) !< The numbers, gathered.
+   integer(I8P)                             :: offset     !< Bytes before the first number, in an element.
+   integer(I8P)                             :: m          !< Bytes of the numbers of an element.
+   integer(I8P)                             :: e          !< Counter.
+   integer(I4P)                             :: r          !< Rank of the data.
+   integer(I4P)                             :: stat       !< Status of the allocation.
+   logical                                  :: is_parts   !< A complex number is two reals.
+
+   if (error%failed()) return
+   is_parts = .false.
+   if (present(parts)) is_parts = parts
+   if (.not.allocated(source%element%message)) then
+      if (present(member)) call error%set(HDF5_ERROR_NOT_FOUND, 'no member '//trim(member)//': not a compound')
+      return
+   endif
+   if (.not.(source%element%is_derived .or. source%element%is_enum .or. present(member))) return
+   if (source%element%name(1:1) == 'C' .and. .not.is_parts .and. .not.present(member)) return ! a complex number, whole
+   call flatten(source%element, member, is_parts, leaf, offset, extra, error)
+   if (error%failed()) return
+   r = source%shape%rank
+   if (size(extra) + r > RANK_MAX) then
+      call error%set(HDF5_ERROR_UNSUPPORTED, 'more than '//text_of(int(RANK_MAX, I8P))//' dimensions, those of its '// &
+                     'elements counted')
+      return
+   endif
+   m = leaf%n * product(extra)
+   if (offset /= 0_I8P .or. m /= source%element%n) then
+      if (present(shape_only)) then
+         if (shape_only) then
+            call reshape_source
+            return
+         endif
+      endif
+      call source_bytes(context, source, bytes, error)
+      if (error%failed()) return
+      allocate(gathered(m * source%shape%n), stat=stat)
+      if (stat /= 0_I4P) then
+         call error%set(HDF5_ERROR_MEMORY, 'no memory for '//text_of(m * source%shape%n)//' bytes')
+         return
+      endif
+      do e = 0_I8P, source%shape%n - 1_I8P
+         gathered(e*m+1:(e+1)*m) = bytes(e*source%element%n+offset+1:e*source%element%n+offset+m)
+      enddo
+      call move_alloc(from=gathered, to=source%bytes)
+      source%layout = IN_MEMORY
+      source%address = UNDEFINED_ADDRESS
+      if (allocated(source%fill)) deallocate(source%fill)
+   endif
+   call reshape_source
+   contains
+      subroutine reshape_source()
+      !< Give the source the kind of a number and the dimensions of the numbers.
+      integer(I4P) :: k !< Counter.
+
+      source%element = leaf
+      if (size(extra) == 0) return
+      source%shape%dims(size(extra)+1:size(extra)+r) = source%shape%dims(1:r)
+      source%shape%most(size(extra)+1:size(extra)+r) = source%shape%most(1:r)
+      do k = 1_I4P, size(extra)
+         source%shape%dims(k) = extra(k)
+         source%shape%most(k) = extra(k)
+      enddo
+      source%shape%rank = r + size(extra)
+      source%shape%n = source%shape%n * product(extra)
+      endsubroutine reshape_source
+   endsubroutine flatten_source
+
    subroutine source_bytes(context, source, bytes, error)
    !< Read the data of a source as they are, bytes.
    type(hdf5_context),        intent(inout) :: context  !< The file.

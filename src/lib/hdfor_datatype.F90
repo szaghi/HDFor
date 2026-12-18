@@ -5,7 +5,7 @@ module hdfor_datatype
 !< The shape of an array is kept as Fortran sees it: the first dimension is the one that varies fastest, the last of the file.
 use hdfor_bytes, only : byte_cursor, byte_writer, UNDEFINED_ADDRESS
 use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_FORMAT, HDF5_ERROR_UNSUPPORTED
-use penf, only : I4P, I8P
+use penf, only : I1P, I4P, I8P
 implicit none
 private
 public :: data_shape
@@ -28,6 +28,10 @@ type :: element_type
    logical       :: is_unsigned = .false. !< An unsigned integer: written, the bits of a signed kind as they are; read, `U1P`...
    logical       :: is_variable = .false. !< Text of variable length: each element tells where its bytes are, in the global heap.
    integer(I4P)  :: encoding = 0_I4P      !< Of text: 0, ASCII; 1, UTF-8.
+   logical       :: is_enum = .false.     !< An enumeration: read as the integers of its base, its names in the message.
+   logical       :: is_derived = .false.  !< Made of numbers that are read flattened: an array, opaque, a complex number.
+   integer(I1P), allocatable :: message(:) !< The datatype message, of a class beyond the numbers and text: decoded by
+                                           !< hdfor_types; written as it is.
 endtype element_type
 
 type :: data_shape
@@ -97,8 +101,18 @@ contains
       element%is_known = .true.
       element%is_big = .false.
       element%encoding = int(ibits(bits, 8, 4), I4P)
-   case(4_I4P)
+   case(4_I4P) ! a bitfield of whole bytes: its bits read as an unsigned integer
+      first = c%get(2)
+      used = c%get(2)
       element%name = 'bitfield'
+      element%is_unsigned = .true.
+      if (first == 0_I8P .and. used == 8_I8P * element%n) then
+         select case(element%n)
+         case(1_I8P, 2_I8P, 4_I8P, 8_I8P)
+            element%name = 'U'//achar(48 + int(element%n, I4P))//'P'
+            element%is_known = .true.
+         endselect
+      endif
    case(5_I4P)
       element%name = 'opaque'
    case(6_I4P)
@@ -131,6 +145,10 @@ contains
    type(byte_writer),  intent(inout) :: w       !< The message.
    type(element_type), intent(in)    :: element !< What an element is.
 
+   if (allocated(element%message)) then ! a datatype of a class beyond the numbers and text, encoded by its maker
+      call w%put_bytes(element%message, size(element%message, kind=I8P))
+      return
+   endif
    select case(element%name(1:1))
    case('I')
       call w%put(16_I8P, 1)                       ! version 1, class 0

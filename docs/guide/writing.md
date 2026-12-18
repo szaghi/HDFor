@@ -62,6 +62,15 @@ written unsigned, its bits as they are: `-1_I1P` is 255 for every reader, `-huge
 call f%write('/cells/types', types, error, unsigned=.true.)   ! integer(I1P) :: types(:), uint8 in the file
 ```
 
+## Logicals
+
+A `logical` is written as h5py writes NumPy's `bool`: an enumeration of 1-byte integers, `FALSE` 0 and `TRUE` 1, which
+h5py reads back as `bool` and any reader as integers. Datasets of any rank, compressed if asked, and attributes.
+
+```fortran
+call f%write('/cells/is_wet', is_wet, error)                 ! logical :: is_wet(:), bool for h5py
+```
+
 ## A program that may not reach the end
 
 `flush` writes the metadata of what was written so far, and the superblock. From then on the file is a good one, even if the program is

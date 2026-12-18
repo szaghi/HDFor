@@ -330,10 +330,33 @@ def fill_unsigned(f: h5py.File) -> None:
     f.create_dataset("u2_table", data=np.arange(60000, 60006, dtype="<u2").reshape(2, 3), chunks=(1, 3), compression="gzip")
 
 
+def fill_enums(f: h5py.File) -> None:
+    """Enumerations of every base, as h5py writes them; booleans; bitfields."""
+    f.create_dataset("bool", data=np.array([True, False, True]))
+    f.attrs["flag"] = np.bool_(True)
+    colors = h5py.enum_dtype({"RED": 0, "GREEN": 1, "BLUE": 2}, basetype="u1")
+    f.create_dataset("colors", data=np.array([2, 0, 1, 1], dtype="u1"), dtype=colors)
+    levels = h5py.enum_dtype({"LOW": -5, "MIDDLE": 0, "HIGH": 300}, basetype=">i2")
+    f.create_dataset("levels_be", data=np.array([[-5, 0, 300], [300, 300, -5]], dtype=">i2"), dtype=levels)
+    wide = h5py.enum_dtype({"A_RATHER_LONG_NAME_OF_A_MEMBER": 2**40, "SHORT": -1}, basetype="i8")
+    f.create_dataset("wide", data=np.array([-1, 2**40], dtype="i8"), dtype=wide)
+    f.attrs.create("colors", np.array([1, 2], dtype="u1"), dtype=colors)
+    for name, kind in (("bits8", h5py.h5t.STD_B8LE), ("bits16_be", h5py.h5t.STD_B16BE), ("bits32", h5py.h5t.STD_B32LE)):
+        width = kind.get_size()
+        order = ">" if name.endswith("_be") else "<"
+        data = np.array([0, 1, 2 ** (8 * width) - 1], dtype=f"{order}u{width}")
+        d = h5py.h5d.create(f.id, name.encode(), kind, h5py.h5s.create_simple((3,)))
+        d.write(h5py.h5s.ALL, h5py.h5s.ALL, data, mtype=kind)  # the bits as they are
+
+
 def types_file() -> None:
     """Write the reference files of the kinds and types of phase 3 (szaghi/HDFor#4), alone: the other files stay."""
     with h5py.File(FILES / "unsigned.h5", "w", libver=BOUNDS["superblock3"]) as f:
         fill_unsigned(f)
+    with h5py.File(FILES / "enums.h5", "w", libver=BOUNDS["superblock3"]) as f:
+        fill_enums(f)
+    with h5py.File(FILES / "enums_superblock0.h5", "w", libver=BOUNDS["superblock0"]) as f:
+        fill_enums(f)
 
 
 def ordered_file() -> None:

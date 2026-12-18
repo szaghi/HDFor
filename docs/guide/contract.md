@@ -69,11 +69,12 @@ A group of at most 8 links is written with the links in its header; a larger one
 | `datatype 1 real`, `datatype 2 real`, `datatype 3 real` | IV.A.2.d | IEEE, of 4 and 8 bytes, either byte order | version 1, little-endian |
 | `datatype 1 text`, `datatype 2 text`, `datatype 3 text` | IV.A.2.d | fixed length, any padding | version 1, padded with blanks, ASCII or UTF-8 |
 | `datatype 1 compound`, `datatype 2 compound`, `datatype 3 compound`, `datatype 4 compound` | IV.A.2.d | refused | no |
-| `datatype 1 enumeration`, `datatype 2 enumeration`, `datatype 3 enumeration`, `datatype 4 enumeration` | IV.A.2.d | refused | no |
+| `datatype 1 enumeration`, `datatype 2 enumeration`, `datatype 3 enumeration`, `datatype 4 enumeration` | IV.A.2.d | as the integers of its base; names and values by `enumeration` | version 1, logicals as h5py's booleans |
 | `datatype 1 variable-length`, `datatype 3 variable-length`, `datatype 4 variable-length` | IV.A.2.d | text, ASCII or UTF-8, from the global heap (III.E); sequences refused | version 1, text, with `variable=.true.` |
 | `datatype 1 reference`, `datatype 3 reference`, `datatype 4 reference` | IV.A.2.d | refused | no |
 | `datatype 2 array`, `datatype 3 array`, `datatype 4 array` | IV.A.2.d | refused | no |
-| `datatype 1 opaque`, `datatype 1 bitfield`, `datatype 1 time`, `datatype 5 complex` | IV.A.2.d | refused | no |
+| `datatype 1 bitfield` | IV.A.2.d | of 1, 2, 4 and 8 bytes, as unsigned integers, either byte order | no |
+| `datatype 1 opaque`, `datatype 1 time`, `datatype 5 complex` | IV.A.2.d | refused | no |
 
 Unsigned integers have no Fortran kind of their own: they are read into a wider one (`uint64` into `I8P`, a value above
 `huge(1_I8P)` an error). Reals of 2 bytes are refused by name. The six kinds are

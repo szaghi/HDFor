@@ -128,6 +128,7 @@ contains
    real(R4P)                      :: s(4,3,2)  !< Reals of another kind.
    integer(I4P)                   :: k(2)      !< Integers.
    integer(I8P)                   :: k8(3)     !< Integers, kind I8P.
+   logical                        :: b(2)      !< Logicals.
    character(16)                  :: what      !< What a dataset is.
    character(:), allocatable      :: words     !< A text of variable length.
 
@@ -154,7 +155,10 @@ contains
    call check(.not.error%failed() .and. all(k8 == [0_I8P, 1_I8P, 2_I8P]), 'unsigned integers read into a wider kind (3.1) '// &
               trim(error%message))
    call refused(f, 'half', 'real')
-   call refused(f, 'boolean', 'enumeration')
+   call f%read('/outside/boolean', k, error)
+   call check(.not.error%failed() .and. all(k == [1, 0]), 'booleans read as their integers (3.1) '//trim(error%message))
+   call f%read('/outside/boolean', b, error)
+   call check(.not.error%failed() .and. b(1) .and. .not.b(2), 'booleans read as logicals (3.1) '//trim(error%message))
    what = f%kind_of('/outside/compound', error)
    call check(what == 'compound' .and. .not.error%failed(), 'what HDFor does not read has a name')
    if (f%has('/outside/virtual')) then

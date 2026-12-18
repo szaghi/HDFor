@@ -32,6 +32,8 @@ the format, one by one.
 | Numbers read in another kind: widening silently, narrowing with `convert=.true.`, overflow an error | done: [Reading a file](./reading#kinds) |
 | Integers written unsigned (`unsigned=.true.`), for VTKHDF | done: [Writing a file](./writing#unsigned-integers) |
 | Unsigned integers read, into the next wider kind; `uint64` into `I8P`, a value above its range an error | done: [Reading a file](./reading#kinds) |
+| Enumerations read as their integers, their names and values; bitfields as unsigned integers | done: [Reading a file](./reading#kinds) |
+| Logicals written and read as h5py's booleans | done: [Writing](./writing#logicals), [Reading](./reading#kinds) |
 | Text of variable length read and written, as h5py writes `str`: datasets and attributes; UTF-8 | done: [Reading](./reading#datasets), [Writing](./writing#text) |
 | Text of variable length that grows, appended to a few texts at a time | done: [Writing a file](./writing#text) |
 | Write them | done: [Compression](./compression#writing) |

@@ -10,7 +10,7 @@ checks that each has exactly one row here:
 python3 scripts/check_api_map.py --hdf5 /path/to/hdf5 --vtkfortran /path/to/VTKFortran
 ```
 
-642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **158** have a call today, **146** come with a step, **338** have none.
+642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **170** have a call today, **138** come with a step, **334** have none.
 
 ## How HDFor's calls are shaped
 
@@ -624,7 +624,7 @@ The kind of the Fortran argument is the type.
 
 | Routine | HDFor | Status | Note |
 |---|---|---|---|
-| `h5tenum_insert_f` | `f%read(path, i)`, `f%enum_names(path)` | step 3.1 | enumerations as their integers, names apart |
+| `h5tenum_insert_f` | `f%read(path, i)`, `f%enumeration(path, names, values)` | today | enumerations read as their integers, names and values apart; written: logicals as h5py's booleans |
 | `h5topen_f` | — | none | named datatypes: read where a dataset uses one; HDFor writes the type in each dataset |
 | `h5tcommit_f` | — | none | named datatypes: read where a dataset uses one; HDFor writes the type in each dataset |
 | `h5tcopy_f` | — | none | the kind of the Fortran argument is the type; `f%kind_of(path)` says what an object holds |
@@ -667,10 +667,10 @@ The kind of the Fortran argument is the type.
 | `h5tinsert_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
 | `h5tpack_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
 | `h5tarray_create_f` | `f%read(path, x)` | step 3.3 | an array element is one more dimension of `x` |
-| `h5tenum_create_f` | `f%read(path, i)`, `f%enum_names(path)` | step 3.1 | enumerations as their integers, names apart |
-| `h5tenum_nameof_f` | `f%read(path, i)`, `f%enum_names(path)` | step 3.1 | enumerations as their integers, names apart |
-| `h5tenum_valueof_f` | `f%read(path, i)`, `f%enum_names(path)` | step 3.1 | enumerations as their integers, names apart |
-| `h5tget_member_value_f` | `f%read(path, i)`, `f%enum_names(path)` | step 3.1 | enumerations as their integers, names apart |
+| `h5tenum_create_f` | `f%read(path, i)`, `f%enumeration(path, names, values)` | today | enumerations read as their integers, names and values apart; written: logicals as h5py's booleans |
+| `h5tenum_nameof_f` | `f%read(path, i)`, `f%enumeration(path, names, values)` | today | enumerations read as their integers, names and values apart; written: logicals as h5py's booleans |
+| `h5tenum_valueof_f` | `f%read(path, i)`, `f%enumeration(path, names, values)` | today | enumerations read as their integers, names and values apart; written: logicals as h5py's booleans |
+| `h5tget_member_value_f` | `f%read(path, i)`, `f%enumeration(path, names, values)` | today | enumerations read as their integers, names and values apart; written: logicals as h5py's booleans |
 | `h5tset_tag_f` | `f%read(path, bytes)` | step 3.3 | opaque data as bytes, its tag as text |
 | `h5tget_tag_f` | `f%read(path, bytes)` | step 3.3 | opaque data as bytes, its tag as text |
 | `h5tvlen_create_f` | `type(hdf5_ragged)` | step 3.5 |  |
