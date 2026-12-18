@@ -4,6 +4,31 @@ All notable changes to this project are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.8.0] — 2026-12-18
+### Added
+- Unsigned integers read, into the next wider kind
+
+- Enumerations, booleans and bitfields read; logicals written
+
+- Complex numbers and every real kind
+
+- Array, opaque and bitfield types
+
+- Compound types, variable-length sequences and references
+
+
+### Fixed
+- **judges**: See the damage of every kind of dataset and of the superblock
+
+
+### Performance
+- **mpi**: A time series of a shared grid against parallel HDF5
+
+- **mpi**: A shared dataset that grows takes chunks of 1 MiB
+
+- **mpi**: One sync a flush, before the superblock
+
+
 ## [0.7.0] — 2026-12-18
 ### Added
 - One group that keeps the order of its links
