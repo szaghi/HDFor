@@ -34,7 +34,7 @@ JUDGES = {
 TIMEOUT = 600
 
 WORKER = r"""
-import hashlib, json, sys
+import hashlib, json, sys, warnings
 import numpy as np
 try:
     import h5py as M
@@ -59,9 +59,17 @@ def value(data):
 
 def attributes(obj):
     out = {}
-    for k in sorted(obj.attrs.keys()):
-        v = obj.attrs[k]
-        if isinstance(v, str):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        attrs = obj.attrs
+        keys = sorted(attrs.keys())
+    # pyfive does not represent some attributes (compounds): it warns and gives None; named, not compared, as h5py's
+    unread = {str(w.message).split()[1] for w in caught if "type not implemented" in str(w.message)}
+    for k in keys:
+        v = attrs[k]
+        if k in unread and v is None:
+            out[k] = ["other"]
+        elif isinstance(v, str):
             out[k] = ["text", [], hashlib.sha256(repr(v.rstrip(" \0").encode()).encode()).hexdigest()[:16]]
         elif type(v).__name__ == "Empty" or v is None:
             out[k] = ["null"]

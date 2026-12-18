@@ -10,7 +10,7 @@ checks that each has exactly one row here:
 python3 scripts/check_api_map.py --hdf5 /path/to/hdf5 --vtkfortran /path/to/VTKFortran
 ```
 
-642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **174** have a call today, **132** come with a step, **336** have none.
+642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **208** have a call today, **95** come with a step, **339** have none.
 
 ## How HDFor's calls are shaped
 
@@ -100,8 +100,8 @@ Paths for whole datasets; a handle, `d = f%dataset(path)`, for parts, growth and
 | `h5dextend_f` | `f%extend(d, dims)` | today | the last dimension, up to `max_dims`, or smaller |
 | `h5dwrite_f` | `f%write(path, x)`; parts: `f%write(d, x, start=, count=, stride=)` | today |  |
 | `h5dread_f` | `f%read(path, x)`, `f%read_allocatable(path, x)`; parts: `f%read(d, x, start=, ...)` | today |  |
-| `h5dread_vl_f` | `f%read(path, x)` with `x` of `type(hdf5_ragged)` | step 3.5 | texts in 2.6, numbers in 3.5 |
-| `h5dwrite_vl_f` | `f%read(path, x)` with `x` of `type(hdf5_ragged)` | step 3.5 | texts in 2.6, numbers in 3.5 |
+| `h5dread_vl_f` | `f%read_sequences(path, values, starts)` | today | texts by `read`; numbers as values and starts |
+| `h5dwrite_vl_f` | `f%write_sequences(path, values, starts)` | today | texts by `write`; numbers as values and starts |
 | `h5dfill_f` | — | none | Fortran fills its arrays (`x = value`); fill values in the file are 4.5's |
 | `h5dcreate_f` | `f%write(path, x)`; `f%declare(path, mold, dims)` | today | created with its data, or declared and written later (by one rank in parallel) |
 | `h5dcreate_async_f` | `f%write(path, x)`; `f%declare(path, mold, dims)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
@@ -555,25 +555,25 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 
 | Routine | HDFor | Status | Note |
 |---|---|---|---|
-| `h5rget_object_type_f` | `f%kind_of(f%path_of(r))` | step 3.6 |  |
-| `h5rget_region_f` | `f%path_of(r)`, `f%region_of(r)` | step 3.6 | a reference resolved to a path (and a box) |
-| `h5rcreate_f` | `r = f%reference(path[, start=, count=][, attribute=])` | step 3.6 |  |
-| `h5rdereference_f` | `f%path_of(r)`, `f%region_of(r)` | step 3.6 | a reference resolved to a path (and a box) |
-| `h5rget_name_f` | `f%path_of(r)`, `f%region_of(r)` | step 3.6 | a reference resolved to a path (and a box) |
-| `h5rget_obj_type_f` | `f%kind_of(f%path_of(r))` | step 3.6 |  |
-| `h5ropen_object_f` | `f%path_of(r)`, `f%region_of(r)` | step 3.6 | a reference resolved to a path (and a box) |
-| `h5ropen_attr_f` | `f%path_of(r)`, `f%region_of(r)` | step 3.6 | a reference resolved to a path (and a box) |
-| `h5ropen_region_f` | `f%path_of(r)`, `f%region_of(r)` | step 3.6 | a reference resolved to a path (and a box) |
+| `h5rget_object_type_f` | `f%kind_of(target)` after `f%read_references(path, targets)` | today | a reference is read as the path of its object |
+| `h5rget_region_f` | `f%read_regions(path, regions)` | today | each region a path and its boxes |
+| `h5rcreate_f` | `f%write_references(path, targets)`, `f%write_regions(path, regions)` | today | written in the encoding before HDF5 1.12; to attributes, none |
+| `h5rdereference_f` | `f%read_references(path, targets)` | today | a reference is read as the path of its object |
+| `h5rget_name_f` | `f%read_references(path, targets)` | today | a reference is read as the path of its object |
+| `h5rget_obj_type_f` | `f%kind_of(target)` after `f%read_references(path, targets)` | today | a reference is read as the path of its object |
+| `h5ropen_object_f` | `f%read_references(path, targets)` | today | a reference is read as the path of its object |
+| `h5ropen_attr_f` | `f%read_references(path, targets, names=names)` | today | the path of the object and the name of the attribute |
+| `h5ropen_region_f` | `f%read_regions(path, regions)` | today | each region a path and its boxes |
 | `h5rcopy_f` | — | none | a reference is a value: assignment copies it, Fortran frees it |
-| `h5requal_f` | `r1 == r2` | step 3.6 |  |
-| `h5rget_type_f` | `f%kind_of(f%path_of(r))` | step 3.6 |  |
+| `h5requal_f` | — | none | references are read as paths (and boxes): compare those |
+| `h5rget_type_f` | `f%kind_of(path)`, `f%read_regions(path, regions)` | today | `reference`; reading regions from references to objects is an error |
 | `h5rdestroy_f` | — | none | a reference is a value: assignment copies it, Fortran frees it |
-| `h5rcreate_object_f` | `r = f%reference(path[, start=, count=][, attribute=])` | step 3.6 |  |
-| `h5rcreate_region_f` | `r = f%reference(path[, start=, count=][, attribute=])` | step 3.6 |  |
-| `h5rcreate_attr_f` | `r = f%reference(path[, start=, count=][, attribute=])` | step 3.6 |  |
-| `h5rget_obj_name_f` | `f%path_of(r)`, `f%region_of(r)` | step 3.6 | a reference resolved to a path (and a box) |
-| `h5rget_attr_name_f` | `f%path_of(r)`, `f%region_of(r)` | step 3.6 | a reference resolved to a path (and a box) |
-| `h5rget_file_name_f` | `f%path_of(r)`, `f%region_of(r)` | step 3.6 | a reference resolved to a path (and a box) |
+| `h5rcreate_object_f` | `f%write_references(path, targets)` | today | written in the encoding before HDF5 1.12, which every reader knows |
+| `h5rcreate_region_f` | `f%write_regions(path, regions)` | today | boxes, a hyperslab; written in the encoding before HDF5 1.12 |
+| `h5rcreate_attr_f` | `f%read_references(path, targets, names=names)` | none | references to attributes are read, not written: the encoding before 1.12 has none |
+| `h5rget_obj_name_f` | `f%read_references(path, targets)` | today | a reference is read as the path of its object |
+| `h5rget_attr_name_f` | `f%read_references(path, targets, names=names)` | today | the name of the attribute |
+| `h5rget_file_name_f` | — | none | a reference to another file is refused with an error |
 
 ### H5S: Dataspaces and selections
 
@@ -655,17 +655,17 @@ The kind of the Fortran argument is the type.
 | `h5tset_cset_f` | `f%write(path, text, encoding='utf-8')` | today | fixed and variable-length text, its encoding |
 | `h5tget_strpad_f` | `f%write(path, text)` | today | fixed text padded with blanks, variable text ending at its length; read: any padding |
 | `h5tset_strpad_f` | `f%write(path, text)` | today | fixed text padded with blanks, variable text ending at its length; read: any padding |
-| `h5tget_nmembers_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
-| `h5tget_member_name_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
-| `h5tget_member_offset_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
-| `h5tget_member_index_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
+| `h5tget_nmembers_f` | `f%read(path, x, member=name)`, `f%members(path)` | today | compound types by member (D7) |
+| `h5tget_member_name_f` | `f%read(path, x, member=name)`, `f%members(path)` | today | compound types by member (D7) |
+| `h5tget_member_offset_f` | `f%read(path, x, member=name)`, `f%members(path)` | today | compound types by member (D7) |
+| `h5tget_member_index_f` | `f%read(path, x, member=name)`, `f%members(path)` | today | compound types by member (D7) |
 | `h5tget_array_dims_f` | `f%read(path, x)`, `f%dims(path)` | today | an array element is more dimensions of `x`, the first ones |
 | `h5tget_array_ndims_f` | `f%read(path, x)`, `f%dims(path)` | today | an array element is more dimensions of `x`, the first ones |
 | `h5tget_super_f` | `f%read(path, x)`, `f%dims(path)` | today | an array element is more dimensions of `x`, the first ones |
-| `h5tget_member_type_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
+| `h5tget_member_type_f` | `f%read(path, x, member=name)`, `f%members(path)` | today | compound types by member (D7) |
 | `h5tcreate_f` | — | none | the kind of the Fortran argument is the type; `f%kind_of(path)` says what an object holds |
-| `h5tinsert_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
-| `h5tpack_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
+| `h5tinsert_f` | `f%read(path, x, member=name)`, `f%members(path)` | today | compound types by member (D7) |
+| `h5tpack_f` | `f%read(path, x, member=name)`, `f%members(path)` | today | compound types by member (D7) |
 | `h5tarray_create_f` | `f%read(path, x)`, `f%dims(path)` | today | an array element is more dimensions of `x`, the first ones |
 | `h5tenum_create_f` | `f%read(path, i)`, `f%enumeration(path, names, values)` | today | enumerations read as their integers, names and values apart; written: logicals as h5py's booleans |
 | `h5tenum_nameof_f` | `f%read(path, i)`, `f%enumeration(path, names, values)` | today | enumerations read as their integers, names and values apart; written: logicals as h5py's booleans |
@@ -673,9 +673,9 @@ The kind of the Fortran argument is the type.
 | `h5tget_member_value_f` | `f%read(path, i)`, `f%enumeration(path, names, values)` | today | enumerations read as their integers, names and values apart; written: logicals as h5py's booleans |
 | `h5tset_tag_f` | — | none | HDFor writes no opaque data: bytes are integers of 1 byte |
 | `h5tget_tag_f` | `f%read(path, bytes)` | none | opaque data are read as bytes, a first dimension of their size; their tag is not read |
-| `h5tvlen_create_f` | `type(hdf5_ragged)` | step 3.5 |  |
+| `h5tvlen_create_f` | `f%write_sequences(path, values, starts)` | today | the sequences' type is made from the kind of `values` |
 | `h5tis_variable_str_f` | `f%write(path, text, variable=.true.)` | today | variable-length text written and read |
-| `h5tget_member_class_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
+| `h5tget_member_class_f` | `f%read(path, x, member=name)`, `f%members(path)` | today | compound types by member (D7) |
 | `h5tcommit_anon_f` | — | none | named datatypes: read where a dataset uses one; HDFor writes the type in each dataset |
 | `h5tcommitted_f` | — | none | named datatypes: read where a dataset uses one; HDFor writes the type in each dataset |
 | `h5tdecode_f` | — | none | the kind of the Fortran argument is the type; `f%kind_of(path)` says what an object holds |
@@ -689,17 +689,17 @@ The kind of the Fortran argument is the type.
 
 | Routine | HDFor | Status | Note |
 |---|---|---|---|
-| `h5tbwrite_field_name_f` | `f%write(path, x, member=name)`, `f%read(path, x, member=name)` | step 3.4 | a table by column (D7) |
-| `h5tbread_field_name_f` | `f%write(path, x, member=name)`, `f%read(path, x, member=name)` | step 3.4 | a table by column (D7) |
-| `h5tbwrite_field_index_f` | `f%write(path, x, member=name)`, `f%read(path, x, member=name)` | step 3.4 | a table by column (D7) |
-| `h5tbread_field_index_f` | `f%write(path, x, member=name)`, `f%read(path, x, member=name)` | step 3.4 | a table by column (D7) |
+| `h5tbwrite_field_name_f` | `t%add(name, x)`, `f%write(path, t)`, `f%read(path, x, member=name)` | today | a table by column (D7) |
+| `h5tbread_field_name_f` | `t%add(name, x)`, `f%write(path, t)`, `f%read(path, x, member=name)` | today | a table by column (D7) |
+| `h5tbwrite_field_index_f` | `t%add(name, x)`, `f%write(path, t)`, `f%read(path, x, member=name)` | today | a table by column (D7) |
+| `h5tbread_field_index_f` | `t%add(name, x)`, `f%write(path, t)`, `f%read(path, x, member=name)` | today | a table by column (D7) |
 | `h5tbinsert_field_f` | — | none | a table's columns are fixed when it is written: write a new table (6.1 removes the old one) |
-| `h5tbmake_table_f` | `f%write(path, x, member=name)`, `f%read(path, x, member=name)` | step 3.4 | a table by column (D7) |
-| `h5tbmake_table_ptr_f` | `f%write(path, x, member=name)`, `f%read(path, x, member=name)` | step 3.4 | a table by column (D7) |
-| `h5tbread_table_f` | `f%write(path, x, member=name)`, `f%read(path, x, member=name)` | step 3.4 | a table by column (D7) |
+| `h5tbmake_table_f` | `t%add(name, x)`, `f%write(path, t)`, `f%read(path, x, member=name)` | today | a table by column (D7) |
+| `h5tbmake_table_ptr_f` | `t%add(name, x)`, `f%write(path, t)`, `f%read(path, x, member=name)` | today | a table by column (D7) |
+| `h5tbread_table_f` | `t%add(name, x)`, `f%write(path, t)`, `f%read(path, x, member=name)` | today | a table by column (D7) |
 | `h5tbdelete_field_f` | — | none | a table's columns are fixed when it is written: write a new table (6.1 removes the old one) |
-| `h5tbget_table_info_f` | `f%write(path, x, member=name)`, `f%read(path, x, member=name)` | step 3.4 | a table by column (D7) |
-| `h5tbget_field_info_f` | `f%write(path, x, member=name)`, `f%read(path, x, member=name)` | step 3.4 | a table by column (D7) |
+| `h5tbget_table_info_f` | `t%add(name, x)`, `f%write(path, t)`, `f%read(path, x, member=name)` | today | a table by column (D7) |
+| `h5tbget_field_info_f` | `t%add(name, x)`, `f%write(path, t)`, `f%read(path, x, member=name)` | today | a table by column (D7) |
 
 ### H5VL: Virtual object layer
 

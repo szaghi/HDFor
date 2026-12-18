@@ -83,6 +83,9 @@ complex(R8P) :: modes(64)
 call f%read('/spectrum/modes', modes, error)                ! NumPy's complex128, or complex64 widened
 ```
 
+The time class (seconds, as h5py writes `H5T_UNIX_D32LE` and `D64LE`; HDF5's own tools do not read it) is read as the
+signed integers of its width, `I4P` or `I8P`.
+
 An element of the array class is read as numbers of its base, its dimensions the first ones of the variable, the fastest
 first: a dataset of four arrays of 2 by 3 reals (h5py and h5dump say `(4)` of `[2][3]`) is read into `real(R8P) ::
 x(3,2,4)`, and `dims` says so. Arrays of arrays and arrays in attributes read alike. Opaque data (NumPy's `void`; `kind_of`
@@ -116,6 +119,51 @@ Text loses its padding. Into a variable longer than the text it is padded with b
 variable length, as h5py writes Python `str`, reads the same way, from datasets and attributes of rank 0 and 1: into a
 variable of fixed length, or into `character(:), allocatable` with `read_allocatable`, which takes the length of the longest
 text. Its bytes come as they are: UTF-8 text keeps its bytes (`café` is five characters of Fortran).
+
+## Tables
+
+A compound, a table of NumPy's structured arrays, of PyTables or of the HDF5 library, is read one member at a time: `member=`
+names it, as `kind_of` and `dims` take it too; a member of a compound inside, by its path, `pos/x`. `members` lists them in
+the order of the file, those inside as paths; a complex number is one member. Every member reads as a dataset of its kind
+would: numbers widened or converted, arrays as more dimensions, the first ones, text of fixed or variable length. A
+compound is not read whole.
+
+```fortran
+character(:), allocatable :: names(:)
+real(R8P), allocatable :: energy(:), v(:,:)
+call f%members('/particles', names, error)                          ! ['id', 'energy', 'name', 'pos/x', 'pos/y', 'v']
+call f%read_allocatable('/particles', energy, error, member='energy')
+call f%read_allocatable('/particles', v, error, member='v')         ! an array of 3 a row: v(3, rows)
+```
+
+## Sequences of variable length
+
+A dataset (or an attribute) of sequences of variable length of numbers, as h5py writes `vlen_dtype`, is read whole into two
+arrays: the values of all the sequences, one after the other, and where each starts, `n + 1` of them for `n` sequences, the
+last one after the end. Sequence `i` is `values(starts(i):starts(i+1)-1)`, as a ragged array is kept in compressed rows;
+the sequences go in the order of Fortran. Their numbers widen, or convert with `convert=.true.`, as any.
+
+```fortran
+integer(I4P), allocatable :: nodes(:)
+integer(I8P), allocatable :: starts(:)
+call f%read_sequences('/cells/nodes', nodes, starts, error)     ! cell i: nodes(starts(i):starts(i+1)-1)
+```
+
+## References
+
+A dataset (or an attribute) of references is read as the paths of the objects they point to, blank for a null reference:
+`read_references`, with `names=` the names of the attributes that references to attributes point to. References to regions
+are read by `read_regions` into `type(hdf5_region)`: the path of the dataset and its boxes, `start(:,k)` and `count(:,k)`,
+the fastest dimension first and from 1, as Fortran indexes it; a hyperslab is its blocks, points boxes of one element, all of
+the dataset one box of its shape (`is_all`). Both encodings are read, that of h5py and of HDF5 before 1.12, and that of
+HDF5 1.12 on; a reference to another file is refused.
+
+```fortran
+character(:), allocatable :: targets(:)
+type(hdf5_region), allocatable :: regions(:)
+call f%read_references('/selected', targets, error)              ! ['/fields/pressure', '/fields/density']
+call f%read_regions('/probes', regions, error)                   ! regions(1)%path, regions(1)%start(:,1), ...
+```
 
 ## Parts of a dataset
 

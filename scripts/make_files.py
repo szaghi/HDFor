@@ -2,7 +2,8 @@
 """Write the reference HDF5 files of the tests, src/tests/files/*.h5, and that of the documentation, with h5py.
 
 Usage: build/judges/h5py-3.16/bin/python scripts/make_files.py [grow|ordered]   (the environment is made by
-       scripts/judge.py; grow: only chunks_grow.h5; ordered: only ordered.h5; vlen: only vlen.h5 and vlen_superblock0.h5; types: only the files of phase 3)
+       scripts/judge.py; grow: only chunks_grow.h5; ordered: only ordered.h5; vlen: only vlen.h5 and vlen_superblock0.h5; types: only the files of phase 3; pytables: only
+       pytables.h5, by build/judges/tables/bin/python, which has PyTables)
 
 One file for each bound of the file format (h5py's libver): superblocks 0, 2 and 3. All hold the same objects:
 
@@ -439,6 +440,125 @@ def fill_arrays(f: h5py.File) -> None:
     f.create_dataset("opaque", data=np.array([b"\x01\x02\x03\x04", b"\xff\x00\x10\x20"], dtype="V4"))
 
 
+PARTICLES = np.dtype(
+    [
+        ("id", "<i4"),
+        ("x", "<f8"),
+        ("name", "S8"),
+        ("pos", [("x", "<f4"), ("y", "<f4")]),
+        ("v", "<f8", (3,)),
+        ("flag", "?"),
+        ("z", "<c16"),
+        ("label", h5py.string_dtype()),
+    ]
+)
+
+
+def particles() -> np.ndarray:
+    """Four rows of a table of every kind of member: numbers, text, a compound, an array, a boolean, a complex number,
+    text of variable length."""
+    rows = np.zeros(4, dtype=PARTICLES)
+    rows["id"] = [10, 20, 30, 40]
+    rows["x"] = [0.5, 1.5, 2.5, 3.5]
+    rows["name"] = [b"alpha", b"beta", b"gamma", b"delta"]
+    rows["pos"]["x"] = [1, 2, 3, 4]
+    rows["pos"]["y"] = [-1, -2, -3, -4]
+    rows["v"] = np.arange(12).reshape(4, 3)
+    rows["flag"] = [True, False, True, False]
+    rows["z"] = [1 + 1j, 2 - 2j, 0, -1j]
+    rows["label"] = ["one", "", "three", "four"]
+    return rows
+
+
+def fill_compounds(f: h5py.File) -> None:
+    """Compound datasets as h5py writes NumPy's structured arrays: every kind of member, nested; chunked and compressed;
+    big-endian members; an attribute."""
+    f.create_dataset("particles", data=particles())
+    f.create_dataset("particles_packed", data=np.concatenate([particles()] * 50), chunks=(16,), compression="gzip")
+    mixed = np.zeros(3, dtype=[("a", ">i8"), ("b", ">f4"), ("c", "<u2")])
+    mixed["a"] = [-1, 2**40, 3]
+    mixed["b"] = [0.25, -0.5, 1.0]
+    mixed["c"] = [65535, 0, 7]
+    f.create_dataset("mixed_be", data=mixed)
+    meta = np.zeros((), dtype=[("version", "<i4"), ("scale", "<f8")])
+    meta["version"] = 3
+    meta["scale"] = 0.125
+    f.attrs["meta"] = meta
+
+
+def fill_sequences(f: h5py.File) -> None:
+    """Sequences of variable length of numbers, as h5py writes them (vlen_dtype): empty ones, of rank 2, unsigned, chunked
+    and compressed, an attribute."""
+    ints = h5py.vlen_dtype(np.dtype("<i4"))
+    d = f.create_dataset("ints", (4,), dtype=ints)
+    for i, row in enumerate([[1, 2, 3], [], [4], [5, 6]]):
+        d[i] = np.array(row, dtype="<i4")
+    reals = h5py.vlen_dtype(np.dtype("<f8"))
+    d = f.create_dataset("grid", (2, 3), dtype=reals)
+    for i in range(2):
+        for j in range(3):
+            d[i, j] = np.arange(i + j + 1, dtype="<f8") / 2
+    bytes_ = h5py.vlen_dtype(np.dtype("u1"))
+    d = f.create_dataset("bytes", (2,), dtype=bytes_)
+    d[0] = np.array([255, 0, 7], dtype="u1")
+    d[1] = np.array([128], dtype="u1")
+    d = f.create_dataset("packed", (300,), dtype=ints, chunks=(64,), compression="gzip")
+    for i in range(300):
+        d[i] = np.arange(i % 5, dtype="<i4") + i
+    f.attrs.create("lengths", [np.array([1, 2], dtype="<i2"), np.array([3], dtype="<i2")], dtype=h5py.vlen_dtype(np.dtype("<i2")))
+
+
+def fill_references(f: h5py.File) -> None:
+    """References as h5py writes them, the encoding before HDF5 1.12: to objects (a group, datasets, a null one) and to
+    regions (a box, points, all, none); an attribute of references."""
+    f.create_group("group")
+    grid = f.create_dataset("group/grid", data=np.arange(30, dtype="<i4").reshape(5, 6))
+    f.create_dataset("line", data=np.arange(10, dtype="<f8"))
+    f.create_dataset("objects", data=[f["group"].ref, grid.ref, f["line"].ref, h5py.Reference()], dtype=h5py.ref_dtype)
+    regions = [grid.regionref[1:3, 2:5], grid.regionref[0:5:2, 1], f["line"].regionref[...], f["line"].regionref[()]]
+    f.create_dataset("regions", data=regions, dtype=h5py.regionref_dtype)
+    points = grid.regionref[[0, 2, 4], :]  # rows: a hyperslab of three blocks
+    f.create_dataset("rows", data=[points], dtype=h5py.regionref_dtype)
+    f.attrs.create("objects", [f["line"].ref, f["group"].ref], dtype=h5py.ref_dtype)
+
+
+def fill_times(f: h5py.File) -> None:
+    """The time class, seconds of 4 and 8 bytes (H5T_UNIX_D32LE, D64LE): h5py writes it, the library's tools do not read it."""
+    for name, kind, dtype in (("time32", h5py.h5t.UNIX_D32LE, "<i4"), ("time64", h5py.h5t.UNIX_D64LE, "<i8")):
+        d = h5py.h5d.create(f.id, name.encode(), kind, h5py.h5s.create_simple((2,)), dcpl=untimed())
+        d.write(h5py.h5s.ALL, h5py.h5s.ALL, np.array([-1, 1700000000], dtype=dtype), mtype=kind)
+
+
+def pytables_file() -> None:
+    """Write src/tests/files/pytables.h5 with PyTables (run by build/judges/tables/bin/python): a table of PyTables, with
+    a nested column and an array column, chunked and compressed as PyTables makes it."""
+    import tables
+
+    class Pos(tables.IsDescription):
+        x = tables.Float32Col(pos=0)
+        y = tables.Float32Col(pos=1)
+
+    class Particle(tables.IsDescription):
+        id = tables.Int32Col(pos=0)
+        energy = tables.Float64Col(pos=1)
+        name = tables.StringCol(8, pos=2)
+        pos = Pos()
+        v = tables.Float64Col(shape=(3,), pos=4)
+
+    with tables.open_file(FILES / "pytables.h5", "w", filters=tables.Filters(complevel=5, complib="zlib")) as h5:
+        table = h5.create_table("/", "particles", Particle, "particles of PyTables")
+        row = table.row
+        for i in range(100):
+            row["id"] = i
+            row["energy"] = i / 4
+            row["name"] = f"p{i}".encode()
+            row["pos/x"] = i
+            row["pos/y"] = -i
+            row["v"] = [i, 2 * i, 3 * i]
+            row.append()
+        table.flush()
+
+
 def types_file() -> None:
     """Write the reference files of the kinds and types of phase 3 (szaghi/HDFor#4), alone: the other files stay."""
     with h5py.File(FILES / "unsigned.h5", "w", libver=BOUNDS["superblock3"]) as f:
@@ -455,6 +575,18 @@ def types_file() -> None:
         fill_complex_class(f)
     with h5py.File(FILES / "arrays.h5", "w", libver=BOUNDS["superblock3"]) as f:
         fill_arrays(f)
+    with h5py.File(FILES / "compounds.h5", "w", libver=BOUNDS["superblock3"]) as f:
+        fill_compounds(f)
+    with h5py.File(FILES / "sequences.h5", "w", libver=BOUNDS["superblock3"]) as f:
+        fill_sequences(f)
+    with h5py.File(FILES / "references.h5", "w", libver=BOUNDS["superblock3"]) as f:
+        fill_references(f)
+    with h5py.File(FILES / "references_superblock0.h5", "w", libver=BOUNDS["superblock0"]) as f:
+        fill_references(f)
+    with h5py.File(FILES / "times.h5", "w", libver=BOUNDS["superblock3"]) as f:
+        fill_times(f)
+    with h5py.File(FILES / "compounds_superblock0.h5", "w", libver=BOUNDS["superblock0"]) as f:
+        fill_compounds(f)
 
 
 def ordered_file() -> None:
@@ -497,5 +629,7 @@ if __name__ == "__main__":
         vlen_file()
     elif sys.argv[1:] == ["types"]:
         types_file()
+    elif sys.argv[1:] == ["pytables"]:
+        pytables_file()
     else:
         main()

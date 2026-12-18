@@ -18,6 +18,8 @@ public :: decode_element
 public :: element_members
 public :: enumeration_of
 public :: flatten
+public :: reference_kind
+public :: sequence_base
 public :: type_node
 public :: type_table
 
@@ -444,6 +446,44 @@ contains
    if (size(extra) > RANK_MAX) call error%set(HDF5_ERROR_UNSUPPORTED, 'more than '//text_of(int(RANK_MAX, I8P))// &
                                               ' dimensions, those of its elements counted')
    endsubroutine flatten
+
+   function reference_kind(element) result(kind_)
+   !< Return the kind of the references of an element: 0, objects; 1, regions (both before HDF5 1.12); 2, objects; 3,
+   !< regions; 4, attributes (from HDF5 1.12 on); -1 if it holds no references.
+   type(element_type), intent(in) :: element  !< What an element is.
+   integer(I4P)                   :: kind_    !< The kind of its references.
+
+   kind_ = -1_I4P
+   if (element%name /= 'reference' .or. .not.allocated(element%message)) return
+   if (size(element%message) < 2) return
+   kind_ = int(iand(int(element%message(2), I4P), 15_I4P), I4P)
+   endfunction reference_kind
+
+   subroutine sequence_base(element, base, error)
+   !< Return what a number of a variable-length sequence is: its base.
+   type(element_type), intent(in)    :: element  !< What an element is, a sequence.
+   type(element_type), intent(out)   :: base     !< What its base is.
+   type(hdf5_error),   intent(inout) :: error    !< The error.
+   type(type_table)                  :: table    !< The datatypes of the element.
+   type(byte_cursor)                 :: c        !< Reader of the message.
+   integer(I1P), allocatable, target :: bytes(:) !< The message.
+   integer(I4P)                      :: root     !< The root.
+
+   if (element%name /= 'sequence' .or. .not.allocated(element%message)) then
+      call error%set(HDF5_ERROR_KIND, 'not a sequence of variable length: '//trim(element%name))
+      return
+   endif
+   bytes = element%message
+   c%b => bytes
+   c%n = size(bytes, kind=I8P)
+   allocate(table%nodes(8))
+   call parse(table, c, 0_I4P, root, error)
+   if (error%failed()) return
+   base = derived(table, table%nodes(root)%kids(1))
+   if (allocated(base%message)) deallocate(base%message)
+   if (base%is_derived .or. .not.base%is_known) call error%set(HDF5_ERROR_UNSUPPORTED, 'a sequence of '// &
+                                                               trim(base%name)//': only sequences of numbers are read')
+   endsubroutine sequence_base
 
    subroutine element_members(element, names, error)
    !< Return the paths of the members of a compound, those of compounds in it too (`a/b`), in the order of the file.

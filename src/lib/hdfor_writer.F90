@@ -106,6 +106,12 @@ type :: writer_node
    type(held_chunk), allocatable :: held(:)           !< Its chunks, compressed, until they are placed.
 endtype writer_node
 
+type :: address_fixup
+   !< A place of the file that holds the address of an object, written when the object has its place: a reference.
+   integer(I8P)              :: at = 0_I8P !< The place.
+   character(:), allocatable :: target     !< Path of the object.
+endtype address_fixup
+
 type :: hdf5_writer
    !< A file being written.
    class(byte_store), allocatable :: store       !< The bytes of the file.
@@ -118,6 +124,8 @@ type :: hdf5_writer
    integer(I8P)                   :: extension = UNDEFINED_ADDRESS !< The extension of the superblock of a file changed.
    logical                        :: is_adopting = .false. !< Objects there before are being added to the tree.
    integer(I8P)                   :: mark = 0_I8P !< Hash of what was declared so far: groups, datasets, attributes.
+   type(address_fixup), allocatable :: fixups(:) !< The places that hold the addresses of objects: references.
+   integer(I4P)                   :: fixups_number = 0_I4P !< Places in use.
    contains
       procedure, pass(self) :: add_group   !< Add a group, and those above it.
       procedure, pass(self) :: add_link    !< Add a soft link, and the groups above it.
@@ -129,6 +137,8 @@ type :: hdf5_writer
       procedure, pass(self) :: declare     !< Add a dataset whose data are written later, by one rank.
       procedure, pass(self) :: put_texts   !< Put texts of variable length in the global heap.
       procedure, pass(self) :: append_texts !< Append texts of variable length to a dataset of them that grows.
+      procedure, pass(self) :: put_objects !< Put objects of variable length in the global heap: sequences, references.
+      procedure, pass(self) :: add_fixup   !< Keep a place that holds the address of an object, written at every commit.
       procedure, pass(self) :: extend      !< Make a dataset that grows larger: its last dimension.
       procedure, pass(self) :: find        !< Find an object.
       procedure, pass(self) :: finish      !< Write the metadata and the superblock.
@@ -1910,6 +1920,7 @@ contains
    enddo
    if (.not.error%failed() .and. w%n > 0_I8P) call self%store%write_I1P(base, w%b, w%n, error) ! none if nothing changed
    if (w%n > 0_I8P) self%n = base + w%n ! nothing written: the end of the file stays where it is
+   if (.not.error%failed()) call put_fixups ! the addresses of the objects that references point to, now that they are placed
    ! the superblock must never be there without what it leads to: every rank knows that the metadata are written, then that
    ! they reached the file, before it is written; a rank that stopped alone would leave the others waiting in the sync
    call self%store%agree(error%failed(), error)
@@ -1930,6 +1941,22 @@ contains
    call self%store%write_I1P(0_I8P, s%b, s%n, error)
    call flush_store
    contains
+      subroutine put_fixups
+      !< Write, at each place that holds the address of an object, the address of its header.
+      integer(I1P) :: b(8)    !< An address, little-endian.
+      integer(I4P) :: k, j, q !< Counters.
+
+      do k = 1_I4P, self%fixups_number
+         j = self%find(self%fixups(k)%target)
+         if (j <= 0_I4P) cycle ! checked when the reference was written
+         do q = 1_I4P, 8_I4P
+            b(q) = to_i1p(iand(ishft(self%nodes(j)%address, -8 * (q - 1_I4P)), 255_I8P))
+         enddo
+         call self%store%write_I1P(self%fixups(k)%at, b, 8_I8P, error)
+         if (error%failed()) return
+      enddo
+      endsubroutine put_fixups
+
       subroutine flush_store
       !< Hand the bytes to the system; before a close, as the store wants it then.
       logical :: is_closing !< The file is closed right after.
@@ -2493,6 +2520,123 @@ contains
    endif
    endsubroutine put_texts
 
+   subroutine add_fixup(self, at, target)
+   !< Keep a place of the file that holds the address of an object: it is written at every commit, when the object has its
+   !< place (references).
+   class(hdf5_writer), intent(inout) :: self   !< The file.
+   integer(I8P),       intent(in)    :: at     !< The place.
+   character(*),       intent(in)    :: target !< Path of the object.
+   type(address_fixup), allocatable  :: grown(:) !< More places.
+
+   if (.not.allocated(self%fixups)) allocate(self%fixups(16))
+   if (self%fixups_number == size(self%fixups)) then
+      allocate(grown(2 * size(self%fixups)))
+      grown(1:self%fixups_number) = self%fixups(1:self%fixups_number)
+      call move_alloc(from=grown, to=self%fixups)
+   endif
+   self%fixups_number = self%fixups_number + 1_I4P
+   self%fixups(self%fixups_number)%at = at
+   self%fixups(self%fixups_number)%target = target
+   endsubroutine add_fixup
+
+   subroutine put_objects(self, data, sizes, counts, bytes, error, places)
+   !< Put objects of variable length in collections of the global heap after the end of the file: the bytes of each a piece of
+   !< `data`, `sizes` of them; return their elements, 16 bytes each, little-endian: the length the element tells (`counts`:
+   !< numbers of a sequence), the address of its collection and its index there. An object of no bytes is no object: its
+   !< element is its length, 0, and no address, as the library writes it.
+   class(hdf5_writer),        intent(inout) :: self      !< The file.
+   integer(I1P),              intent(in)    :: data(:)   !< The bytes of the objects, one after the other.
+   integer(I8P),              intent(in)    :: sizes(:)  !< Bytes of each.
+   integer(I8P),              intent(in)    :: counts(:) !< Length of each, as its element tells it.
+   integer(I1P), allocatable, intent(out)   :: bytes(:)  !< Their elements.
+   type(hdf5_error),          intent(inout) :: error     !< The error.
+   integer(I8P),              intent(out), optional :: places(:) !< Where the bytes of each object are in the file.
+   integer(I8P), parameter :: OBJECTS_MAX = 65535_I8P !< Most objects of a collection: their index has 2 bytes.
+   type(byte_writer)       :: heap    !< A collection.
+   integer(I8P)            :: used    !< Bytes of a collection taken by its objects.
+   integer(I8P)            :: total   !< Bytes of the collection.
+   integer(I8P)            :: at      !< Its address.
+   integer(I8P)            :: last    !< The last object of the collection.
+   integer(I8P)            :: index   !< Index of an object in its collection.
+   integer(I8P)            :: m       !< Objects.
+   integer(I8P)            :: j, k    !< Counters.
+   integer(I8P), allocatable :: first(:) !< Bytes of data before each object.
+
+   m = size(sizes, kind=I8P)
+   allocate(bytes(16_I8P*m))
+   bytes = 0_I1P
+   allocate(first(m + 1_I8P))
+   first(1) = 0_I8P
+   do k = 1_I8P, m
+      first(k+1) = first(k) + sizes(k)
+   enddo
+   do k = 1_I8P, m ! the length of each element, little-endian
+      call put_le(bytes((k-1)*16+1:(k-1)*16+4), counts(k), 4)
+   enddo
+   j = 1_I8P
+   do while (j <= m)
+      if (sizes(j) == 0_I8P) then ! no object
+         j = j + 1_I8P
+         cycle
+      endif
+      used = 16_I8P
+      last = j - 1_I8P
+      index = 0_I8P
+      do while (last < m .and. index < OBJECTS_MAX)
+         last = last + 1_I8P
+         if (sizes(last) > 0_I8P) then
+            index = index + 1_I8P
+            used = used + 16_I8P + (sizes(last) + 7_I8P) / 8_I8P * 8_I8P
+         endif
+      enddo
+      total = max(4096_I8P, used + 16_I8P) ! room for the object of the free space
+      at = (self%n + 7_I8P) / 8_I8P * 8_I8P
+      heap%n = 0_I8P
+      call heap%put_text('GCOL')
+      call heap%put(1_I8P, 1)
+      call heap%put(0_I8P, 3)
+      call heap%put(total, 8)
+      index = 0_I8P
+      do k = j, last
+         if (sizes(k) == 0_I8P) cycle
+         index = index + 1_I8P
+         call heap%put(index, 2)  ! its index, from 1
+         call heap%put(0_I8P, 2)  ! references: none, as the library writes them
+         call heap%put(0_I8P, 4)
+         call heap%put(sizes(k), 8)
+         if (present(places)) places(k) = at + heap%n
+         call heap%put_bytes(data(first(k)+1:first(k+1)), sizes(k))
+         call heap%pad(heap%n + mod(8_I8P - mod(sizes(k), 8_I8P), 8_I8P))
+         call put_le(bytes((k-1)*16+5:(k-1)*16+12), at, 8)
+         call put_le(bytes((k-1)*16+13:(k-1)*16+16), index, 4)
+      enddo
+      call heap%put(0_I8P, 2)                ! the free space
+      call heap%put(0_I8P, 2)
+      call heap%put(0_I8P, 4)
+      call heap%put(total - used, 8)
+      call heap%pad(total)
+      call self%store%write_I1P(at, heap%b, total, error)
+      if (error%failed()) then
+         self%is_broken = .true.
+         return
+      endif
+      self%n = at + total
+      j = last + 1_I8P
+   enddo
+   contains
+      pure subroutine put_le(b, value, n)
+      !< Put a number in bytes, little-endian.
+      integer(I1P), intent(inout) :: b(:)  !< The bytes.
+      integer(I8P), intent(in)    :: value !< The number.
+      integer,      intent(in)    :: n     !< Its bytes.
+      integer                     :: q     !< Counter.
+
+      do q = 1, n
+         b(q) = to_i1p(iand(ishft(value, -8 * (q - 1)), 255_I8P))
+      enddo
+      endsubroutine put_le
+   endsubroutine put_objects
+
    subroutine append_texts(self, i, x, error)
    !< Append texts of variable length to a declared dataset of them that grows (rank 1): the texts in the global heap, their
    !< elements in the chunks, as a box of numbers goes.
@@ -2693,7 +2837,7 @@ contains
       endsubroutine write_variable
    endsubroutine writer_write_text
 
-   subroutine write_elements(self, path, element, shape_, bytes, error, attribute, compression)
+   subroutine write_elements(self, path, element, shape_, bytes, error, attribute, compression, address)
    !< Write a dataset, or an attribute, of elements given as their bytes, little-endian, with their datatype encoded by the
    !< caller (`element%message`): booleans, complex numbers, tables, sequences, references. Not declared, nor by several ranks.
    class(hdf5_writer), intent(inout)        :: self      !< The file.
@@ -2704,15 +2848,17 @@ contains
    type(hdf5_error),   intent(inout)        :: error     !< The error.
    character(*),       intent(in), optional :: attribute !< Name of the attribute.
    integer(I4P),       intent(in), optional :: compression !< Level of compression, 0 (none) to 9.
+   integer(I8P),       intent(out), optional :: address  !< Address of the data, of a dataset in one piece.
    type(chunk_plan)                         :: plan      !< How the dataset is divided.
    integer(I1P), allocatable                :: data(:)   !< Data of a chunk.
    integer(I1P), allocatable                :: packed(:) !< A chunk as it goes to the file.
    integer(I8P)                             :: first     !< Elements before a chunk.
    integer(I8P)                             :: held      !< Its elements.
    integer(I4P)                             :: node      !< The dataset.
-   integer(I8P)                             :: address   !< Address of the data.
+   integer(I8P)                             :: at        !< Address of the data.
    integer(I8P)                             :: i         !< Counter.
 
+   if (present(address)) address = UNDEFINED_ADDRESS
    call check_compression(compression, present(attribute), error)
    if (error%failed()) return
    if (size(bytes, kind=I8P) /= shape_%n * element%n) then
@@ -2748,10 +2894,11 @@ contains
       if (.not.error%failed()) call self%end_chunks(node, plan, error)
       if (error%failed()) self%is_broken = .true. ! failed while writing
    else
-      call add_piece(self, path, element, shape_, address, error)
+      call add_piece(self, path, element, shape_, at, error)
       if (error%failed()) return ! refused: nothing added
-      if (size(bytes) > 0) call self%store%write_I1P(address, bytes, size(bytes, kind=I8P), error)
+      if (size(bytes) > 0) call self%store%write_I1P(at, bytes, size(bytes, kind=I8P), error)
       if (error%failed()) self%is_broken = .true. ! failed while writing
+      if (present(address)) address = at
    endif
    endsubroutine write_elements
 #define KIND_NAME 'I1P'

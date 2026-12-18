@@ -15,11 +15,13 @@ use hdfor_dataset, only : attribute_messages, attribute_names, attribute_source,
                           converted_box_R8P, converted_values_I1P, converted_values_I2P, converted_values_I4P, &
                           converted_values_I8P, converted_values_R4P, converted_values_R8P, is_number, is_widening
 use hdfor_datatype, only : data_shape, element_type, encode_type
-use hdfor_types, only : enumeration_of
+use hdfor_compound, only : hdf5_table
+use hdfor_reference, only : decode_selection, encode_selection, hdf5_region
+use hdfor_types, only : element_members, enumeration_of, reference_kind, sequence_base
 use hdfor_error, only : conclude, hdf5_error, text_of, HDF5_ERROR_ARGUMENT, HDF5_ERROR_KIND, HDF5_ERROR_MEMORY, &
                         HDF5_ERROR_EXISTS, HDF5_ERROR_FORMAT, HDF5_ERROR_NOT_FOUND, &
                         HDF5_ERROR_RANK, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE, HDF5_ERROR_UNSUPPORTED, HDF5_OK
-use hdfor_bytes, only : byte_writer, is_host_little, UNDEFINED_ADDRESS
+use hdfor_bytes, only : byte_cursor, byte_writer, is_host_little, UNDEFINED_ADDRESS
 use hdfor_group, only : group_link, group_links, is_group, link_info, link_names, resolve, LINK_HARD, LINK_SOFT
 use hdfor_header, only : object_header, read_header, MESSAGE_ATTRIBUTE, MESSAGE_ATTRIBUTE_INFO, MESSAGE_CONTINUATION, &
                          MESSAGE_DATATYPE, MESSAGE_GROUP_INFO, MESSAGE_LAYOUT, &
@@ -90,6 +92,11 @@ type :: hdf5_file
       procedure, pass(self) :: has     !< Return true if there is an object at a path.
       procedure, pass(self) :: kind_of !< Return what an object is.
       procedure, pass(self) :: enumeration !< Return the names and values of the members of an enumeration.
+      procedure, pass(self) :: members !< Return the paths of the members of a compound.
+      procedure, pass(self) :: read_references  !< Read references: the paths of their objects.
+      procedure, pass(self) :: read_regions     !< Read references to regions: paths and boxes.
+      procedure, pass(self) :: write_references !< Write references to objects.
+      procedure, pass(self) :: write_regions    !< Write references to regions.
       procedure, pass(self) :: names   !< Return the names of what a group holds.
       procedure, pass(self) :: open    !< Open a file that exists, to read it.
       generic :: read => &
@@ -407,6 +414,7 @@ type :: hdf5_file
                  write_logical_5D, &
                  write_logical_6D, &
                  write_logical_7D, &
+                 write_table, &
                  write_text_1D !< Write a dataset or an attribute.
       procedure, pass(self), private :: locate  !< Find an object and read its header.
       procedure, pass(self), private :: prepare !< Find the data of a dataset or of an attribute.
@@ -554,6 +562,33 @@ type :: hdf5_file
       procedure, pass(self), private :: write_I1P_7D !< Write, kind I1P, rank 7.
       procedure, pass(self), private :: write_text_0D !< Write, text, rank 0.
       procedure, pass(self), private :: write_text_1D !< Write, text, rank 1.
+      procedure, pass(self), private :: write_table !< Write a table.
+      procedure, pass(self), private :: read_sequences_I1P !< Read sequences of variable length.
+      procedure, pass(self), private :: read_sequences_I2P !< Read sequences of variable length.
+      procedure, pass(self), private :: read_sequences_I4P !< Read sequences of variable length.
+      procedure, pass(self), private :: read_sequences_I8P !< Read sequences of variable length.
+      procedure, pass(self), private :: read_sequences_R4P !< Read sequences of variable length.
+      procedure, pass(self), private :: read_sequences_R8P !< Read sequences of variable length.
+      procedure, pass(self), private :: write_sequences_I1P !< Write sequences of variable length.
+      procedure, pass(self), private :: write_sequences_I2P !< Write sequences of variable length.
+      procedure, pass(self), private :: write_sequences_I4P !< Write sequences of variable length.
+      procedure, pass(self), private :: write_sequences_I8P !< Write sequences of variable length.
+      procedure, pass(self), private :: write_sequences_R4P !< Write sequences of variable length.
+      procedure, pass(self), private :: write_sequences_R8P !< Write sequences of variable length.
+      generic :: read_sequences => &
+                 read_sequences_I1P, &
+                 read_sequences_I2P, &
+                 read_sequences_I4P, &
+                 read_sequences_I8P, &
+                 read_sequences_R4P, &
+                 read_sequences_R8P !< Read sequences of variable length: values and starts.
+      generic :: write_sequences => &
+                 write_sequences_I1P, &
+                 write_sequences_I2P, &
+                 write_sequences_I4P, &
+                 write_sequences_I8P, &
+                 write_sequences_R4P, &
+                 write_sequences_R8P !< Write sequences of variable length: values and starts.
       procedure, pass(self), private :: read_logical_0D !< Read logicals, rank 0.
       procedure, pass(self), private :: read_logical_1D !< Read logicals, rank 1.
       procedure, pass(self), private :: read_logical_2D !< Read logicals, rank 2.
@@ -2215,7 +2250,7 @@ contains
    call conclude(failure, error)
    endfunction has
 
-   function kind_of(self, path, error, attribute) result(kind_)
+   function kind_of(self, path, error, attribute, member) result(kind_)
    !< Return what an object or an attribute is.
    !<
    !< `group`; for data the kind, `R8P`, `R4P`, `I8P`, `I4P`, `I2P`, `I1P` or `text`, unsigned integers `U1P` to `U8P` (read
@@ -2224,6 +2259,7 @@ contains
    character(*),     intent(in)            :: path      !< Path of the object.
    type(hdf5_error), intent(out), optional :: error     !< The error.
    character(*),     intent(in),  optional :: attribute !< Name of the attribute.
+   character(*),     intent(in),  optional :: member    !< Path of a member, in a compound: its kind.
    character(16)                           :: kind_     !< What it is.
    type(object_header), target             :: header    !< Header of the object.
    type(data_source)                       :: source    !< The data.
@@ -2231,7 +2267,7 @@ contains
    integer(I4P)                            :: i         !< The object, if the writer knows it.
 
    kind_ = ''
-   if (self%state == WRITING .and. .not.present(attribute)) then ! what the writer knows, without the image of the file
+   if (self%state == WRITING .and. .not.present(attribute) .and. .not.present(member)) then ! what the writer knows
       i = known(self, path)
       if (i > 0_I4P) then
          associate(node => self%writer%nodes(i))
@@ -2257,6 +2293,7 @@ contains
    endif
    if (kind_ == '' .and. .not.failure%failed()) then
       call self%prepare(path, '', -1_I4P, source, failure, attribute)
+      if (present(member)) call flatten_source(self%context, source, failure, member=member, shape_only=.true.)
       kind_ = source%element%name
       if (failure%code == HDF5_ERROR_UNSUPPORTED) failure = hdf5_error() ! what it is, is known
    endif
@@ -2264,6 +2301,50 @@ contains
    if (failure%failed()) kind_ = ''
    call conclude(failure, error)
    endfunction kind_of
+
+   subroutine write_table(self, path, t, error, attribute, compression)
+   !< Write a table as a compound dataset, or attribute, of one dimension, a row an element: its members packed in the order
+   !< they were added (hdfor_compound). In a file of one rank.
+   class(hdf5_file), intent(inout)         :: self        !< The file.
+   character(*),     intent(in)            :: path        !< Path of the object.
+   type(hdf5_table), intent(in)            :: t           !< The table.
+   type(hdf5_error), intent(out), optional :: error       !< The error.
+   character(*),     intent(in),  optional :: attribute   !< Name of the attribute to write in its place.
+   integer(I4P),     intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
+   type(hdf5_error)                        :: failure     !< The error, local var.
+   type(element_type)                      :: element     !< What a row is.
+   integer(I8P)                            :: rows        !< The rows.
+   integer(I1P), allocatable               :: bytes(:)    !< Their bytes.
+
+   call check_writing(self, failure, path, attribute)
+   if (.not.failure%failed()) call t%encode(element, rows, bytes, failure)
+   if (.not.failure%failed()) call self%writer%write_elements(path, element, shape_of([rows]), bytes, failure, attribute, &
+                                                              compression)
+   call conclude(failure, error)
+   endsubroutine write_table
+
+   subroutine members(self, path, names, error, attribute)
+   !< Return the paths of the members of a compound, in the order of the file: those of a compound in it as `a/b`; a
+   !< complex number is one member. Each is read with `member=`.
+   class(hdf5_file),          intent(inout)         :: self      !< The file.
+   character(*),              intent(in)            :: path      !< Path of the object.
+   character(:), allocatable, intent(out)           :: names(:)  !< Paths of the members.
+   type(hdf5_error),          intent(out), optional :: error     !< The error.
+   character(*),              intent(in),  optional :: attribute !< Name of the attribute.
+   type(data_source)                                :: source    !< The data.
+   type(hdf5_error)                                 :: failure   !< The error, local var.
+   character(:), allocatable                        :: local(:)  !< The paths, a local first (nvfortran 26.9).
+
+   call self%prepare(path, '', -1_I4P, source, failure, attribute)
+   if (.not.failure%failed()) then
+      call element_members(source%element, local, failure)
+      if (failure%failed()) failure%message = trim(path)//' is '//trim(failure%message)
+      call move_alloc(from=local, to=names)
+   else
+      allocate(character(0) :: names(0))
+   endif
+   call conclude(failure, error)
+   endsubroutine members
 
    subroutine enumeration(self, path, names, values, error, attribute)
    !< Return the names and the values of the members of an enumeration, in the order of the file; its data are read as the
@@ -2306,18 +2387,19 @@ contains
                           0, 1], I1P)                              ! their values
    endfunction boolean_element
 
-   subroutine dims(self, path, list, error, attribute)
+   subroutine dims(self, path, list, error, attribute, member)
    !< Return the dimensions of a dataset or of an attribute, the fastest first; none for a single value.
    class(hdf5_file),          intent(inout)         :: self      !< The file.
    character(*),              intent(in)            :: path      !< Path of the object.
    integer(I8P), allocatable, intent(out)           :: list(:)   !< The dimensions.
    type(hdf5_error),          intent(out), optional :: error     !< The error.
    character(*),              intent(in),  optional :: attribute !< Name of the attribute.
+   character(*),              intent(in),  optional :: member    !< Path of a member, in a compound: its dimensions.
    type(data_source)                                :: source    !< The data.
    type(hdf5_error)                                 :: failure   !< The error, local var.
    integer(I4P)                                     :: i         !< The dataset, if the writer knows it.
 
-   if (self%state == WRITING .and. .not.present(attribute)) then ! what the writer knows, without the image of the file
+   if (self%state == WRITING .and. .not.present(attribute) .and. .not.present(member)) then ! what the writer knows
       i = known(self, path)
       if (i > 0_I4P) then
          associate(node => self%writer%nodes(i))
@@ -2330,7 +2412,7 @@ contains
       endif
    endif
    call self%prepare(path, '', -1_I4P, source, failure, attribute)
-   call flatten_source(self%context, source, failure, shape_only=.true.) ! an array type: its dimensions first
+   call flatten_source(self%context, source, failure, member=member, shape_only=.true.) ! an array type: its dimensions first
    if (failure%failed()) then
       allocate(list(0))
    else
@@ -2464,7 +2546,7 @@ contains
    endsubroutine names_by_creation
 
    ! text
-   subroutine prepare_text(self, path, rank, source, texts, error, attribute)
+   subroutine prepare_text(self, path, rank, source, texts, error, attribute, member)
    !< Read text, its padding taken off.
    class(hdf5_file),          intent(inout)        :: self      !< The file.
    character(*),              intent(in)           :: path      !< Path of the object.
@@ -2473,12 +2555,13 @@ contains
    character(:), allocatable, intent(out)          :: texts(:)  !< The texts, padded with blanks.
    type(hdf5_error),          intent(inout)        :: error     !< The error.
    character(*),              intent(in), optional :: attribute !< Name of the attribute.
+   character(*),              intent(in), optional :: member    !< Path of a member, in a compound.
    integer(I1P), allocatable                       :: bytes(:)  !< The data.
    integer(I8P)                                    :: n         !< Bytes of a text.
    integer(I8P)                                    :: i, j      !< Counters.
    integer(I4P)                                    :: stat      !< Status of the allocation.
 
-   call self%prepare(path, 'text', rank, source, error, attribute)
+   call self%prepare(path, 'text', rank, source, error, attribute, member=member)
    if (error%failed()) return
    call source_bytes(self%context, source, bytes, error)
    if (error%failed()) return
@@ -2575,18 +2658,19 @@ contains
       endfunction number
    endsubroutine variable_texts
 
-   subroutine read_text_0D(self, path, x, error, attribute)
+   subroutine read_text_0D(self, path, x, error, attribute, member)
    !< Read a text.
    class(hdf5_file), intent(inout)         :: self      !< The file.
    character(*),     intent(in)            :: path      !< Path of the object.
    character(*),     intent(inout)         :: x         !< The text.
    type(hdf5_error), intent(out), optional :: error     !< The error.
    character(*),     intent(in),  optional :: attribute !< Name of the attribute to read in its place.
+   character(*),     intent(in),  optional :: member    !< Path of a member, in a compound.
    type(data_source)                       :: source    !< The data.
    character(:), allocatable               :: texts(:)  !< The text, as an array.
    type(hdf5_error)                        :: failure   !< The error, local var.
 
-   call prepare_text(self, path, 0_I4P, source, texts, failure, attribute)
+   call prepare_text(self, path, 0_I4P, source, texts, failure, attribute, member)
    if (.not.failure%failed()) then
       if (len_trim(texts(1)) > len(x)) then
          call failure%set(HDF5_ERROR_SHAPE, 'the text of '//trim(path)//' has '// &
@@ -2598,20 +2682,21 @@ contains
    call conclude(failure, error)
    endsubroutine read_text_0D
 
-   subroutine read_text_1D(self, path, x, error, attribute)
+   subroutine read_text_1D(self, path, x, error, attribute, member)
    !< Read an array of text.
    class(hdf5_file), intent(inout)         :: self      !< The file.
    character(*),     intent(in)            :: path      !< Path of the object.
    character(*),     intent(inout)         :: x(:)      !< The texts.
    type(hdf5_error), intent(out), optional :: error     !< The error.
    character(*),     intent(in),  optional :: attribute !< Name of the attribute to read in its place.
+   character(*),     intent(in),  optional :: member    !< Path of a member, in a compound.
    type(data_source)                       :: source    !< The data.
    character(:), allocatable               :: texts(:)  !< The texts.
    type(hdf5_error)                        :: failure   !< The error, local var.
    integer(I8P)                            :: longest   !< Characters of the longest text.
    integer(I8P)                            :: i         !< Counter.
 
-   call prepare_text(self, path, 1_I4P, source, texts, failure, attribute)
+   call prepare_text(self, path, 1_I4P, source, texts, failure, attribute, member)
    if (.not.failure%failed()) then
       longest = 0_I8P
       do i = 1_I8P, size(texts, kind=I8P)
@@ -2629,34 +2714,36 @@ contains
    call conclude(failure, error)
    endsubroutine read_text_1D
 
-   subroutine read_allocatable_text_0D(self, path, x, error, attribute)
+   subroutine read_allocatable_text_0D(self, path, x, error, attribute, member)
    !< Read a text into a variable that takes its length, trailing blanks apart.
    class(hdf5_file),          intent(inout)         :: self      !< The file.
    character(*),              intent(in)            :: path      !< Path of the object.
    character(:), allocatable, intent(inout)         :: x         !< The text.
    type(hdf5_error),          intent(out), optional :: error     !< The error.
    character(*),              intent(in),  optional :: attribute !< Name of the attribute to read in its place.
+   character(*),              intent(in),  optional :: member    !< Path of a member, in a compound.
    type(data_source)                                :: source    !< The data.
    character(:), allocatable                        :: texts(:)  !< The text, as an array.
    type(hdf5_error)                                 :: failure   !< The error, local var.
 
-   call prepare_text(self, path, 0_I4P, source, texts, failure, attribute)
+   call prepare_text(self, path, 0_I4P, source, texts, failure, attribute, member)
    if (.not.failure%failed()) x = trim(texts(1))
    call conclude(failure, error)
    endsubroutine read_allocatable_text_0D
 
-   subroutine read_allocatable_text_1D(self, path, x, error, attribute)
+   subroutine read_allocatable_text_1D(self, path, x, error, attribute, member)
    !< Read an array of text into a variable that takes its shape and length.
    class(hdf5_file),          intent(inout)         :: self      !< The file.
    character(*),              intent(in)            :: path      !< Path of the object.
    character(:), allocatable, intent(inout)         :: x(:)      !< The texts.
    type(hdf5_error),          intent(out), optional :: error     !< The error.
    character(*),              intent(in),  optional :: attribute !< Name of the attribute to read in its place.
+   character(*),              intent(in),  optional :: member    !< Path of a member, in a compound.
    type(data_source)                                :: source    !< The data.
    character(:), allocatable                        :: texts(:)  !< The texts.
    type(hdf5_error)                                 :: failure   !< The error, local var.
 
-   call prepare_text(self, path, 1_I4P, source, texts, failure, attribute)
+   call prepare_text(self, path, 1_I4P, source, texts, failure, attribute, member)
    if (.not.failure%failed()) call move_alloc(from=texts, to=x)
    call conclude(failure, error)
    endsubroutine read_allocatable_text_1D
@@ -2918,6 +3005,8 @@ contains
 #include "hdfor_file_quad.INC"
 #endif
 #include "hdfor_file_complex.INC"
+#include "hdfor_file_sequences.INC"
+#include "hdfor_file_references.INC"
 #define KIND_NAME "R8P"
 #define VARTYPE real(R8P)
 #define BOX_VALUES box_values_R8P

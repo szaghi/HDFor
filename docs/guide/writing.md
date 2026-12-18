@@ -68,6 +68,52 @@ Built with `-DPENF_R16P` ([Installation](./installation)), HDFor writes `real(R1
 datasets of any rank, compressed if asked, and attributes. The HDF5 library and its tools read them (`h5dump`); h5py
 cannot, as NumPy has no such real.
 
+## Tables
+
+A table is made from one array per column, `type(hdf5_table)`, and written as one compound dataset (or attribute) of a
+row an element, which h5py reads as a structured array (D7 of #4):
+
+```fortran
+type(hdf5_table) :: t
+call t%add('id', ids)                  ! integer(I4P) :: ids(n): a number a row
+call t%add('place', places)            ! character(8) :: places(n): a text a row
+call t%add('xy', xy)                   ! real(R8P) :: xy(2,n): an array of 2 a row
+call t%add('types', types, unsigned=.true.)
+call f%write('/sensors', t, error)     ! compression= as for any dataset
+```
+
+Members are integers and reals of the six kinds (`unsigned=.true.` for integers), arrays of them (a rank-2 array, the
+member along the first dimension) and text of fixed length. Every member must have the rows of the first; a name twice, or
+other rows, is an error that `write` returns. In a file of one rank. They are read back by member
+([Reading a file](./reading#tables)).
+
+## Sequences of variable length
+
+`write_sequences` writes sequences of variable length of numbers from the same two arrays, values and starts: a dataset or
+an attribute of rank 1, which h5py reads as `vlen_dtype`. The values go in the global heap; an empty sequence takes no room
+there. In a file of one rank.
+
+```fortran
+call f%write_sequences('/cells/nodes', nodes, starts, error)    ! starts(1) = 1, starts(n+1) = size(nodes) + 1
+```
+
+## References
+
+`write_references` writes references to objects, from their paths, and `write_regions` references to regions, each a path
+and its boxes (`type(hdf5_region)`, as [Reading a file](./reading#references) reads them; `is_all` for all of the dataset):
+datasets of rank 1, in the encoding before HDF5 1.12, which every version of the library and h5py read. The objects must be
+written or declared before, in this file; an empty path is a null reference. The address of each object is written when it
+has its place, at every `flush` and at `close`. Not as attributes, and not in a file written by several ranks.
+
+```fortran
+type(hdf5_region) :: probe(1)
+probe(1)%path = '/fields/pressure'
+probe(1)%start = reshape([10_I8P, 20_I8P], [2, 1])
+probe(1)%count = reshape([5_I8P, 5_I8P], [2, 1])
+call f%write_references('/selected', ['/fields/pressure', '/fields/density '], error)
+call f%write_regions('/probes', probe, error)
+```
+
 ## Complex numbers
 
 `complex(R4P)`, `complex(R8P)` and, with `-DPENF_R16P`, `complex(R16P)` are written as h5py writes NumPy's complex numbers:

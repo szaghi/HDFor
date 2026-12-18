@@ -22,7 +22,20 @@ program hdfor_test_types
 !<
 !< Array, opaque and bitfield types (3.3, src/tests/files/arrays.h5): an array type is read as numbers of its base, its
 !< dimensions before those of the data; nested, big-endian, an attribute; opaque data as bytes, a first dimension of their
-!< size. With HDFOR_TEST_OUTPUT the files stay in that directory.
+!< size.
+!<
+!< Compound types (3.4, D7 option A): h5py's structured arrays (src/tests/files/compounds.h5 and compounds_superblock0.h5)
+!< and a table of PyTables (pytables.h5) read by member, nested members by path, every kind of member; tables written by
+!< HDFor from one array per member (`hdf5_table`), read back.
+!<
+!< Sequences of variable length (3.5): h5py's vlen_dtype (src/tests/files/sequences.h5), empty ones, rank 2, unsigned,
+!< chunked and compressed, an attribute, read as values and starts; written by HDFor, read back.
+!<
+!< References (3.6): those h5py writes, before HDF5 1.12 (src/tests/files/references.h5, references_superblock0.h5), to
+!< objects and to regions (a box, a hyperslab with a step, all, none, an attribute); those of HDF5 1.12 on, made by
+!< scripts/make_references.c (references_revised.h5), to objects, attributes and regions (a box, points, all); written by
+!< HDFor, read back. The time class (times.h5) read as the integers of its seconds. With HDFOR_TEST_OUTPUT the files stay in
+!< that directory.
 use hdfor
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P, R16P
 use, intrinsic :: ieee_arithmetic, only : ieee_is_finite, ieee_is_nan
@@ -44,6 +57,17 @@ call write_logicals(output//'hdfor_written_types_logical.h5')
 call read_reals
 call read_complex
 call read_arrays
+call read_compounds('compounds')
+call read_compounds('compounds_superblock0')
+call read_pytables
+call write_tables(output//'hdfor_written_types_tables.h5')
+call read_sequences
+call write_sequences(output//'hdfor_written_types_sequences.h5')
+call read_references_old('references')
+call read_references_old('references_superblock0')
+call read_references_revised
+call read_times
+call write_references(output//'hdfor_written_types_references.h5')
 call write_complex(output//'hdfor_written_types_complex.h5')
 #ifdef PENF_R16P
 call write_quads(output//'hdfor_written_types_quad.h5')
@@ -51,6 +75,9 @@ call write_quads(output//'hdfor_written_types_quad.h5')
 if (argument == '') then ! no directory asked: the files go
    call delete('hdfor_written_types_quad.h5')
    call delete('hdfor_written_types_complex.h5')
+   call delete('hdfor_written_types_tables.h5')
+   call delete('hdfor_written_types_sequences.h5')
+   call delete('hdfor_written_types_references.h5')
    call delete('hdfor_written_types_unsigned.h5')
    call delete('hdfor_written_types_logical.h5')
 endif
@@ -398,8 +425,8 @@ contains
    integer(I4P)                 :: i        !< Counter.
    character(9)                 :: names(4) = ['c16      ', 'c16_be   ', 'c16_named', 'c8       '] !< Datasets.
    complex(R8P), parameter      :: VALUES(3) = [(1._R8P, 2._R8P), (3._R8P, -4._R8P), (-0.5_R8P, 0.25_R8P)] !< Their values.
-   complex(R4P), parameter      :: VALUES4(3) = [(1._R4P, 2._R4P), (3._R4P, -4._R4P), (-0.5_R4P, 0.25_R4P)] !< In R4P (LFortran
-                                                                                                         !< 0.69 refuses cmplx(z, kind=))
+   complex(R4P), parameter      :: VALUES4(3) = [(1._R4P, 2._R4P), (3._R4P, -4._R4P), (-0.5_R4P, 0.25_R4P)] !< In R4P.
+   ! VALUES4: LFortran 0.69 refuses cmplx(z, kind=) of a complex z
 
    call f%open(REFERENCE//'complex.h5', error)
    call check(.not.error%failed(), 'complex.h5 opened '//trim(error%message))
@@ -494,6 +521,400 @@ contains
    call check(error%code == HDF5_ERROR_UNSUPPORTED, 'arrays by parts through a handle: not yet: '//trim(error%message))
    call f%close(error)
    endsubroutine read_arrays
+
+   subroutine read_compounds(label)
+   !< Read the compounds h5py wrote, by member.
+   character(*), intent(in)  :: label     !< The file, without .h5.
+   type(hdf5_file)           :: f         !< The file.
+   type(hdf5_error)          :: error     !< The error.
+   character(:), allocatable :: names(:)  !< Members.
+   character(:), allocatable :: texts(:)  !< Texts.
+   character(8)              :: words(4)  !< Texts of fixed length.
+   integer(I4P)              :: ids(4)    !< Integers.
+   integer(I4P), allocatable :: many(:)   !< Integers, taking the shape.
+   integer(I1P)              :: flags(4)  !< Booleans, as integers.
+   real(R8P)                 :: x(4)      !< Reals.
+   real(R4P)                 :: px(4)     !< Reals, kind R4P.
+   real(R8P)                 :: v(3,4)    !< Arrays of three reals.
+   real(R8P)                 :: scale     !< A real.
+   integer(I8P)              :: a(3)      !< Integers, kind I8P.
+   integer(I4P)              :: c(3)      !< Unsigned integers, widened.
+   integer(I8P), allocatable :: dims(:)   !< Dimensions.
+   integer(I4P)              :: i         !< Counter.
+
+   call f%open(REFERENCE//label//'.h5', error)
+   call check(.not.error%failed(), label//': opened '//trim(error%message))
+   call check(f%kind_of('/particles') == 'compound', label//': a compound: '//f%kind_of('/particles'))
+   call f%members('/particles', names, error)
+   call check(.not.error%failed() .and. size(names) == 9, label//': its members, nested ones by path '//trim(error%message))
+   if (size(names) == 9) call check(names(1) == 'id' .and. names(3) == 'name' .and. names(4) == 'pos/x' .and. &
+                                    names(5) == 'pos/y' .and. names(6) == 'v' .and. names(8) == 'z' .and. &
+                                    names(9) == 'label', label//': id, x, name, pos/x, pos/y, v, flag, z, label')
+   call f%read('/particles', ids, error, member='id')
+   call check(.not.error%failed() .and. all(ids == [10, 20, 30, 40]), label//': a member of integers '//trim(error%message))
+   call f%read('/particles', x, error, member='x')
+   call check(.not.error%failed() .and. all(x == [0.5_R8P, 1.5_R8P, 2.5_R8P, 3.5_R8P]), label//': a member of reals '// &
+              trim(error%message))
+   call f%read('/particles', words, error, member='name')
+   call check(.not.error%failed() .and. words(1) == 'alpha' .and. words(4) == 'delta', label//': a member of text '// &
+              trim(error%message))
+   call f%read('/particles', px, error, member='pos/x')
+   call check(.not.error%failed() .and. all(px == [1._R4P, 2._R4P, 3._R4P, 4._R4P]), label//': a nested member '// &
+              trim(error%message))
+   call f%read('/particles', px, error, member='/pos/y')
+   call check(.not.error%failed() .and. all(px == [-1._R4P, -2._R4P, -3._R4P, -4._R4P]), label//': a nested member, '// &
+              'from the root '//trim(error%message))
+   call check(f%kind_of('/particles', member='pos/x') == 'R4P' .and. f%kind_of('/particles', member='name') == 'text' .and. &
+              f%kind_of('/particles', member='z') == 'C8P', label//': the kinds of members')
+   call f%dims('/particles', dims, error, member='v')
+   call check(.not.error%failed() .and. size(dims) == 2, label//': the dimensions of an array member '//trim(error%message))
+   if (size(dims) == 2) call check(all(dims == [3_I8P, 4_I8P]), label//': 3 by 4')
+   call f%read('/particles', v, error, member='v')
+   call check(.not.error%failed() .and. all(v == reshape([(real(i, R8P), i=0, 11)], [3, 4])), label//': an array member '// &
+              trim(error%message))
+   call f%read('/particles', flags, error, member='flag')
+   call check(.not.error%failed() .and. all(flags == [1_I1P, 0_I1P, 1_I1P, 0_I1P]), label//': a boolean member '// &
+              trim(error%message))
+   call f%read_allocatable('/particles', texts, error, member='label')
+   call check(.not.error%failed() .and. size(texts) == 4, label//': a member of text of variable length '// &
+              trim(error%message))
+   if (size(texts) == 4) call check(texts(1) == 'one' .and. texts(2) == '' .and. texts(3) == 'three', label//': its texts')
+   call f%read('/particles', x, error)
+   call check(error%code == HDF5_ERROR_UNSUPPORTED, label//': a compound whole: refused: '//trim(error%message))
+   call f%read('/particles', x, error, member='w')
+   call check(error%code == HDF5_ERROR_NOT_FOUND, label//': a member that is not there: '//trim(error%message))
+   call f%read('/particles', x, error, member='pos')
+   call check(error%code == HDF5_ERROR_KIND, label//': a compound member whole: refused: '//trim(error%message))
+   call f%read('/kinds', x, error, member='x')
+   call check(error%failed(), label//': a member of what is not there: '//trim(error%message))
+   call f%read_allocatable('/particles_packed', many, error, member='id')
+   call check(.not.error%failed() .and. size(many) == 200, label//': a member, chunked and compressed '//trim(error%message))
+   if (size(many) == 200) call check(all(many(1:4) == [10, 20, 30, 40]) .and. all(many(197:200) == [10, 20, 30, 40]), &
+                                     label//': its values')
+   call f%read('/mixed_be', a, error, member='a')
+   call check(.not.error%failed() .and. all(a == [-1_I8P, 2_I8P**40, 3_I8P]), label//': a big-endian member '// &
+              trim(error%message))
+   call f%read('/mixed_be', c, error, member='c')
+   call check(.not.error%failed() .and. all(c == [65535, 0, 7]), label//': an unsigned member '//trim(error%message))
+   call f%read('/', scale, error, attribute='meta', member='scale')
+   call check(.not.error%failed() .and. scale == 0.125_R8P, label//': a member of an attribute '//trim(error%message))
+   call f%close(error)
+   endsubroutine read_compounds
+
+   subroutine read_pytables()
+   !< Read a table of PyTables, by member.
+   type(hdf5_file)           :: f        !< The file.
+   type(hdf5_error)          :: error    !< The error.
+   integer(I4P), allocatable :: ids(:)   !< Integers.
+   real(R8P), allocatable    :: e(:)     !< Reals.
+   real(R4P), allocatable    :: y(:)     !< Reals, kind R4P.
+   real(R8P), allocatable    :: v(:,:)   !< Arrays of three reals.
+   character(:), allocatable :: names(:) !< Texts.
+   integer(I4P)              :: i        !< Counter.
+
+   call f%open(REFERENCE//'pytables.h5', error)
+   call check(.not.error%failed(), 'pytables.h5 opened '//trim(error%message))
+   call f%read_allocatable('/particles', ids, error, member='id')
+   call check(.not.error%failed() .and. size(ids) == 100, 'PyTables: a column of integers '//trim(error%message))
+   if (size(ids) == 100) call check(all(ids == [(i, i=0, 99)]), 'PyTables: its values')
+   call f%read_allocatable('/particles', e, error, member='energy')
+   if (allocated(e)) call check(.not.error%failed() .and. all(e == [(real(i, R8P) / 4._R8P, i=0, 99)]), 'PyTables: a '// &
+                                'column of reals '//trim(error%message))
+   call f%read_allocatable('/particles', y, error, member='pos/y')
+   if (allocated(y)) call check(.not.error%failed() .and. all(y == [(-real(i, R4P), i=0, 99)]), 'PyTables: a nested '// &
+                                'column '//trim(error%message))
+   call f%read_allocatable('/particles', v, error, member='v')
+   call check(.not.error%failed() .and. all(shape(v) == [3, 100]), 'PyTables: an array column '//trim(error%message))
+   if (all(shape(v) == [3, 100])) call check(all(v(:,8) == [7._R8P, 14._R8P, 21._R8P]), 'PyTables: its values')
+   call f%read_allocatable('/particles', names, error, member='name')
+   call check(.not.error%failed() .and. size(names) == 100, 'PyTables: a column of text '//trim(error%message))
+   if (size(names) == 100) call check(names(1) == 'p0' .and. names(100) == 'p99', 'PyTables: its texts')
+   call f%close(error)
+   endsubroutine read_pytables
+
+   subroutine write_tables(filename)
+   !< Tables written from one array per member, read back.
+   character(*), intent(in)  :: filename  !< The file.
+   type(hdf5_file)           :: f         !< The file.
+   type(hdf5_error)          :: error     !< The error.
+   type(hdf5_table)          :: t         !< A table.
+   type(hdf5_table)          :: bad       !< A table with a mistake.
+   type(hdf5_table)          :: big       !< A table compressed.
+   integer(I4P)              :: ids(3)    !< Integers.
+   real(R8P)                 :: x(3)      !< Reals.
+   real(R4P)                 :: v(2,3)    !< Arrays of two reals.
+   character(3)              :: words(3)  !< Texts.
+   integer(I2P)              :: u(3)      !< Unsigned integers, widened.
+   character(:), allocatable :: names(:)  !< Members.
+   integer(I4P), allocatable :: many(:)   !< Integers.
+   integer(I4P)              :: i         !< Counter.
+
+   call t%add('id', [1_I4P, 2_I4P, 3_I4P])
+   call t%add('x', [0.5_R8P, -1._R8P, 1._R8P / 3._R8P])
+   call t%add('name', ['a  ', 'bb ', 'ccc'])
+   call t%add('v', reshape([1._R4P, 2._R4P, 3._R4P, 4._R4P, 5._R4P, 6._R4P], [2, 3]))
+   call t%add('n', [-1_I1P, 0_I1P, 1_I1P], unsigned=.true.)
+   call big%add('i', [(i, i=1, 1000)])
+   call big%add('r', [(real(i, R8P), i=1, 1000)])
+   call bad%add('a', [1_I4P, 2_I4P])
+   call bad%add('b', [1._R8P])
+   call f%create(filename, error)
+   call f%write('/table', t, error)
+   call check(.not.error%failed(), 'a table written '//trim(error%message))
+   call f%write('/', t, error, attribute='table')
+   call f%write('/big', big, error, compression=6)
+   call check(f%kind_of('/table') == 'compound', 'a table being written is a compound: '//f%kind_of('/table'))
+   call f%write('/bad', bad, error)
+   call check(error%code == HDF5_ERROR_SHAPE, 'a table whose members have other rows: '//trim(error%message))
+   call bad%add('a', [3_I4P])
+   call f%close(error)
+   call check(.not.error%failed(), 'tables written, closed '//trim(error%message))
+   call f%open(filename, error)
+   call f%members('/table', names, error)
+   call check(.not.error%failed() .and. size(names) == 5, 'the members of a table '//trim(error%message))
+   if (size(names) == 5) call check(names(1) == 'id' .and. names(4) == 'v' .and. names(5) == 'n', 'in their order')
+   call f%read('/table', ids, error, member='id')
+   call check(.not.error%failed() .and. all(ids == [1, 2, 3]), 'a table: its integers '//trim(error%message))
+   call f%read('/table', x, error, member='x')
+   call check(.not.error%failed() .and. all(x == [0.5_R8P, -1._R8P, 1._R8P / 3._R8P]), 'its reals '//trim(error%message))
+   call f%read('/table', words, error, member='name')
+   call check(.not.error%failed() .and. words(1) == 'a' .and. words(3) == 'ccc', 'its texts '//trim(error%message))
+   call f%read('/table', v, error, member='v')
+   call check(.not.error%failed() .and. all(v == reshape([1._R4P, 2._R4P, 3._R4P, 4._R4P, 5._R4P, 6._R4P], [2, 3])), &
+              'its arrays '//trim(error%message))
+   call f%read('/table', u, error, member='n')
+   call check(.not.error%failed() .and. all(u == [255_I2P, 0_I2P, 1_I2P]), 'its unsigned integers '//trim(error%message))
+   call f%read('/', ids, error, attribute='table', member='id')
+   call check(.not.error%failed() .and. all(ids == [1, 2, 3]), 'a table as an attribute '//trim(error%message))
+   call f%read_allocatable('/big', many, error, member='i')
+   call check(.not.error%failed() .and. size(many) == 1000, 'a table compressed '//trim(error%message))
+   if (size(many) == 1000) call check(all(many == [(i, i=1, 1000)]), 'its values')
+   call f%close(error)
+   endsubroutine write_tables
+
+   subroutine read_sequences()
+   !< Read the sequences h5py wrote.
+   type(hdf5_file)           :: f         !< The file.
+   type(hdf5_error)          :: error     !< The error.
+   integer(I4P), allocatable :: v4(:)     !< Values, kind I4P.
+   integer(I2P), allocatable :: v2(:)     !< Values, kind I2P.
+   real(R8P), allocatable    :: r8(:)     !< Values, kind R8P.
+   integer(I8P), allocatable :: starts(:) !< Where each starts.
+   integer(I4P)              :: i, j, k   !< Counters.
+   logical                   :: is_right  !< Every value is right.
+
+   call f%open(REFERENCE//'sequences.h5', error)
+   call check(.not.error%failed(), 'sequences.h5 opened '//trim(error%message))
+   call check(f%kind_of('/ints') == 'sequence', 'sequences have a name: '//f%kind_of('/ints'))
+   call f%read_sequences('/ints', v4, starts, error)
+   call check(.not.error%failed() .and. size(v4) == 6 .and. size(starts) == 5, 'four sequences of I4P, one empty '// &
+              trim(error%message))
+   if (size(v4) == 6 .and. size(starts) == 5) call check(all(v4 == [1, 2, 3, 4, 5, 6]) .and. &
+                                                         all(starts == [1_I8P, 4_I8P, 4_I8P, 5_I8P, 7_I8P]), 'their values')
+   call f%read_sequences('/ints', r8, starts, error)
+   call check(.not.error%failed() .and. size(r8) == 6, 'sequences of I4P into R8P, widened '//trim(error%message))
+   call f%read_sequences('/ints', v2, starts, error)
+   call check(error%code == HDF5_ERROR_KIND, 'sequences of I4P into I2P: refused without convert: '//trim(error%message))
+   call f%read_sequences('/grid', r8, starts, error)
+   call check(.not.error%failed() .and. size(starts) == 7, 'sequences of rank 2 '//trim(error%message))
+   if (size(starts) == 7) then ! the order of Fortran: (j, i), j fastest; the sequence (i, j) holds i + j + 1 values, k / 2
+      is_right = .true.
+      k = 0
+      do i = 0, 1
+         do j = 0, 2
+            k = k + 1
+            is_right = is_right .and. starts(k + 1) - starts(k) == i + j + 1
+         enddo
+      enddo
+      call check(is_right .and. r8(starts(6)+2) == 1._R8P, 'their lengths, in the order of Fortran')
+   endif
+   call f%read_sequences('/bytes', v2, starts, error)
+   call check(.not.error%failed() .and. all(v2 == [255_I2P, 0_I2P, 7_I2P, 128_I2P]), 'sequences of uint8, widened '// &
+              trim(error%message))
+   call f%read_sequences('/packed', v4, starts, error)
+   call check(.not.error%failed() .and. size(starts) == 301, 'sequences chunked and compressed '//trim(error%message))
+   if (size(starts) == 301) call check(starts(301) - 1 == 600 .and. v4(starts(299)) == 298, 'their values')
+   call f%read_sequences('/', v2, starts, error, attribute='lengths')
+   call check(.not.error%failed() .and. all(v2 == [1_I2P, 2_I2P, 3_I2P]) .and. all(starts == [1_I8P, 3_I8P, 4_I8P]), &
+              'an attribute of sequences '//trim(error%message))
+   call f%read_sequences('/ints', v4, starts, error, attribute='nothing')
+   call check(error%failed(), 'sequences that are not there: '//trim(error%message))
+   call f%close(error)
+   call f%open(REFERENCE//'unsigned.h5', error)
+   call f%read_sequences('/u4', r8, starts, error)
+   call check(error%code == HDF5_ERROR_KIND, 'not sequences: '//trim(error%message))
+   call f%close(error)
+   endsubroutine read_sequences
+
+   subroutine write_sequences(filename)
+   !< Sequences written by HDFor, read back.
+   character(*), intent(in)  :: filename  !< The file.
+   type(hdf5_file)           :: f         !< The file.
+   type(hdf5_error)          :: error     !< The error.
+   real(R8P), allocatable    :: r8(:)     !< Values.
+   integer(I1P), allocatable :: i1(:)     !< Values.
+   integer(I8P), allocatable :: starts(:) !< Where each starts.
+
+   call f%create(filename, error)
+   call f%write_sequences('/cells', [0.5_R8P, 1.5_R8P, 2.5_R8P, -1._R8P, 7._R8P], [1_I8P, 3_I8P, 3_I8P, 6_I8P], error)
+   call check(.not.error%failed(), 'sequences written '//trim(error%message))
+   call f%write_sequences('/', [1_I1P, -1_I1P], [1_I8P, 2_I8P, 3_I8P], error, attribute='flags')
+   call f%write_sequences('/wrong', [1_I1P], [2_I8P, 2_I8P], error)
+   call check(error%code == HDF5_ERROR_ARGUMENT, 'starts that do not start at 1: '//trim(error%message))
+   call f%write_sequences('/none', [integer(I1P) ::], [1_I8P], error)
+   call check(.not.error%failed(), 'no sequences '//trim(error%message))
+   call check(f%kind_of('/cells') == 'sequence', 'sequences being written: '//f%kind_of('/cells'))
+   call f%close(error)
+   call check(.not.error%failed(), 'closed '//trim(error%message))
+   call f%open(filename, error)
+   call f%read_sequences('/cells', r8, starts, error)
+   call check(.not.error%failed() .and. size(r8) == 5 .and. size(starts) == 4, 'sequences read back '//trim(error%message))
+   if (size(r8) == 5 .and. size(starts) == 4) call check(all(r8 == [0.5_R8P, 1.5_R8P, 2.5_R8P, -1._R8P, 7._R8P]) .and. &
+                                                         all(starts == [1_I8P, 3_I8P, 3_I8P, 6_I8P]), 'their values')
+   call f%read_sequences('/', i1, starts, error, attribute='flags')
+   call check(.not.error%failed() .and. all(i1 == [1_I1P, -1_I1P]) .and. all(starts == [1_I8P, 2_I8P, 3_I8P]), &
+              'an attribute of sequences read back '//trim(error%message))
+   call f%read_sequences('/none', i1, starts, error)
+   call check(.not.error%failed() .and. size(i1) == 0 .and. size(starts) == 1, 'no sequences read back '// &
+              trim(error%message))
+   call f%close(error)
+   endsubroutine write_sequences
+
+   subroutine read_references_old(label)
+   !< Read the references h5py wrote, in the encoding before HDF5 1.12.
+   character(*), intent(in)       :: label      !< The file, without .h5.
+   type(hdf5_file)                :: f          !< The file.
+   type(hdf5_error)               :: error      !< The error.
+   character(:), allocatable      :: targets(:) !< Paths.
+   type(hdf5_region), allocatable :: regions(:) !< Regions.
+
+   call f%open(REFERENCE//label//'.h5', error)
+   call check(.not.error%failed(), label//': opened '//trim(error%message))
+   call check(f%kind_of('/objects') == 'reference', label//': references have a name: '//f%kind_of('/objects'))
+   call f%read_references('/objects', targets, error)
+   call check(.not.error%failed() .and. size(targets) == 4, label//': four references to objects '//trim(error%message))
+   if (size(targets) == 4) call check(targets(1) == '/group' .and. targets(2) == '/group/grid' .and. &
+                                      targets(3) == '/line' .and. targets(4) == '', label//': their paths, one null')
+   call f%read_references('/', targets, error, attribute='objects')
+   call check(.not.error%failed() .and. size(targets) == 2, label//': an attribute of references '//trim(error%message))
+   if (size(targets) == 2) call check(targets(1) == '/line' .and. targets(2) == '/group', label//': its paths')
+   call f%read_regions('/regions', regions, error)
+   call check(.not.error%failed() .and. size(regions) == 4, label//': four references to regions '//trim(error%message))
+   if (size(regions) == 4) then
+      call check(regions(1)%path == '/group/grid' .and. size(regions(1)%start, 2) == 1, label//': a box of the grid')
+      if (size(regions(1)%start, 2) == 1) call check(all(regions(1)%start(:,1) == [3_I8P, 2_I8P]) .and. &
+                                                     all(regions(1)%count(:,1) == [3_I8P, 2_I8P]), label//': from (3,2), 3 by 2')
+      call check(size(regions(2)%start, 2) == 3, label//': a hyperslab with a step: three boxes')
+      if (size(regions(2)%start, 2) == 3) call check(all(regions(2)%start(1,:) == 2_I8P) .and. &
+                                                     all(regions(2)%start(2,:) == [1_I8P, 3_I8P, 5_I8P]) .and. &
+                                                     all(regions(2)%count == 1_I8P), label//': (2,1), (2,3), (2,5)')
+      call check(regions(3)%path == '/line' .and. regions(3)%is_all .and. size(regions(3)%start, 2) == 1, &
+                 label//': all of the line')
+      if (size(regions(3)%start, 2) == 1) call check(regions(3)%start(1,1) == 1_I8P .and. regions(3)%count(1,1) == 10_I8P, &
+                                                     label//': one box, its shape')
+   endif
+   call f%read_regions('/rows', regions, error)
+   call check(.not.error%failed() .and. size(regions) == 1, label//': rows of the grid '//trim(error%message))
+   if (size(regions) == 1) call check(size(regions(1)%start, 2) == 3, label//': three rows, three boxes')
+   call f%read_regions('/objects', regions, error)
+   call check(error%code == HDF5_ERROR_KIND, label//': references to objects are not regions: '//trim(error%message))
+   call f%read_references('/line', targets, error)
+   call check(error%code == HDF5_ERROR_KIND, label//': reals are not references: '//trim(error%message))
+   call f%close(error)
+   endsubroutine read_references_old
+
+   subroutine read_references_revised()
+   !< Read the references of HDF5 1.12 on.
+   type(hdf5_file)                :: f          !< The file.
+   type(hdf5_error)               :: error      !< The error.
+   character(:), allocatable      :: targets(:) !< Paths.
+   character(:), allocatable      :: names(:)   !< Names of attributes.
+   type(hdf5_region), allocatable :: regions(:) !< Regions.
+
+   call f%open(REFERENCE//'references_revised.h5', error)
+   call check(.not.error%failed(), 'references_revised.h5 opened '//trim(error%message))
+   call f%read_references('/objects', targets, error, names=names)
+   call check(.not.error%failed() .and. size(targets) == 4, 'revised: four references '//trim(error%message))
+   if (size(targets) == 4) call check(targets(1) == '/group' .and. targets(2) == '/group/grid' .and. &
+                                      targets(3) == '/line' .and. targets(4) == '/line', 'revised: their paths')
+   if (size(names) == 4) call check(names(4) == 'unit' .and. names(1) == '', 'revised: a reference to an attribute')
+   call f%read_regions('/regions', regions, error)
+   call check(.not.error%failed() .and. size(regions) == 3, 'revised: three regions '//trim(error%message))
+   if (size(regions) == 3) then
+      if (size(regions(1)%start, 2) == 1) call check(all(regions(1)%start(:,1) == [3_I8P, 2_I8P]) .and. &
+                                                     all(regions(1)%count(:,1) == [3_I8P, 2_I8P]), 'revised: a box')
+      call check(size(regions(2)%start, 2) == 3, 'revised: three points')
+      if (size(regions(2)%start, 2) == 3) call check(all(regions(2)%start(:,2) == [4_I8P, 3_I8P]) .and. &
+                                                     all(regions(2)%start(:,3) == [6_I8P, 5_I8P]), 'revised: (4,3), (6,5)')
+      call check(regions(3)%path == '/line' .and. regions(3)%is_all, 'revised: all of the line')
+   endif
+   call f%close(error)
+   endsubroutine read_references_revised
+
+   subroutine read_times()
+   !< Read the time class: seconds, as integers of their width.
+   type(hdf5_file)  :: f     !< The file.
+   type(hdf5_error) :: error !< The error.
+   integer(I4P)     :: t4(2) !< Seconds, 4 bytes.
+   integer(I8P)     :: t8(2) !< Seconds, 8 bytes.
+
+   call f%open(REFERENCE//'times.h5', error)
+   call check(.not.error%failed(), 'times.h5 opened '//trim(error%message))
+   call f%read('/time32', t4, error)
+   call check(.not.error%failed() .and. all(t4 == [-1, 1700000000]), 'times of 4 bytes, as integers '//trim(error%message))
+   call f%read('/time64', t8, error)
+   call check(.not.error%failed() .and. all(t8 == [-1_I8P, 1700000000_I8P]), 'times of 8 bytes, as integers '// &
+              trim(error%message))
+   call f%close(error)
+   endsubroutine read_times
+
+   subroutine write_references(filename)
+   !< References written by HDFor, read back.
+   character(*), intent(in)       :: filename   !< The file.
+   type(hdf5_file)                :: f          !< The file.
+   type(hdf5_error)               :: error      !< The error.
+   character(:), allocatable      :: targets(:) !< Paths.
+   type(hdf5_region)              :: r(3)       !< Regions written.
+   type(hdf5_region), allocatable :: regions(:) !< Regions read.
+   integer(I4P), allocatable      :: values(:,:) !< The grid.
+   integer(I4P)                   :: i          !< Counter.
+
+   call f%create(filename, error)
+   call f%write('/group/grid', reshape([(i, i=0, 29)], [6, 5]), error)
+   call f%write('/line', [(real(i, R8P), i=0, 9)], error)
+   call f%write_references('/objects', ['/group     ', '/group/grid', '           ', '/line      '], error)
+   call check(.not.error%failed(), 'references written '//trim(error%message))
+   call f%write_references('/wrong', ['/nothing'], error)
+   call check(error%code == HDF5_ERROR_NOT_FOUND, 'a reference to nothing: '//trim(error%message))
+   r(1)%path = '/group/grid'
+   r(1)%start = reshape([3_I8P, 2_I8P, 1_I8P, 5_I8P], [2, 2])
+   r(1)%count = reshape([3_I8P, 2_I8P, 6_I8P, 1_I8P], [2, 2])
+   r(2)%path = '/line'
+   r(2)%is_all = .true.
+   r(3)%path = ''
+   call f%write_regions('/regions', r, error)
+   call check(.not.error%failed(), 'regions written '//trim(error%message))
+   call f%write('/late', 1._R8P, error) ! written after: the objects pointed to stay where they are told
+   call f%close(error)
+   call check(.not.error%failed(), 'closed '//trim(error%message))
+   call f%open(filename, error)
+   call f%read_references('/objects', targets, error)
+   call check(.not.error%failed() .and. size(targets) == 4, 'references read back '//trim(error%message))
+   if (size(targets) == 4) call check(targets(1) == '/group' .and. targets(2) == '/group/grid' .and. targets(3) == '' .and. &
+                                      targets(4) == '/line', 'their paths, one null')
+   call f%read_regions('/regions', regions, error)
+   call check(.not.error%failed() .and. size(regions) == 3, 'regions read back '//trim(error%message))
+   if (size(regions) == 3) then
+      call check(regions(1)%path == '/group/grid' .and. size(regions(1)%start, 2) == 2, 'a region of two boxes')
+      if (size(regions(1)%start, 2) == 2) call check(all(regions(1)%start == r(1)%start) .and. &
+                                                     all(regions(1)%count == r(1)%count), 'its boxes')
+      call check(regions(2)%path == '/line' .and. regions(2)%is_all, 'all of the line')
+      call check(regions(3)%path == '', 'a null region')
+   endif
+   call f%read_allocatable('/group/grid', values, error)
+   call check(.not.error%failed() .and. values(3, 2) == 8, 'the grid pointed to '//trim(error%message))
+   call f%close(error)
+   endsubroutine write_references
 
    subroutine write_complex(filename)
    !< Complex numbers written, read back.

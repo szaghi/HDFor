@@ -86,6 +86,7 @@ export default withMermaid({
           { text: '4. A run that does not end',  link: '/tutorial/04-long-run' },
           { text: '5. Compression',              link: '/tutorial/05-compression' },
           { text: '6. Input you cannot trust',   link: '/tutorial/06-robust-input' },
+          { text: '7. Tables',                   link: '/tutorial/07-tables' },
         ] },
         { text: 'Cookbook', collapsed: true, link: '/cookbook/', items: [
           { text: 'List what a file holds',      link: '/cookbook/list' },

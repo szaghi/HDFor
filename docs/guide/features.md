@@ -37,6 +37,9 @@ the format, one by one.
 | Reals of 2 bytes read; of 16 bytes read and written (`-DPENF_R16P`) | done: [Reading](./reading#kinds), [Writing](./writing#reals-of-16-bytes) |
 | Complex numbers read (h5py's compound, HDF5 2.0's class) and written | done: [Reading](./reading#kinds), [Writing](./writing#complex-numbers) |
 | Array types read as more dimensions; opaque data as bytes | done: [Reading a file](./reading#kinds) |
+| Compound types read by member, nested by path; tables written from one array per member | done: [Reading](./reading#tables), [Writing](./writing#tables) |
+| Sequences of variable length of numbers, read and written as values and starts | done: [Reading](./reading#sequences-of-variable-length), [Writing](./writing#sequences-of-variable-length) |
+| References to objects, attributes and regions read, both encodings; to objects and regions written | done: [Reading](./reading#references), [Writing](./writing#references) |
 | Text of variable length read and written, as h5py writes `str`: datasets and attributes; UTF-8 | done: [Reading](./reading#datasets), [Writing](./writing#text) |
 | Text of variable length that grows, appended to a few texts at a time | done: [Writing a file](./writing#text) |
 | Write them | done: [Compression](./compression#writing) |

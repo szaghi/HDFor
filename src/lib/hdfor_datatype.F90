@@ -96,8 +96,13 @@ contains
          if (element%n == 16_I8P .and. all(layout == [112_I8P, 15_I8P, 0_I8P, 112_I8P, 16383_I8P])) element%name = 'R16P'
          element%is_known = element%name /= 'real'
       endif
-   case(2_I4P)
+   case(2_I4P) ! a time (seconds, as H5T_UNIX_D32 and D64): read as the signed integer of its width
+      used = c%get(2)
       element%name = 'time'
+      if ((element%n == 4_I8P .or. element%n == 8_I8P) .and. used == 8_I8P * element%n) then
+         element%name = 'I'//achar(48 + int(element%n, I4P))//'P'
+         element%is_known = .true.
+      endif
    case(3_I4P)
       element%name = 'text'
       element%is_known = .true.

@@ -1,0 +1,3 @@
+$ t07_tables
+members: id place xy reading
+reading:  398.6  331.2  307.9  329.4
