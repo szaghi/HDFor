@@ -34,8 +34,10 @@ integer(I8P), parameter :: NODE_MIN    = 512_I8P   !< Bytes of the smallest node
 integer(I8P), parameter :: NODE_MAX    = 65536_I8P !< Bytes of the largest node.
 integer(I8P), parameter :: HEAP_MAX    = 2147483648_I8P !< Bytes of the largest heap block the HDF5 library reads.
 integer(I8P), parameter :: CHUNK_BYTES = 1048576_I8P !< Most bytes of a chunk, unless an element is larger.
-integer(I8P), parameter :: GROWING_CHUNK_BYTES = 65536_I8P !< The same for a dataset that grows: each flush writes a copy of its
-                                                           !< chunks filled in part, so they are kept small.
+integer(I8P), parameter :: GROWING_CHUNK_BYTES = 65536_I8P !< The same for a dataset of one rank that grows: each flush writes a
+                                                           !< copy of its chunks filled in part, so they are kept small. A
+                                                           !< shared one holds no chunk: it takes CHUNK_BYTES, and its index,
+                                                           !< written again at each flush, stays small.
 integer(I4P), parameter, public :: SHARED_OWNER = -1_I4P !< The owner of a dataset that every rank writes, each its part.
 integer(I4P), parameter :: CHILDREN    = 64_I4P    !< Most children of a node of the B-tree of the chunks: the format's default.
 integer(I4P), parameter :: LEVELS_MAX  = 8_I4P     !< Most levels of a B-tree: more records than any heap holds.
@@ -949,7 +951,7 @@ contains
    endif
    endsubroutine check_compression
 
-   subroutine start_chunks(self, path, element, shape_, level, i, plan, error, grows, chunks)
+   subroutine start_chunks(self, path, element, shape_, level, i, plan, error, grows, chunks, shared)
    !< Add a dataset in chunks, and divide it. One that grows is divided as if it had already grown: its chunks take as many
    !< elements of the last dimension as their size allows, not only those it has now. With `chunks`, as they say: the
    !< dimensions before one whole, that one divided, those after it of one element (HDFor's layout; another is refused).
@@ -963,13 +965,17 @@ contains
    type(hdf5_error),   intent(inout)        :: error   !< The error.
    logical,            intent(in), optional :: grows   !< It grows, along its last dimension.
    integer(I8P),       intent(in), optional :: chunks(:) !< The dimensions of a chunk, asked.
+   logical,            intent(in), optional :: shared  !< Shared by the ranks: it holds no chunk filled in part.
    integer(I8P)                             :: most    !< Most elements of a chunk.
    integer(I8P)                             :: along   !< Elements of a dimension, as far as the chunks go.
    integer(I4P)                             :: k       !< Counter.
    logical                                  :: grows_  !< It grows, local var.
+   logical                                  :: shared_ !< Shared by the ranks, local var.
 
    grows_ = .false.
    if (present(grows)) grows_ = grows
+   shared_ = .false.
+   if (present(shared)) shared_ = shared
    if (present(chunks)) call check_chunks(error)
    if (error%failed()) return
    call self%add_dataset(path, element, shape_, i, error)
@@ -987,7 +993,7 @@ contains
       plan%dims(1:plan%rank) = chunks
       plan%row = product(shape_%dims(1:plan%split-1))
    else
-      most = max(1_I8P, merge(GROWING_CHUNK_BYTES, CHUNK_BYTES, grows_) / element%n)
+      most = max(1_I8P, merge(GROWING_CHUNK_BYTES, CHUNK_BYTES, grows_ .and. .not.shared_) / element%n)
       do k = 1_I4P, plan%rank
          plan%split = k
          along = shape_%dims(k)
@@ -1335,7 +1341,8 @@ contains
    if (is_chunked(shape_, compression) .or. grown%has_most .or. present(chunks)) then
       level = 0_I4P
       if (present(compression)) level = compression
-      call self%start_chunks(path, element, grown, level, i, plan, error, grows=grown%has_most, chunks=chunks)
+      call self%start_chunks(path, element, grown, level, i, plan, error, grows=grown%has_most, chunks=chunks, &
+                             shared=owner == SHARED_OWNER)
       if (error%failed()) then
          self%is_broken = .true.
          return
