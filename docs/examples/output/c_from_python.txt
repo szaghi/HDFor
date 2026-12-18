@@ -1,9 +1,10 @@
 $ c_from_python
 cells       I4P
-count       unsigned
-mask        enumeration
+count       U4P
+mask        I1P
 temperature R8P
 shape of temperature: 3 2
 unit: K
 note: a Python string
-count: count is of a kind that HDFor does not read: unsigned of 4 bytes
+count: 0 1 2
+mask: T F

@@ -418,6 +418,27 @@ def fill_complex_class(f: h5py.File) -> None:
         d.write(h5py.h5s.ALL, h5py.h5s.ALL, values.astype(dtype), mtype=kind)
 
 
+def fill_arrays(f: h5py.File) -> None:
+    """The array class (made by the low-level API: h5py's own subarrays become dimensions of the dataset), of reals and of
+    big-endian integers, nested, an attribute; opaque data, as h5py writes NumPy's void."""
+    kind = h5py.h5t.array_create(h5py.h5t.IEEE_F64LE, (2, 3))
+    data = np.arange(24, dtype="<f8").reshape(4, 2, 3)
+    d = h5py.h5d.create(f.id, b"vectors", kind, h5py.h5s.create_simple((4,)), dcpl=untimed())
+    d.write(h5py.h5s.ALL, h5py.h5s.ALL, data, mtype=kind)
+    kind = h5py.h5t.array_create(h5py.h5t.STD_I16BE, (3,))
+    data = (np.arange(6) - 3).astype(">i2").reshape(2, 3)
+    d = h5py.h5d.create(f.id, b"triples_be", kind, h5py.h5s.create_simple((2,)), dcpl=untimed())
+    d.write(h5py.h5s.ALL, h5py.h5s.ALL, data, mtype=kind)
+    kind = h5py.h5t.array_create(h5py.h5t.array_create(h5py.h5t.STD_I32LE, (2,)), (2,))
+    data = np.arange(12, dtype="<i4").reshape(3, 2, 2)
+    d = h5py.h5d.create(f.id, b"nested", kind, h5py.h5s.create_simple((3,)), dcpl=untimed())
+    d.write(h5py.h5s.ALL, h5py.h5s.ALL, data, mtype=kind)
+    kind = h5py.h5t.array_create(h5py.h5t.IEEE_F32LE, (4,))
+    a = h5py.h5a.create(f.id, b"weights", kind, h5py.h5s.create(h5py.h5s.SCALAR))
+    a.write(np.array([0.5, 0.25, 0.125, 0.125], dtype="<f4"), mtype=kind)
+    f.create_dataset("opaque", data=np.array([b"\x01\x02\x03\x04", b"\xff\x00\x10\x20"], dtype="V4"))
+
+
 def types_file() -> None:
     """Write the reference files of the kinds and types of phase 3 (szaghi/HDFor#4), alone: the other files stay."""
     with h5py.File(FILES / "unsigned.h5", "w", libver=BOUNDS["superblock3"]) as f:
@@ -432,6 +453,8 @@ def types_file() -> None:
         fill_complex(f)
     with h5py.File(FILES / "complex_class.h5", "w", libver=("v200", "v200")) as f:
         fill_complex_class(f)
+    with h5py.File(FILES / "arrays.h5", "w", libver=BOUNDS["superblock3"]) as f:
+        fill_arrays(f)
 
 
 def ordered_file() -> None:

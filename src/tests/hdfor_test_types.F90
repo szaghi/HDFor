@@ -18,7 +18,11 @@ program hdfor_test_types
 !<
 !< Complex numbers (3.2): those h5py writes, a compound of two reals `r` and `i` (or `real` and `imag`), both byte orders,
 !< chunked and compressed, an attribute (src/tests/files/complex.h5); HDF5 2.0's complex class (complex_class.h5). Written by
-!< HDFor as h5py's compound, read back. With HDFOR_TEST_OUTPUT the files stay in that directory.
+!< HDFor as h5py's compound, read back.
+!<
+!< Array, opaque and bitfield types (3.3, src/tests/files/arrays.h5): an array type is read as numbers of its base, its
+!< dimensions before those of the data; nested, big-endian, an attribute; opaque data as bytes, a first dimension of their
+!< size. With HDFOR_TEST_OUTPUT the files stay in that directory.
 use hdfor
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P, R16P
 use, intrinsic :: ieee_arithmetic, only : ieee_is_finite, ieee_is_nan
@@ -39,6 +43,7 @@ call read_enums('enums_superblock0')
 call write_logicals(output//'hdfor_written_types_logical.h5')
 call read_reals
 call read_complex
+call read_arrays
 call write_complex(output//'hdfor_written_types_complex.h5')
 #ifdef PENF_R16P
 call write_quads(output//'hdfor_written_types_quad.h5')
@@ -440,6 +445,55 @@ contains
       call f%close(error)
    endif
    endsubroutine read_complex
+
+   subroutine read_arrays()
+   !< Read the array class, nested, in an attribute; opaque data as bytes.
+   type(hdf5_file)           :: f          !< The file.
+   type(hdf5_error)          :: error      !< The error.
+   type(hdf5_dataset)        :: d          !< A handle.
+   real(R8P)                 :: v(3,2,4)   !< Arrays of 2 by 3 reals, four of them.
+   real(R8P), allocatable    :: w(:,:,:)   !< The same, taking the shape.
+   real(R8P)                 :: flat(24)   !< The same, of rank 1: refused.
+   integer(I4P)              :: t(3,2)     !< Arrays of three big-endian integers, two of them.
+   integer(I4P)              :: n(2,2,3)   !< Arrays of arrays.
+   real(R4P)                 :: weights(4) !< An attribute, an array of four reals.
+   integer(I1P)              :: bytes(4,2) !< Opaque data, as bytes.
+   integer(I8P), allocatable :: dims(:)    !< Dimensions.
+   integer(I4P)              :: i          !< Counter.
+
+   call f%open(REFERENCE//'arrays.h5', error)
+   call check(.not.error%failed(), 'arrays.h5 opened '//trim(error%message))
+   call check(f%kind_of('/vectors') == 'R8P', 'an array of reals is read as reals: '//f%kind_of('/vectors'))
+   call f%dims('/vectors', dims, error)
+   call check(.not.error%failed() .and. size(dims) == 3, 'its dimensions: those of an element first '//trim(error%message))
+   if (size(dims) == 3) call check(all(dims == [3_I8P, 2_I8P, 4_I8P]), 'they are 3, 2, 4')
+   call f%read('/vectors', v, error)
+   call check(.not.error%failed() .and. all(v == reshape([(real(i, R8P), i=0, 23)], [3, 2, 4])), 'arrays of 2 by 3 reals '// &
+              trim(error%message))
+   call f%read_allocatable('/vectors', w, error)
+   call check(.not.error%failed() .and. all(shape(w) == [3, 2, 4]), 'into an allocatable '//trim(error%message))
+   call f%read('/vectors', flat, error)
+   call check(error%code == HDF5_ERROR_RANK, 'into rank 1: refused: '//trim(error%message))
+   call f%read('/triples_be', t, error)
+   call check(.not.error%failed() .and. all(t == reshape([-3, -2, -1, 0, 1, 2], [3, 2])), 'arrays of big-endian I2P, '// &
+              'widened '//trim(error%message))
+   call f%read('/nested', n, error)
+   call check(.not.error%failed() .and. all(n == reshape([(i, i=0, 11)], [2, 2, 3])), 'arrays of arrays '//trim(error%message))
+   call f%read('/', weights, error, attribute='weights')
+   call check(.not.error%failed() .and. all(weights == [0.5_R4P, 0.25_R4P, 0.125_R4P, 0.125_R4P]), 'an attribute, an '// &
+              'array of four reals '//trim(error%message))
+   call check(f%kind_of('/opaque') == 'opaque', 'opaque data have a name: '//f%kind_of('/opaque'))
+   call f%dims('/opaque', dims, error)
+   call check(.not.error%failed() .and. size(dims) == 2, 'opaque data: their bytes a first dimension '//trim(error%message))
+   if (size(dims) == 2) call check(all(dims == [4_I8P, 2_I8P]), 'they are 4, 2')
+   call f%read('/opaque', bytes, error)
+   call check(.not.error%failed() .and. all(bytes(:,1) == [1_I1P, 2_I1P, 3_I1P, 4_I1P]) .and. &
+              all(bytes(:,2) == [-1_I1P, 0_I1P, 16_I1P, 32_I1P]), 'opaque data read as bytes '//trim(error%message))
+   d = f%dataset('/vectors', error)
+   call f%read(d, v(:,:,1), error, start=[1_I8P, 1_I8P, 1_I8P])
+   call check(error%code == HDF5_ERROR_UNSUPPORTED, 'arrays by parts through a handle: not yet: '//trim(error%message))
+   call f%close(error)
+   endsubroutine read_arrays
 
    subroutine write_complex(filename)
    !< Complex numbers written, read back.

@@ -10,7 +10,7 @@ checks that each has exactly one row here:
 python3 scripts/check_api_map.py --hdf5 /path/to/hdf5 --vtkfortran /path/to/VTKFortran
 ```
 
-642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **170** have a call today, **138** come with a step, **334** have none.
+642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **174** have a call today, **132** come with a step, **336** have none.
 
 ## How HDFor's calls are shaped
 
@@ -659,20 +659,20 @@ The kind of the Fortran argument is the type.
 | `h5tget_member_name_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
 | `h5tget_member_offset_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
 | `h5tget_member_index_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
-| `h5tget_array_dims_f` | `f%read(path, x)` | step 3.3 | an array element is one more dimension of `x` |
-| `h5tget_array_ndims_f` | `f%read(path, x)` | step 3.3 | an array element is one more dimension of `x` |
-| `h5tget_super_f` | `f%read(path, x)` | step 3.3 | an array element is one more dimension of `x` |
+| `h5tget_array_dims_f` | `f%read(path, x)`, `f%dims(path)` | today | an array element is more dimensions of `x`, the first ones |
+| `h5tget_array_ndims_f` | `f%read(path, x)`, `f%dims(path)` | today | an array element is more dimensions of `x`, the first ones |
+| `h5tget_super_f` | `f%read(path, x)`, `f%dims(path)` | today | an array element is more dimensions of `x`, the first ones |
 | `h5tget_member_type_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
 | `h5tcreate_f` | — | none | the kind of the Fortran argument is the type; `f%kind_of(path)` says what an object holds |
 | `h5tinsert_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
 | `h5tpack_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |
-| `h5tarray_create_f` | `f%read(path, x)` | step 3.3 | an array element is one more dimension of `x` |
+| `h5tarray_create_f` | `f%read(path, x)`, `f%dims(path)` | today | an array element is more dimensions of `x`, the first ones |
 | `h5tenum_create_f` | `f%read(path, i)`, `f%enumeration(path, names, values)` | today | enumerations read as their integers, names and values apart; written: logicals as h5py's booleans |
 | `h5tenum_nameof_f` | `f%read(path, i)`, `f%enumeration(path, names, values)` | today | enumerations read as their integers, names and values apart; written: logicals as h5py's booleans |
 | `h5tenum_valueof_f` | `f%read(path, i)`, `f%enumeration(path, names, values)` | today | enumerations read as their integers, names and values apart; written: logicals as h5py's booleans |
 | `h5tget_member_value_f` | `f%read(path, i)`, `f%enumeration(path, names, values)` | today | enumerations read as their integers, names and values apart; written: logicals as h5py's booleans |
-| `h5tset_tag_f` | `f%read(path, bytes)` | step 3.3 | opaque data as bytes, its tag as text |
-| `h5tget_tag_f` | `f%read(path, bytes)` | step 3.3 | opaque data as bytes, its tag as text |
+| `h5tset_tag_f` | — | none | HDFor writes no opaque data: bytes are integers of 1 byte |
+| `h5tget_tag_f` | `f%read(path, bytes)` | none | opaque data are read as bytes, a first dimension of their size; their tag is not read |
 | `h5tvlen_create_f` | `type(hdf5_ragged)` | step 3.5 |  |
 | `h5tis_variable_str_f` | `f%write(path, text, variable=.true.)` | today | variable-length text written and read |
 | `h5tget_member_class_f` | `f%read(path, x, member=name)`, `f%members(path)` | step 3.4 | compound types by member (D7) |

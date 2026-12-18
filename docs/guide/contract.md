@@ -72,10 +72,11 @@ A group of at most 8 links is written with the links in its header; a larger one
 | `datatype 1 enumeration`, `datatype 2 enumeration`, `datatype 3 enumeration`, `datatype 4 enumeration` | IV.A.2.d | as the integers of its base; names and values by `enumeration` | version 1, logicals as h5py's booleans |
 | `datatype 1 variable-length`, `datatype 3 variable-length`, `datatype 4 variable-length` | IV.A.2.d | text, ASCII or UTF-8, from the global heap (III.E); sequences refused | version 1, text, with `variable=.true.` |
 | `datatype 1 reference`, `datatype 3 reference`, `datatype 4 reference` | IV.A.2.d | refused | no |
-| `datatype 2 array`, `datatype 3 array`, `datatype 4 array` | IV.A.2.d | refused | no |
+| `datatype 2 array`, `datatype 3 array`, `datatype 4 array` | IV.A.2.d | as numbers of its base, more dimensions, nested too | no |
 | `datatype 1 bitfield` | IV.A.2.d | of 1, 2, 4 and 8 bytes, as unsigned integers, either byte order | no |
 | `datatype 5 complex` | IV.A.2.d | of reals of 4, 8 and 16 bytes | no |
-| `datatype 1 opaque`, `datatype 1 time` | IV.A.2.d | refused | no |
+| `datatype 1 opaque` | IV.A.2.d | as bytes, a first dimension of their size; its tag not read | no |
+| `datatype 1 time` | IV.A.2.d | refused | no |
 
 Unsigned integers have no Fortran kind of their own: they are read into a wider one (`uint64` into `I8P`, a value above
 `huge(1_I8P)` an error). Reals of 2 bytes are read into `R4P` or `R8P`; those of 16 bytes into `real(R16P)` where the compiler

@@ -83,6 +83,12 @@ complex(R8P) :: modes(64)
 call f%read('/spectrum/modes', modes, error)                ! NumPy's complex128, or complex64 widened
 ```
 
+An element of the array class is read as numbers of its base, its dimensions the first ones of the variable, the fastest
+first: a dataset of four arrays of 2 by 3 reals (h5py and h5dump say `(4)` of `[2][3]`) is read into `real(R8P) ::
+x(3,2,4)`, and `dims` says so. Arrays of arrays and arrays in attributes read alike. Opaque data (NumPy's `void`; `kind_of`
+says `opaque`) are read as bytes, `integer(I1P)`, the size of an element the first dimension. They are read whole, not by
+parts through a handle.
+
 An enumeration is read as the integers of its base, and `kind_of` names that base. Its members, their names and values in
 the order of the file, come from `enumeration`. h5py's booleans are an enumeration of 1-byte integers, `FALSE` 0 and `TRUE`
 1: they read into integers, or into `logical`, as any integers do (0 is false, any other value true). A bitfield of 1, 2, 4

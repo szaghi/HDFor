@@ -1,14 +1,14 @@
-!< HDFor cookbook: a file written by h5py, with what HDFor reads and what it does not.
+!< HDFor cookbook: a file written by h5py, and how HDFor reads what Fortran has not: unsigned integers, booleans.
 program c_from_python
-use hdfor, only : hdf5_error, hdf5_file
-use penf, only : I4P, R8P
+use hdfor, only : hdf5_file
+use penf, only : I4P, I8P, R8P
 implicit none
 type(hdf5_file)           :: file             !< The file.
-type(hdf5_error)          :: error            !< The error.
 character(:), allocatable :: names(:)         !< What it holds.
 real(R8P), allocatable    :: temperature(:,:) !< A field.
 character(32)             :: text             !< A text.
-integer(I4P), allocatable :: counts(:)        !< Integers.
+integer(I8P), allocatable :: counts(:)        !< Unsigned integers, read into a wider kind.
+logical, allocatable      :: mask(:)          !< Booleans.
 integer(I4P)              :: i                !< Counter.
 
 call file%open('from_python.h5')
@@ -22,7 +22,9 @@ call file%read('temperature', text, attribute='unit')
 print '(A)', 'unit: '//trim(text)
 call file%read('temperature', text, attribute='note')
 print '(A)', 'note: '//trim(text)
-call file%read_allocatable('count', counts, error)
-print '(A)', 'count: '//trim(error%message)
+call file%read_allocatable('count', counts)   ! uint32 in the file: widened into I8P
+print '(A,*(1X,I0))', 'count:', counts
+call file%read_allocatable('mask', mask)      ! NumPy's bool: an enumeration, read into logicals
+print '(A,*(1X,L1))', 'mask:', mask
 call file%close
 endprogram c_from_python
