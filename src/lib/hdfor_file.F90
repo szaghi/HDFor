@@ -281,7 +281,8 @@ type :: hdf5_file
                  append_I1P_4D, &
                  append_I1P_5D, &
                  append_I1P_6D, &
-                 append_I1P_7D !< Append to a dataset that grows, along its last dimension.
+                 append_I1P_7D, &
+                 append_text_1D !< Append to a dataset that grows, along its last dimension.
       generic :: write => &
                  write_box_R8P_0D, &
                  write_box_R8P_1D, &
@@ -671,6 +672,7 @@ type :: hdf5_file
       procedure, pass(self), private :: append_I1P_5D !< Append, kind I1P, rank 5.
       procedure, pass(self), private :: append_I1P_6D !< Append, kind I1P, rank 6.
       procedure, pass(self), private :: append_I1P_7D !< Append, kind I1P, rank 7.
+      procedure, pass(self), private :: append_text_1D !< Append, text of variable length, rank 1.
 endtype hdf5_file
 contains
    subroutine open(self, filename, error, action)
@@ -748,7 +750,7 @@ contains
    call conclude(failure, error)
    endsubroutine create
 
-   subroutine declare(self, path, mold, dims, error, owner, compression, max_dims, unsigned, shared, chunk_dims)
+   subroutine declare(self, path, mold, dims, error, owner, compression, max_dims, unsigned, shared, chunk_dims, variable)
    !< Add a dataset whose data are written later by `write`, by the rank `owner` (0 by default). Its kind is that of `mold`, its
    !< dimensions `dims`, the fastest first. In a file written by several ranks every rank declares every dataset, in the same
    !< order and with the same arguments; then the owner alone writes the data, when it likes, and no copy of them is kept.
@@ -766,6 +768,8 @@ contains
    logical,          intent(in),  optional :: shared      !< Every rank writes its part, through the handle, together; no owner.
    integer(I8P),     intent(in),  optional :: chunk_dims(:) !< The dimensions of a chunk, the fastest first: those before one
                                                           !< whole, that one divided, those after it of one element.
+   logical,          intent(in),  optional :: variable    !< Text of variable length (`mold` a text of any length): with
+                                                          !< `max_dims`, of rank 1, it grows by `append`.
    type(hdf5_error)                        :: failure     !< The error, local var.
    type(element_type)                      :: element     !< What an element is.
    integer(I4P)                            :: owner_      !< The rank that writes its data, local var.
@@ -794,6 +798,12 @@ contains
       type is(character(*))
          element%name = 'text'
          element%n = max(1_I8P, len(mold, kind=I8P)) ! HDF5 has no text of no characters
+         if (present(variable)) element%is_variable = variable
+         if (element%is_variable) then
+            element%n = 16_I8P ! its length, the address of its collection and its index
+            if (.not.present(max_dims) .or. size(dims) /= 1) call failure%set(HDF5_ERROR_UNSUPPORTED, trim(path)// &
+               ': text of variable length is declared to grow, of rank 1 (written whole by write, with variable=.true.)')
+         endif
          if (present(compression)) then
             if (compression > 0_I4P) call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': text is declared in one piece, '// &
                                                       'without compression')
@@ -1684,6 +1694,20 @@ contains
    endif
    call conclude(failure, error)
    endsubroutine dims
+
+   subroutine append_text_1D(self, d, x, error)
+   !< Append texts to a declared dataset of text of variable length that grows (`declare` with `variable=.true.` and `max_dims`),
+   !< each without its trailing blanks. In a file of one rank.
+   class(hdf5_file),   intent(inout)         :: self    !< The file.
+   type(hdf5_dataset), intent(in)            :: d       !< The dataset.
+   character(*),       intent(in)            :: x(:)    !< The texts.
+   type(hdf5_error),   intent(out), optional :: error   !< The error.
+   type(hdf5_error)                          :: failure !< The error, local var.
+
+   call check_handle(self, d, WRITING, 'text', failure)
+   if (.not.failure%failed()) call self%writer%append_texts(d%node, x, failure)
+   call conclude(failure, error)
+   endsubroutine append_text_1D
 
    subroutine chunk_dims(self, path, list, error)
    !< Return the dimensions of a chunk of a dataset, the fastest first; none for a dataset that is not in chunks.

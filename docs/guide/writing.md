@@ -39,11 +39,16 @@ Text is written with a fixed length, that of the Fortran variable, padded with b
 `variable=.true.` it is written of variable length, each text without its trailing blanks, in the global heap: h5py reads it
 as `str`, and so does every tool that reads Python's strings. `encoding='utf-8'` marks either kind as UTF-8 (the default is
 ASCII): the bytes are written as they are. Text of variable length is written whole, datasets and attributes of rank 0 and 1,
-without compression and not by several ranks.
+without compression and not by several ranks; or declared to grow (rank 1, `variable=.true.` and `max_dims`, any text as the
+model) and appended to, a few texts at a time, as VTKHDF's field data of a time series.
 
 ```fortran
 call f%write('/names', names, error, variable=.true., encoding='utf-8')   ! h5py: f['names'].asstr()[()] or str values
 call f%write('/', 'a run of the solver', error, attribute='title', variable=.true.)
+
+call f%declare('/FieldData/labels', ' ', [0_I8P], error, max_dims=[HDF5_UNLIMITED], variable=.true.)
+d = f%dataset('/FieldData/labels', error)
+call f%append(d, ['step one', 'step two'], error)
 ```
 
 ## Unsigned integers

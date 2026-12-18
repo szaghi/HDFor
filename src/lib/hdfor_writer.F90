@@ -127,6 +127,8 @@ type :: hdf5_writer
       procedure, pass(self) :: is_shared   !< Return true if a dataset is shared by the ranks.
       procedure, pass(self) :: commit      !< Agree with the other ranks, then write the metadata and the superblock.
       procedure, pass(self) :: declare     !< Add a dataset whose data are written later, by one rank.
+      procedure, pass(self) :: put_texts   !< Put texts of variable length in the global heap.
+      procedure, pass(self) :: append_texts !< Append texts of variable length to a dataset of them that grows.
       procedure, pass(self) :: extend      !< Make a dataset that grows larger: its last dimension.
       procedure, pass(self) :: find        !< Find an object.
       procedure, pass(self) :: finish      !< Write the metadata and the superblock.
@@ -1279,8 +1281,8 @@ contains
    grown = shape_
    if (present(most)) then
       k = shape_%rank
-      if (element%name == 'text') then
-         call error%set(HDF5_ERROR_ARGUMENT, trim(path)//': a text dataset does not grow')
+      if (element%name == 'text' .and. .not.element%is_variable) then
+         call error%set(HDF5_ERROR_ARGUMENT, trim(path)//': a text of fixed length does not grow (of variable length it does)')
       elseif (k < 1_I4P .or. size(most) /= k) then
          call error%set(HDF5_ERROR_ARGUMENT, trim(path)//': max_dims has '//text_of(size(most, kind=I8P))// &
                         ' entries for a dataset of rank '//text_of(int(k, I8P)))
@@ -2411,6 +2413,145 @@ contains
    endfunction bytes_for
 
    ! the data
+   subroutine put_texts(self, x, bytes, error)
+   !< Put texts of variable length in collections of the global heap after the end of the file, each without its trailing blanks;
+   !< return their elements, 16 bytes each, little-endian: its length, the address of its collection and its index there.
+   class(hdf5_writer),        intent(inout) :: self     !< The file.
+   character(*),              intent(in)    :: x(:)     !< The texts.
+   integer(I1P), allocatable, intent(out)   :: bytes(:) !< Their elements.
+   type(hdf5_error),          intent(inout) :: error    !< The error.
+   integer(I8P), parameter :: OBJECTS_MAX = 65535_I8P !< Most objects of a collection: their index has 2 bytes.
+   type(byte_writer)       :: heap   !< A collection.
+   integer(I8P)            :: n      !< Bytes of a text.
+   integer(I8P)            :: used   !< Bytes of a collection taken by its objects.
+   integer(I8P)            :: total  !< Bytes of the collection.
+   integer(I8P)            :: at     !< Its address.
+   integer(I8P)            :: last   !< The last text of the collection.
+   integer(I8P)            :: m      !< Texts.
+   integer(I8P)            :: i, j, k !< Counters.
+
+   m = size(x, kind=I8P)
+   allocate(bytes(16_I8P*m))
+   j = 1_I8P
+   do while (j <= m)
+      used = 16_I8P
+      last = j - 1_I8P
+      do while (last < m .and. last - j + 1_I8P < OBJECTS_MAX)
+         last = last + 1_I8P
+         used = used + 16_I8P + (len_trim(x(last), kind=I8P) + 7_I8P) / 8_I8P * 8_I8P
+      enddo
+      total = max(4096_I8P, used + 16_I8P) ! room for the object of the free space
+      at = (self%n + 7_I8P) / 8_I8P * 8_I8P
+      heap%n = 0_I8P
+      call heap%put_text('GCOL')
+      call heap%put(1_I8P, 1)
+      call heap%put(0_I8P, 3)
+      call heap%put(total, 8)
+      do k = j, last
+         n = len_trim(x(k), kind=I8P)
+         call heap%put(k - j + 1_I8P, 2) ! its index, from 1
+         call heap%put(0_I8P, 2)          ! references: none, as the library writes them
+         call heap%put(0_I8P, 4)
+         call heap%put(n, 8)
+         do i = 1_I8P, n
+            call heap%put(int(iand(ichar(x(k)(i:i)), 255), I8P), 1)
+         enddo
+         call heap%pad(heap%n + mod(8_I8P - mod(n, 8_I8P), 8_I8P))
+         bytes((k-1)*16+1:(k-1)*16+4) = transfer(int(n, I4P), bytes(1:4))
+         bytes((k-1)*16+5:(k-1)*16+12) = transfer(at, bytes(1:8))
+         bytes((k-1)*16+13:(k-1)*16+16) = transfer(int(k - j + 1_I8P, I4P), bytes(1:4))
+      enddo
+      call heap%put(0_I8P, 2)                ! the free space
+      call heap%put(0_I8P, 2)
+      call heap%put(0_I8P, 4)
+      call heap%put(total - used, 8)
+      call heap%pad(total)
+      call self%store%write_I1P(at, heap%b, total, error)
+      if (error%failed()) then
+         self%is_broken = .true.
+         return
+      endif
+      self%n = at + total
+      j = last + 1_I8P
+   enddo
+   if (.not.is_host_little()) then ! the elements are little-endian
+      do k = 1_I8P, m
+         bytes((k-1)*16+1:(k-1)*16+4) = bytes((k-1)*16+4:(k-1)*16+1:-1)
+         bytes((k-1)*16+5:(k-1)*16+12) = bytes((k-1)*16+12:(k-1)*16+5:-1)
+         bytes((k-1)*16+13:(k-1)*16+16) = bytes((k-1)*16+16:(k-1)*16+13:-1)
+      enddo
+   endif
+   endsubroutine put_texts
+
+   subroutine append_texts(self, i, x, error)
+   !< Append texts of variable length to a declared dataset of them that grows (rank 1): the texts in the global heap, their
+   !< elements in the chunks, as a box of numbers goes.
+   class(hdf5_writer), intent(inout) :: self      !< The file.
+   integer(I4P),       intent(in)    :: i         !< The dataset.
+   character(*),       intent(in)    :: x(:)      !< The texts.
+   type(hdf5_error),   intent(inout) :: error     !< The error.
+   integer(I1P), allocatable         :: bytes(:)  !< Their elements.
+   integer(I1P), allocatable         :: raw(:)    !< A chunk complete.
+   integer(I1P), allocatable         :: packed(:) !< Room for it as it goes to the file.
+   integer(I8P)                      :: first     !< Elements before those appended.
+   integer(I8P)                      :: at        !< An element, from 0.
+   integer(I8P)                      :: long      !< Elements of a chunk.
+   integer(I8P)                      :: c, p, e   !< Its chunk, its place there; counter.
+
+   associate(node => self%nodes(i))
+      if (node%element%name /= 'text' .or. .not.node%element%is_variable .or. .not.node%grows .or. &
+          node%shape%rank /= 1_I4P) then
+         call error%set(HDF5_ERROR_KIND, node%name//' is not a dataset of text of variable length that grows (rank 1)')
+      elseif (self%store%ranks() > 1_I4P) then
+         call error%set(HDF5_ERROR_STATE, node%name//': text of variable length is not written in a file written by '// &
+                        'several ranks')
+      endif
+   endassociate
+   if (error%failed()) return
+   if (size(x) == 0) return
+   first = self%nodes(i)%shape%dims(1)
+   call self%put_texts(x, bytes, error)
+   if (error%failed()) return
+   call self%extend(i, [first + size(x, kind=I8P)], error)
+   if (error%failed()) return
+   self%nodes(i)%is_boxed = .true.
+   long = self%nodes(i)%plan%dims(1)
+   do e = 1_I8P, size(x, kind=I8P)
+      at = first + e - 1_I8P
+      c = at / long + 1_I8P
+      p = at - (c - 1_I8P) * long
+      associate(held => self%nodes(i)%held(c))
+         if (held%is_final) then
+            call error%set(HDF5_ERROR_EXISTS, 'texts of '//self%nodes(i)%name//' reach a chunk that is complete already')
+            self%is_broken = .true.
+            return
+         endif
+         if (.not.allocated(held%raw)) then
+            allocate(held%raw(long * 16_I8P), held%got(long))
+            held%raw = 0_I1P
+            held%got = 0_I1P
+            held%filled = 0_I8P
+            call self%chunk_need(i, c, held%need)
+         endif
+         held%raw(p*16_I8P+1_I8P:(p+1_I8P)*16_I8P) = bytes((e-1_I8P)*16_I8P+1_I8P:e*16_I8P)
+         held%is_dirty = .true.
+         if (held%got(p+1_I8P) == 0_I1P) then
+            held%got(p+1_I8P) = 1_I1P
+            held%filled = held%filled + 1_I8P
+         endif
+         if (held%filled == held%need) then ! complete: final
+            if (.not.allocated(packed)) allocate(packed(long * 16_I8P + 4_I8P))
+            call move_alloc(from=held%raw, to=raw)
+            deallocate(held%got)
+         endif
+      endassociate
+      if (allocated(raw)) then
+         call self%hold_chunk(i, c, raw, packed)
+         deallocate(raw)
+      endif
+   enddo
+   endsubroutine append_texts
+
    subroutine writer_write_text(self, path, shape_, x, error, attribute, compression, variable, encoding)
    !< Write a dataset, or an attribute, of text: fixed length, padded with blanks; or of variable length, each text without its
    !< trailing blanks in the global heap.
@@ -2512,15 +2653,6 @@ contains
       subroutine write_variable()
       !< Write text of variable length: the texts in collections of the global heap after the end of the file, then the
       !< elements, each its length, its collection and its object.
-      integer(I8P), parameter :: OBJECTS_MAX = 65535_I8P !< Most objects of a collection: their index has 2 bytes.
-      type(byte_writer)       :: heap   !< A collection.
-      integer(I8P)            :: n      !< Bytes of a text.
-      integer(I8P)            :: used   !< Bytes of a collection taken by its objects.
-      integer(I8P)            :: total  !< Bytes of the collection.
-      integer(I8P)            :: at     !< Its address.
-      integer(I8P)            :: last   !< The last text of the collection.
-      integer(I8P)            :: k      !< Counter.
-
       if (present(compression)) then
          if (compression > 0_I4P) then
             call error%set(HDF5_ERROR_ARGUMENT, trim(path)//': text of variable length is written without compression')
@@ -2538,56 +2670,8 @@ contains
          return
       endif
       element%n = 16_I8P ! its length, the address of its collection and its index
-      allocate(bytes(element%n*shape_%n))
-      j = 1_I8P
-      do while (j <= shape_%n)
-         used = 16_I8P
-         last = j - 1_I8P
-         do while (last < shape_%n .and. last - j + 1_I8P < OBJECTS_MAX)
-            last = last + 1_I8P
-            used = used + 16_I8P + (len_trim(x(last), kind=I8P) + 7_I8P) / 8_I8P * 8_I8P
-         enddo
-         total = max(4096_I8P, used + 16_I8P) ! room for the object of the free space
-         at = (self%n + 7_I8P) / 8_I8P * 8_I8P
-         heap%n = 0_I8P
-         call heap%put_text('GCOL')
-         call heap%put(1_I8P, 1)
-         call heap%put(0_I8P, 3)
-         call heap%put(total, 8)
-         do k = j, last
-            n = len_trim(x(k), kind=I8P)
-            call heap%put(k - j + 1_I8P, 2) ! its index, from 1
-            call heap%put(0_I8P, 2)          ! references: none, as the library writes them
-            call heap%put(0_I8P, 4)
-            call heap%put(n, 8)
-            do i = 1_I8P, n
-               call heap%put(int(iand(ichar(x(k)(i:i)), 255), I8P), 1)
-            enddo
-            call heap%pad(heap%n + mod(8_I8P - mod(n, 8_I8P), 8_I8P))
-            bytes((k-1)*16+1:(k-1)*16+4) = transfer(int(n, I4P), bytes(1:4))
-            bytes((k-1)*16+5:(k-1)*16+12) = transfer(at, bytes(1:8))
-            bytes((k-1)*16+13:(k-1)*16+16) = transfer(int(k - j + 1_I8P, I4P), bytes(1:4))
-         enddo
-         call heap%put(0_I8P, 2)                ! the free space
-         call heap%put(0_I8P, 2)
-         call heap%put(0_I8P, 4)
-         call heap%put(total - used, 8)
-         call heap%pad(total)
-         call self%store%write_I1P(at, heap%b, total, error)
-         if (error%failed()) then
-            self%is_broken = .true.
-            return
-         endif
-         self%n = at + total
-         j = last + 1_I8P
-      enddo
-      if (.not.is_host_little()) then ! the elements are little-endian
-         do k = 1_I8P, shape_%n
-            bytes((k-1)*16+1:(k-1)*16+4) = bytes((k-1)*16+4:(k-1)*16+1:-1)
-            bytes((k-1)*16+5:(k-1)*16+12) = bytes((k-1)*16+12:(k-1)*16+5:-1)
-            bytes((k-1)*16+13:(k-1)*16+16) = bytes((k-1)*16+16:(k-1)*16+13:-1)
-         enddo
-      endif
+      call self%put_texts(x(1:shape_%n), bytes, error)
+      if (error%failed()) return
       if (present(attribute)) then
          call self%add_attribute(path, attribute, element, shape_, bytes, error)
       else
