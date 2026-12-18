@@ -43,6 +43,7 @@ type, extends(byte_store) :: mpi_store
       procedure, pass(self) :: close     => mpi_close     !< Close the file, every rank.
       procedure, pass(self) :: flush     => mpi_flush     !< Hand every byte written to the file system, every rank.
       procedure, pass(self) :: flush_at_close => mpi_flush_at_close !< No sync: `close` follows, as in HDF5's MPI-IO driver.
+      procedure, pass(self) :: publish   => mpi_publish   !< No sync: MPI-IO's writes are in the system's hands already.
       procedure, pass(self) :: create    => mpi_create    !< Create an empty file, replacing an old one, every rank.
       procedure, pass(self) :: open      => mpi_open      !< Open a file that exists, to read it, every rank.
       procedure, pass(self) :: change    => mpi_change    !< Open a file that exists, to read and change it, every rank.
@@ -227,6 +228,15 @@ contains
 
    if (.not.self%is_open .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'the file is not open')
    endsubroutine mpi_flush_at_close
+
+   subroutine mpi_publish(self, error)
+   !< Check the file is open, and do not sync it: what MPI-IO writes is in the system's hands, readable by other programs, as
+   !< soon as the write returns; a sync would only make it durable, and costs as much as writing it again.
+   class(mpi_store), intent(inout) :: self  !< The store.
+   type(hdf5_error), intent(inout) :: error !< The error.
+
+   if (.not.self%is_open .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'the file is not open')
+   endsubroutine mpi_publish
 
    subroutine mpi_write_runs(self, position, length, bytes, error)
    !< Write runs of bytes, every rank its own, by one collective write (`MPI_File_write_all`): the runs are the view of the file of

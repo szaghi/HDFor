@@ -71,10 +71,34 @@ The first version took three times as long as the library: `close` asked MPI-IO 
 (`MPI_File_sync`), which the library does not do before closing a file. Not measured: more ranks than one machine has, a
 parallel file system.
 
+### A time series of a shared grid
+
+As VTKFortran writes in parallel: a grid of 64³ cells cut among 7 ranks along its last dimension, 5 fields, each a dataset
+that grows by a step, every rank appending its slab of every field at every step (`declare` with `shared=.true.` and
+`max_dims`, then `append` through the handle). Parallel HDF5 2.3.0 writes the same datasets with the same chunks (VTKFortran's,
+1 MiB: whole planes of a step), `h5dset_extent_f` and a collective hyperslab at each step, in the same program,
+`src/bench_mpi/hdfor_bench_series.F90`; with a flush after each step (`flush`, `h5fflush_f`) or only `close`. gfortran 16.2
+and Open MPI 5.0.11, medians of 21 repetitions, 2026-12-18; the times of HDFor, and how much it is slower (+) or faster (-)
+than the library.
+
+| Where | 84 MB, 8 steps | 671 MB, 64 steps | 2,517 MB, 240 steps |
+|---|---|---|---|
+| memory | 0.043 s, -26.0 % | 0.503 s, -32.1 % | 1.840 s, -30.8 % |
+| disk | 0.036 s, -22.9 % | 0.433 s, -35.5 % | 1.118 s, -28.6 % |
+| memory, a flush a step | 0.046 s, -17.2 % | 0.460 s, -30.2 % | 1.157 s, -20.6 % |
+| disk, a flush a step | 0.108 s, -10.5 % | 1.321 s, -8.3 % | 4.984 s, -13.0 % |
+
+Two changes came from it. A shared dataset that grows took the chunks of 64 kB of one that a single rank writes; its index,
+written again at each flush, then grew with the square of the steps: 276 MB of indexes for 240 steps, and +47 % on disk. It
+now takes 1 MB, as VTKFortran asks. And a flush synced the file twice, before and after the superblock; once, before it,
+keeps the superblock from leading to metadata not yet on the disk ([Parallel files](./parallel#flush-and-close)), and took
+the smallest series from +24 % to -10 %. Without `chunk_dims`, as VTKFortran gives them, HDFor chooses the same chunks.
+
 ## Do it again
 
 ```bash
 HDF5_ROOT=/opt/hdf5 bash scripts/bench.sh write                # gfortran; FAMILY=nvf for nvfortran
+HDF5_ROOT=/opt/hdf5 FLUSH=1 bash scripts/bench_series.sh       # the time series of a shared grid, a flush a step
 HDF5_ROOT=/opt/hdf5 bash scripts/bench.sh read
 CELLS=1 SIZES=20000 HDF5_ROOT=/opt/hdf5 bash scripts/bench.sh write
 bash scripts/bench_lookup.sh

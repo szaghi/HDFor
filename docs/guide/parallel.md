@@ -105,10 +105,12 @@ call f%close(error)                ! every rank: an error on every rank
 
 ## `flush` and `close`
 
-`flush` writes the metadata and the superblock, then asks MPI-IO to put every byte on the file system
-(`MPI_File_sync`): after it, the file is whole even if the program dies. `close` does the same but the sync, as the MPI-IO
-driver of the HDF5 library (`H5FD__mpio_flush`: it does not sync a file that is closed right after): the sync costs as
-much as writing the file again, and `MPI_File_close` follows.
+`flush` writes the metadata, asks MPI-IO to put every byte on the file system (`MPI_File_sync`), then writes the
+superblock: after it, the file is whole even if the program dies, and other programs read it. One sync a flush, before the
+superblock, keeps the order: the superblock never leads to metadata not yet on the disk; the superblock itself reaches the
+disk with the next sync, so a crash of the machine leaves the file whole, as at this flush or at the one before. `close` does
+the same without the sync, as the MPI-IO driver of the HDF5 library (`H5FD__mpio_flush`: it does not sync a file that is
+closed right after): the sync costs as much as writing the file again, and `MPI_File_close` follows.
 
 ## What is checked
 

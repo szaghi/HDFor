@@ -160,7 +160,7 @@ length known only at run time goes through a variable, `mold = repeat(' ', lengt
 length)` written in the call the length 1 (szaghi/HDFor#3). A dataset declared with `compression=` keeps its
 chunks, compressed, until `flush` or `close`; it must be written by then. A dataset declared and never written reads as zeros.
 
-HDFor chooses the chunks of a dataset (about 1 MB, 64 kB for one that grows); `chunk_dims=` asks for others, the fastest
+HDFor chooses the chunks of a dataset (about 1 MB; 64 kB for one of one rank that grows); `chunk_dims=` asks for others, the fastest
 first, as HDFor lays them out: the dimensions before one whole, that one divided, those after it of one element. Rows of
 points, as VTKHDF's `chunk_bytes` asks, are such chunks; another layout is refused (`HDF5_ERROR_UNSUPPORTED`). A dataset
 asked chunks goes in chunks, compressed or not; `chunk_dims(path, list)` reads them back, none for a dataset in one piece.
@@ -201,8 +201,8 @@ do step = 1, steps
 enddo
 ```
 
-A dataset that grows is in chunks, compressed with `compression=` or not, of about 64 kB: a chunk goes to the file as soon as
-its last element is written. `flush` writes also a copy of each chunk filled in part, with zeros where nothing is written yet,
+A dataset that grows is in chunks, compressed with `compression=` or not, of about 64 kB (1 MB if the ranks share it: it
+holds no chunk filled in part): a chunk goes to the file as soon as its last element is written. `flush` writes also a copy of each chunk filled in part, with zeros where nothing is written yet,
 and the index of the chunks again: after it the file is whole, as it was then, and the series goes on growing; the next copy
 of the chunk goes elsewhere, the file is never written over. Only the last dimension grows, and a text does not. In a file
 written by several ranks `extend` and `append` are called by every rank, with the same dimensions: they change the metadata;

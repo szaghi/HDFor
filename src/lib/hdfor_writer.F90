@@ -1946,8 +1946,22 @@ contains
    call s%put(self%nodes(1)%address, 8)  ! root group
    call s%put(lookup3(s%b, s%n), 4)
    call self%store%write_I1P(0_I8P, s%b, s%n, error)
-   call flush_store
+   ! the superblock handed to the system, readable; made durable by the next sync, as the library leaves it (one sync a flush,
+   ! the one above, which keeps the order: a crash of the machine leaves the file as at this flush or at the one before)
+   if (closes()) then
+      call flush_store
+   elseif (.not.error%failed()) then
+      call self%store%publish(error)
+   endif
    contains
+      function closes()
+      !< Return true if the file is closed right after.
+      logical :: closes !< It is.
+
+      closes = .false.
+      if (present(closing)) closes = closing
+      endfunction closes
+
       subroutine put_fixups
       !< Write, at each place that holds the address of an object, the address of its header.
       integer(I1P) :: b(8)    !< An address, little-endian.

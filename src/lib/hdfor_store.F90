@@ -42,6 +42,7 @@ type, abstract :: byte_store
       procedure, pass(self) :: agree         => store_agree         !< Fail on every rank if one has failed.
       procedure, pass(self) :: total_I8P     => store_total_I8P     !< Return the sums of numbers over the ranks.
       procedure, pass(self) :: flush_at_close => store_flush_at_close !< Flush, when the store is closed right after.
+      procedure, pass(self) :: publish       => store_publish       !< Hand the bytes to the system, readable, not made durable.
       procedure, pass(self) :: change        => store_change        !< Open a store that exists, to read and change it.
       procedure, pass(self) :: write_runs    => store_write_runs    !< Write runs of bytes, every rank its own, together.
 endtype byte_store
@@ -190,6 +191,15 @@ contains
    call error%set(HDF5_ERROR_UNSUPPORTED, 'this store does not open a file to change it: '//trim(filename))
    self%writer = self%writer ! nothing to do with the store: it stays as it is
    endsubroutine store_change
+
+   subroutine store_publish(self, error)
+   !< Hand the bytes written so far to the system, so that other programs read them: `flush`, unless a store's writes are in the
+   !< system's hands already and its `flush` would only make them durable (MPI-IO: `MPI_File_sync`).
+   class(byte_store), intent(inout) :: self  !< The store.
+   type(hdf5_error),  intent(inout) :: error !< The error.
+
+   call self%flush(error)
+   endsubroutine store_publish
 
    subroutine store_flush_at_close(self, error)
    !< Hand the bytes written so far to the system, when the store is closed right after: `flush`, unless a store skips what its
