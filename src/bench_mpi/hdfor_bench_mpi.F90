@@ -11,9 +11,15 @@ program hdfor_bench_mpi
 !< library has nothing alike. ORDER `in-turn`: HDFor writes each block as soon as it is declared, the ranks together after it (a
 !< barrier), in the order the library's collective creates impose on it; `all` (the default): every dataset declared first,
 !< then every owner writes its blocks at once. A second line gives the phases of the last write of each, the slowest rank:
-!< create, declare, write, close (the library's creates are in its writes, and HDFor's declarations when in turn).
+!< create, declare, write, close (the library's creates are in its writes, and HDFor's declarations when in turn; the ranks
+!< wait for each other at the end of the writes, so that the close is the close alone); a third,
+!< the medians of the same phases over the repetitions, and a fourth their minima: on NFS a stall of one rank's close, tens
+!< of seconds now and then, sets the medians at 256 ranks (szaghi/HDFor#4 5.4).
 !< With HDFOR_BENCH_FRESH=1 the library's file is deleted before it is created, as HDFor deletes its own (`create`): both start
-!< from no file; else the library truncates the file of the repetition before (`H5F_ACC_TRUNC_F`).
+!< from no file; else the library truncates the file of the repetition before (`H5F_ACC_TRUNC_F`). With HDFOR_BENCH_LIBRARY=0
+!< HDFor writes alone: the library's times are then 1 s, meaningless (at 256 ranks and 10^5 datasets on NFS, parallel HDF5
+!< 2.3 fails its creates: a checksum of its metadata read back wrong, szaghi/HDFor#4 5.4). With HDFOR_BENCH_SIZE_AT_CLOSE=0
+!< HDFor does not set the size of its file before closing it (`mpi_store(comm, size_at_close=.false.)`).
 !<
 !< A block is 5 datasets of CELLS^3 reals of 8 bytes (38 unless told), owned by one rank, in turn. Both write the same file in the
 !< same way: every rank creates every dataset (HDFor: `declare`; the library: `h5dcreate_f`, collective), the owner writes it
@@ -40,8 +46,12 @@ character(512)            :: hints = '-'    !< Hints, as given.
 integer                   :: gather = 0     !< Writes of a rank held up to these bytes, HDFor only.
 logical                   :: in_turn = .false. !< HDFor writes block after block, the ranks together.
 logical                   :: fresh = .false.   !< The library's file deleted before it is created, as HDFor's.
+logical                   :: with_library = .true. !< The library writes too.
+logical                   :: size_at_close = .true. !< HDFor sets the size of the file before it closes it.
 real(R8P)                 :: phase(4,2) = 0._R8P !< Times of the last write, the slowest rank: create, declare, write, close;
                                                   !< HDFor, the library (declare and write together for it).
+real(R8P), allocatable    :: phases(:,:,:)  !< The same, of each repetition.
+integer(I4P)              :: k              !< Counter.
 integer(I4P)              :: blocks         !< Blocks of a file.
 integer(I4P)              :: repetitions    !< Repetitions.
 integer(I4P)              :: r              !< Counter.
@@ -78,17 +88,23 @@ call get_command_argument(9, argument)
 in_turn = argument == 'in-turn'
 call get_environment_variable('HDFOR_BENCH_FRESH', argument)
 fresh = argument == '1'
+call get_environment_variable('HDFOR_BENCH_LIBRARY', argument)
+with_library = argument /= '0'
+call get_environment_variable('HDFOR_BENCH_SIZE_AT_CLOSE', argument)
+size_at_close = argument /= '0'
 info = MPI_INFO_NULL
 if (hints /= '-') call make_info(trim(hints))
-allocate(x(N,N,N,FIELDS,max(1, owned(me))), seconds(repetitions,2))
+allocate(x(N,N,N,FIELDS,max(1, owned(me))), seconds(repetitions,2), phases(4,2,repetitions))
 call random_number(x)
 call h5open_f(error)
 ! once, not timed: the first writer finds the memory of the page cache still to be allocated
-call library_write(directory//'/bench_mpi_library.h5')
+if (with_library) call library_write(directory//'/bench_mpi_library.h5')
 seconds(1,1) = timed(.true.)
+seconds(:,2) = 1._R8P ! the library, if it does not write: its times say nothing
 do r = 1, repetitions
    seconds(r,1) = timed(.true.)
-   seconds(r,2) = timed(.false.)
+   if (with_library) seconds(r,2) = timed(.false.)
+   call MPI_Allreduce(phase, phases(:,:,r), 8, MPI_DOUBLE_PRECISION, MPI_MAX, MPI_COMM_WORLD)
 enddo
 call h5close_f(error)
 megabytes = real(N, R8P)**3 * real(FIELDS * blocks, R8P) * 8.e-6_R8P
@@ -99,6 +115,10 @@ if (me == 0) print '(A,I0,A,F8.1,A,2F10.4,A,2F10.4,A,F7.1,A)', 'write, ', ranks,
 call MPI_Allreduce(MPI_IN_PLACE, phase, 8, MPI_DOUBLE_PRECISION, MPI_MAX, MPI_COMM_WORLD)
 if (me == 0) print '(A,4F9.4,A,4F9.4)', '  phases of the last write, the slowest rank (create, declare, write, close): HDFor', &
                    phase(:,1), '; library', phase(:,2)
+if (me == 0) print '(A,4F9.4,A,4F9.4)', '  phases, medians of the slowest rank (create, declare, write, close):     HDFor', &
+                   [(median(phases(k,1,:)), k=1, 4)], '; library', [(median(phases(k,2,:)), k=1, 4)]
+if (me == 0) print '(A,4F9.4,A,4F9.4)', '  phases, minima of the slowest rank (create, declare, write, close):      HDFor', &
+                   [(minval(phases(k,1,:)), k=1, 4)], '; library', [(minval(phases(k,2,:)), k=1, 4)]
 if (hints /= '-') call MPI_Info_free(info)
 call MPI_Finalize
 contains
@@ -171,7 +191,7 @@ contains
 
    t = MPI_Wtime()
    call f%create(filename, failure, store=mpi_store(MPI_COMM_WORLD%MPI_VAL, info=info%MPI_VAL, align=align, &
-                                                    threshold=threshold, gather=gather))
+                                                    threshold=threshold, gather=gather, size_at_close=size_at_close))
    if (in_turn) then
       phase(1,1) = MPI_Wtime() - t
       t = MPI_Wtime()
@@ -211,6 +231,7 @@ contains
          call f%write(name_of(b, v), x(:,:,:,v,k), failure)
       enddo
    enddo
+   call MPI_Barrier(MPI_COMM_WORLD) ! the ranks start the close together: it does not hold their waits for each other
    phase(3,1) = MPI_Wtime() - t
    t = MPI_Wtime()
    call f%close(failure)
@@ -250,6 +271,7 @@ contains
          call h5sclose_f(space, error)
       enddo
    enddo
+   call MPI_Barrier(MPI_COMM_WORLD) ! as HDFor's
    phase(3,2) = MPI_Wtime() - t
    t = MPI_Wtime()
    call h5fclose_f(file, error)

@@ -2031,26 +2031,26 @@ contains
    type(byte_writer)                 :: w     !< The metadata.
    type(byte_writer)                 :: s     !< The superblock.
    integer(I8P)                      :: base  !< Address of the metadata.
+   integer(I8P)                      :: bytes !< Bytes of the metadata.
+   integer(I8P), allocatable         :: laid(:) !< Their bytes and the address of every object, as rank 0 lays them out.
    integer(I4P)                      :: i     !< Counter.
 
    if (error%failed()) return
    base = (self%n + 7_I8P) / 8_I8P * 8_I8P
-   do i = self%nodes_number, 1_I4P, -1_I4P ! what a group holds comes before it
-      if (self%nodes(i)%link_kind == 1_I4P) cycle ! a soft link: no header, only a link in its group
-      if (self%nodes(i)%is_kept .and. .not.self%nodes(i)%is_changed) cycle ! there before, as it was: it stays where it is
-      if (self%nodes(i)%is_group) then
-         call put_group(self, i, w, base, error)
-      elseif (self%nodes(i)%is_kept .and. self%nodes(i)%is_declared) then ! there before, and grows
-         call put_grown(self%nodes(i), w, base)
-      elseif (self%nodes(i)%is_kept) then
-         call put_header(self%nodes(i), self%nodes(i)%kept, w, base)
-      else
-         call put_dataset(self%nodes(i), w, base)
-      endif
-      if (error%failed()) exit
-   enddo
-   if (.not.error%failed() .and. w%n > 0_I8P) call self%store%write_I1P(base, w%b, w%n, error) ! none if nothing changed
-   if (w%n > 0_I8P) self%n = base + w%n ! nothing written: the end of the file stays where it is
+   if (self%store%ranks() == 1_I4P .or. self%store%rank() == 0_I4P) call lay_out ! rank 0 alone, if several: the others
+   if (self%store%ranks() > 1_I4P) then                                          ! need only where the objects are
+      allocate(laid(self%nodes_number+1))
+      laid(1) = w%n
+      laid(2:) = self%nodes(1:self%nodes_number)%address
+      call self%store%broadcast_I8P(laid)
+      do i = 1_I4P, self%nodes_number
+         self%nodes(i)%address = laid(i+1_I4P)
+      enddo
+      bytes = laid(1)
+   else
+      bytes = w%n
+   endif
+   if (bytes > 0_I8P) self%n = base + bytes ! nothing written: the end of the file stays where it is
    if (.not.error%failed()) call put_fixups ! the addresses of the objects that references point to, now that they are placed
    ! the superblock must never be there without what it leads to: every rank knows that the metadata are written, then that
    ! they reached the file, before it is written; a rank that stopped alone would leave the others waiting in the sync
@@ -2078,6 +2078,28 @@ contains
       call self%store%publish(error)
    endif
    contains
+      subroutine lay_out
+      !< Lay the metadata out after the data, and write it: every header gets its address. In a file of several ranks rank 0
+      !< does it alone (it alone writes them), and gives the addresses to the others: 16 ranks of a machine laying out the same
+      !< metadata at once closed 10^5 datasets 7 times slower than one rank (szaghi/HDFor#4 5.4).
+
+      do i = self%nodes_number, 1_I4P, -1_I4P ! what a group holds comes before it
+         if (self%nodes(i)%link_kind == 1_I4P) cycle ! a soft link: no header, only a link in its group
+         if (self%nodes(i)%is_kept .and. .not.self%nodes(i)%is_changed) cycle ! there before, as it was: it stays where it is
+         if (self%nodes(i)%is_group) then
+            call put_group(self, i, w, base, error)
+         elseif (self%nodes(i)%is_kept .and. self%nodes(i)%is_declared) then ! there before, and grows
+            call put_grown(self%nodes(i), w, base)
+         elseif (self%nodes(i)%is_kept) then
+            call put_header(self%nodes(i), self%nodes(i)%kept, w, base)
+         else
+            call put_dataset(self%nodes(i), w, base)
+         endif
+         if (error%failed()) exit
+      enddo
+      if (.not.error%failed() .and. w%n > 0_I8P) call self%store%write_I1P(base, w%b, w%n, error) ! none if nothing changed
+      endsubroutine lay_out
+
       function closes()
       !< Return true if the file is closed right after.
       logical :: closes !< It is.

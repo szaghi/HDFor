@@ -34,7 +34,7 @@ call f%close(error)                                         ! every rank
   time goes as a variable: `mold = repeat(' ', length)`, then `declare(..., mold, ...)`; `repeat(' ', length)` given
   directly arrives with length 1, and the writes that follow are refused (szaghi/HDFor#3).
 - **`create`, `flush` and `close` are collective**: every rank calls them. There the ranks agree first.
-- **Rank 0 writes the metadata**, at `flush` and `close`.
+- **Rank 0 lays out and writes the metadata**, at `flush` and `close`, and gives every rank where each object went.
 
 ## Shared datasets
 

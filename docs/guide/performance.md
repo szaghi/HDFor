@@ -142,6 +142,40 @@ files on a local disk. On one node both take as long (+0.5 %, 32 ranks, before);
 with one rank on each of two nodes HDFor was already faster (-66 %). Both writers see a rare stall of one rank's close
 there, 15 to 127 s, outside the medians.
 
+### Metadata at scale
+
+The metadata of many datasets: 400 datasets a rank (80 blocks of 5), on 4 nodes of medooza, 32 ranks (8 a node, 12,800
+datasets) and 256 (64 a node, 102,400 datasets), NFS 4, HDFor alone: parallel HDF5 2.3 failed there, its creates refused
+with "incorrect metadata checksum after all read attempts" in the B-tree of the names of a group (job 1374614), metadata
+read back stale through NFS. The ranks wait for each other before `close` (a barrier in the bench), so that `close` is the
+close alone.
+
+Every rank used to lay out the whole metadata at `close`, though rank 0 alone writes it: 64 ranks of a node doing the same
+work at once. Now rank 0 lays it out alone and sends every rank the address of each object (102,401 numbers at 102,400
+datasets). On one machine, 102,400 datasets of 8 bytes: `close` took 0.083 s with 1 rank, 0.160 s with 8 and 0.609 s
+with 16 (its 16 threads); with rank 0 alone, 16 ranks take 0.180 s against 0.247 s before (both with the barrier).
+
+On medooza, 102,400 datasets of 8 bytes at 256 ranks against 12,800 at 32, `close` of the slowest rank in seconds, 11
+repetitions (jobs 1374721 and 1374833, 2026-12-19):
+
+| | 32 ranks, median | 32, least | 256, median | 256, least | 256 against 32, least |
+|---|---|---|---|---|---|
+| every rank lays out | 0.094 | 0.088 | 58.2 | 1.63 | x18.5 |
+| rank 0 alone | 0.095 | 0.088 | 2.1 | 1.56 | x17.7 |
+
+The layout was not what grows: one rank closes 102,400 datasets in 0.083 s, layout included. What grows is Open MPI setting the
+size of the file before the close (`MPI_File_set_size`, an `ftruncate` on every rank, each a call to the NFS server): its
+slowest rank waits 0.85 to 1.2 s there at 256 ranks, 0.03 s at 32 (the system calls traced, job 1374697). Without it the
+ranks' closes send their pages one after the other, slower still
+([szaghi/HDFor#5](https://github.com/szaghi/HDFor/issues/5)). The goal of the plan, a `close` that grows less than 8
+times from 32 ranks to 256 with the datasets, is not met on medooza's NFS.
+
+On NFS one rank's `close` stalls now and then: its POSIX `close()` waits for the server 15 to 266 s, at 32 ranks and at 256,
+with the size of the file set before closing it or not, with 0.8 MB of data or 419 MB (jobs 1374668, 1374697, 1374721);
+the other ranks' take 0.0001 s. At 256 ranks it hit 3 runs of 5: the medians there are the stalls', and the minima the
+writer's. With data, `close` is what NFS takes to receive it: at 256 ranks and 419 MB in 102,400 pieces of 4 kB, 1.3 s at
+the least, 30 s and more at the median.
+
 ## Do it again
 
 ```bash

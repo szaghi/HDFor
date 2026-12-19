@@ -109,6 +109,7 @@ type, extends(byte_store) :: mpi_store
       procedure, pass(self) :: note_reads  => mpi_note_reads  !< Start, or stop, noting the runs this rank reads.
       procedure, pass(self) :: share_reads => mpi_share_reads !< Give every rank the runs rank 0 noted, read from memory after.
       procedure, pass(self) :: least_I8P => mpi_least_I8P !< Return the least of numbers over the ranks.
+      procedure, pass(self) :: broadcast_I8P => mpi_broadcast_I8P !< Give every rank the numbers of rank 0.
       procedure, pass(self) :: exchange  => mpi_exchange  !< Send bytes to each rank, receive those sent to this one.
       procedure, pass(self) :: read_I1P  => mpi_read_I1P  !< Read numbers, kind I1P.
       procedure, pass(self) :: read_I2P  => mpi_read_I2P  !< Read numbers, kind I2P.
@@ -204,6 +205,15 @@ contains
 
    call MPI_Allreduce(x, least, size(x), MPI_INTEGER8, MPI_MIN, self%comm)
    endfunction mpi_least_I8P
+
+   subroutine mpi_broadcast_I8P(self, x)
+   !< Give every rank the numbers of rank 0, in place (`MPI_Bcast`). Every rank calls it, with as many numbers.
+   class(mpi_store), intent(inout) :: self   !< The store.
+   integer(I8P),     intent(inout) :: x(:)   !< The numbers: rank 0's, given; the others', received.
+   integer                         :: ierror !< Status of an MPI call.
+
+   call MPI_Bcast(x, size(x), MPI_INTEGER8, 0, self%comm, ierror)
+   endsubroutine mpi_broadcast_I8P
 
    subroutine mpi_exchange(self, counts, bytes, received, error)
    !< Send to each rank its bytes, and receive those every rank sends to this one (`MPI_Alltoallv`): `bytes` holds those of rank

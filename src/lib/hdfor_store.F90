@@ -49,6 +49,7 @@ type, abstract :: byte_store
       procedure, pass(self) :: note_reads    => store_note_reads    !< Start, or stop, noting the bytes this rank reads.
       procedure, pass(self) :: share_reads   => store_share_reads   !< Give every rank the bytes rank 0 noted, to read them so.
       procedure, pass(self) :: least_I8P     => store_least_I8P     !< Return the least of numbers over the ranks.
+      procedure, pass(self) :: broadcast_I8P => store_broadcast_I8P !< Give every rank the numbers of rank 0.
       procedure, pass(self) :: exchange      => store_exchange      !< Send bytes to each rank, receive those sent to this one.
 endtype byte_store
 
@@ -197,6 +198,15 @@ contains
    least = x
    self%writer = self%writer ! nothing to do with the store: it stays as it is
    endfunction store_least_I8P
+
+   subroutine store_broadcast_I8P(self, x)
+   !< Give every rank the numbers of rank 0, in place. Every rank calls it. One process: they are its own.
+   class(byte_store), intent(inout) :: self !< The store.
+   integer(I8P),      intent(inout) :: x(:) !< The numbers: rank 0's, given; the others', received.
+
+   if (size(x) < 0) x = 0_I8P ! nothing to do with the numbers: they stay as they are
+   self%writer = self%writer ! nothing to do with the store: it stays as it is
+   endsubroutine store_broadcast_I8P
 
    subroutine store_exchange(self, counts, bytes, received, error)
    !< Send to each rank its bytes, and receive those every rank sends to this one: `bytes` holds those of rank 0, then of rank 1,
