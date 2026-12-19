@@ -108,6 +108,8 @@ type, extends(byte_store) :: mpi_store
       procedure, pass(self) :: place     => mpi_place     !< Return where data go: aligned, if asked.
       procedure, pass(self) :: note_reads  => mpi_note_reads  !< Start, or stop, noting the runs this rank reads.
       procedure, pass(self) :: share_reads => mpi_share_reads !< Give every rank the runs rank 0 noted, read from memory after.
+      procedure, pass(self) :: least_I8P => mpi_least_I8P !< Return the least of numbers over the ranks.
+      procedure, pass(self) :: exchange  => mpi_exchange  !< Send bytes to each rank, receive those sent to this one.
       procedure, pass(self) :: read_I1P  => mpi_read_I1P  !< Read numbers, kind I1P.
       procedure, pass(self) :: read_I2P  => mpi_read_I2P  !< Read numbers, kind I2P.
       procedure, pass(self) :: read_I4P  => mpi_read_I4P  !< Read numbers, kind I4P.
@@ -193,6 +195,58 @@ contains
 
    call MPI_Allreduce(x, total, size(x), MPI_INTEGER8, MPI_SUM, self%comm)
    endfunction mpi_total_I8P
+
+   function mpi_least_I8P(self, x) result(least)
+   !< Return the least of numbers over the ranks, each its own. Every rank calls it.
+   class(mpi_store), intent(inout) :: self           !< The store.
+   integer(I8P),     intent(in)    :: x(:)           !< The numbers of this rank.
+   integer(I8P)                    :: least(size(x)) !< The least of each.
+
+   call MPI_Allreduce(x, least, size(x), MPI_INTEGER8, MPI_MIN, self%comm)
+   endfunction mpi_least_I8P
+
+   subroutine mpi_exchange(self, counts, bytes, received, error)
+   !< Send to each rank its bytes, and receive those every rank sends to this one (`MPI_Alltoallv`): `bytes` holds those of rank
+   !< 0, then of rank 1, and so on, `counts(r)` of rank r; `received` those of rank 0, of rank 1, ... Every rank calls it. What a
+   !< rank sends, and what it receives, must stay below 2**31 bytes (the counts of MPI are default integers): else nothing is
+   !< sent, and every rank has the error.
+   class(mpi_store),          intent(inout) :: self        !< The store.
+   integer(I8P),              intent(in)    :: counts(0:)  !< Bytes for each rank, from 0.
+   integer(I1P),              intent(in)    :: bytes(:)    !< The bytes, for rank 0 first.
+   integer(I1P), allocatable, intent(out)   :: received(:) !< The bytes received, from rank 0 first.
+   type(hdf5_error),          intent(inout) :: error       !< The error.
+   integer(I8P)                    :: incoming(0:self%size_-1) !< Bytes from each rank.
+   integer                         :: sent(0:self%size_-1)     !< Bytes to each rank, default integers.
+   integer                         :: got(0:self%size_-1)      !< Bytes from each rank, default integers.
+   integer                         :: sent_at(0:self%size_-1)  !< Where those to each rank start.
+   integer                         :: got_at(0:self%size_-1)   !< Where those from each rank start.
+   integer                         :: too_many !< 1 if a rank sends or receives too many bytes; then over the ranks.
+   integer                         :: ierror   !< Status of an MPI call.
+   integer                         :: r        !< Counter.
+
+   call MPI_Alltoall(counts, 1, MPI_INTEGER8, incoming, 1, MPI_INTEGER8, self%comm, ierror)
+   too_many = 0
+   if (sum(counts) >= 2147483647_I8P .or. sum(incoming) >= 2147483647_I8P .or. size(counts) /= self%size_) too_many = 1
+   call MPI_Allreduce(MPI_IN_PLACE, too_many, 1, MPI_INTEGER, MPI_MAX, self%comm, ierror)
+   if (too_many > 0) then
+      if (.not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot gather the chunks of '//self%filename// &
+                                              ': a rank sends or receives 2**31 bytes or more')
+      allocate(received(0))
+      return
+   endif
+   sent = int(counts)
+   got = int(incoming)
+   sent_at(0) = 0
+   got_at(0) = 0
+   do r = 1, self%size_ - 1
+      sent_at(r) = sent_at(r-1) + sent(r-1)
+      got_at(r) = got_at(r-1) + got(r-1)
+   enddo
+   allocate(received(sum(incoming)))
+   call MPI_Alltoallv(bytes, sent, sent_at, MPI_BYTE, received, got, got_at, MPI_BYTE, self%comm, ierror)
+   if (ierror /= MPI_SUCCESS .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot gather the chunks of '// &
+                                                                      self%filename)
+   endsubroutine mpi_exchange
 
    subroutine mpi_create(self, filename, error)
    !< Create an empty file, replacing an old one. Every rank calls it.
@@ -351,19 +405,21 @@ contains
    integer(MPI_ADDRESS_KIND), allocatable :: places(:) !< Where each goes.
    integer(I8P)                    :: total       !< Bytes of the runs.
    integer                         :: ierror      !< Status of an MPI call.
-   integer                         :: failed      !< 1 if this rank cannot write its runs, the sum over the ranks after.
+   integer(I8P)                    :: failed(2)   !< 1 if this rank cannot write its runs, and its bytes; their sums after.
    integer                         :: n           !< Runs.
 
    call put_out(self, error) ! the independent writes held go before the collective one
    n = size(position)
    total = sum(length)
-   failed = 0
-   if (total >= 2147483647_I8P) failed = 1 ! the count of the write is a default integer
+   failed = [0_I8P, total]
+   if (total >= 2147483647_I8P) failed(1) = 1_I8P ! the count of the write is a default integer
    if (n > 0) then
-      if (any(length < 0_I8P) .or. any(position(2:n) < position(1:n-1) + length(1:n-1))) failed = 1
+      if (any(length < 0_I8P) .or. any(position(2:n) < position(1:n-1) + length(1:n-1))) failed(1) = 1_I8P
    endif
-   call MPI_Allreduce(MPI_IN_PLACE, failed, 1, MPI_INTEGER, MPI_SUM, self%comm, ierror)
-   if (failed > 0) then ! no rank writes: the write is collective, and the view of every rank must be sound
+   call MPI_Allreduce(MPI_IN_PLACE, failed, 2, MPI_INTEGER8, MPI_SUM, self%comm, ierror)
+   if (failed(2) == 0_I8P .and. failed(1) == 0_I8P) return ! no rank has a byte: no write (Open MPI's OMPIO divides by
+                                                            ! the bytes of all, a trap with the floating-point checks on)
+   if (failed(1) > 0_I8P) then ! no rank writes: the write is collective, and the view of every rank must be sound
       if (.not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot write the runs of '//self%filename// &
                                               ': a rank has more than 2**31 bytes, or runs that are not in order')
       return

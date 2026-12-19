@@ -198,6 +198,7 @@ contains
    self%nodes(1)%attribute_names = achar(0)
    self%n = SUPERBLOCK
    self%is_broken = .false.
+   self%is_abandoned = .false. ! a file given up before, by the same object, is not this one
    self%mark = 0_I8P
    endsubroutine start
 
@@ -385,7 +386,7 @@ contains
    enddo
    if (shared .and. level > 0_I4P) then
       call error%set(HDF5_ERROR_UNSUPPORTED, self%nodes(i)%name//' is compressed: in a file of several ranks it is shared, '// &
-                     'and a shared dataset is not compressed yet')
+                     'and a shared dataset that grows is not compressed')
       return
    endif
    associate(node => self%nodes(i))
@@ -1328,9 +1329,9 @@ contains
       endif
    endif
    call check_compression(compression, .false., error)
-   if (.not.error%failed() .and. owner == SHARED_OWNER .and. present(compression)) then
-      if (compression > 0_I4P) call error%set(HDF5_ERROR_UNSUPPORTED, trim(path)//': a shared dataset is not compressed '// &
-                                              'yet: its chunks are written by several ranks')
+   if (.not.error%failed() .and. owner == SHARED_OWNER .and. present(compression) .and. grown%has_most) then
+      if (compression > 0_I4P) call error%set(HDF5_ERROR_UNSUPPORTED, trim(path)//': a shared dataset that grows is not '// &
+                                              'compressed: the chunks its ranks fill in part move at every flush')
    endif
    if (.not.error%failed() .and. owner /= SHARED_OWNER .and. (owner < 0_I4P .or. owner >= self%store%ranks())) &
       call error%set(HDF5_ERROR_ARGUMENT, 'the owner of '//trim(path)//' is rank '//text_of(int(owner, I8P))// &
@@ -1351,9 +1352,9 @@ contains
       self%nodes(i)%plan = plan
       self%nodes(i)%level = level
       self%nodes(i)%grows = grown%has_most
-      if (owner == SHARED_OWNER) then ! every rank writes its part where the chunks are: they are placed now, the same on all
-         call place_chunks(self, i, 1_I8P)
-      else
+      if (owner == SHARED_OWNER .and. level == 0_I4P) then ! every rank writes its part where the chunks are: they are placed
+         call place_chunks(self, i, 1_I8P)                    ! now, the same on all
+      else ! held until placed: compressed, of one rank or shared (`gather_shared`, `settle`)
          allocate(self%nodes(i)%held(plan%n))
       endif
    else
@@ -1761,7 +1762,7 @@ contains
 
    do i = 1_I4P, self%nodes_number
       if (error%failed()) return
-      if (.not.self%nodes(i)%is_declared .or. self%nodes(i)%owner /= SHARED_OWNER) cycle
+      if (.not.self%is_shared(i)) cycle ! compressed: `settle` writes its index
       if (.not.allocated(self%nodes(i)%plan%address)) cycle
       self%nodes(i)%layout%n = 0_I8P
       plan = self%nodes(i)%plan
@@ -1770,14 +1771,15 @@ contains
    endsubroutine index_shared
 
    function is_shared(self, i) result(is_)
-   !< Return true if a dataset is shared by the ranks: each write of it is collective.
+   !< Return true if a dataset is shared by the ranks and not compressed: each write of it is collective. A compressed one is held
+   !< as a dataset of one rank is, by each rank its part, until `settle`.
    class(hdf5_writer), intent(in) :: self !< The file.
    integer(I4P),       intent(in) :: i    !< The dataset.
    logical                        :: is_  !< It is.
 
    is_ = .false.
    if (i < 1_I4P .or. i > self%nodes_number) return
-   is_ = self%nodes(i)%is_declared .and. self%nodes(i)%owner == SHARED_OWNER
+   is_ = self%nodes(i)%is_declared .and. self%nodes(i)%owner == SHARED_OWNER .and. self%nodes(i)%level == 0_I4P
    endfunction is_shared
 
    subroutine shared_idle(self, error)
@@ -1791,6 +1793,122 @@ contains
    call self%store%write_runs(none, none, nothing, failure)
    if (failure%failed() .and. .not.error%failed()) error = failure
    endsubroutine shared_idle
+
+   subroutine gather_shared(self, error)
+   !< Bring together, on one rank, the parts of each chunk of the shared datasets compressed that several ranks hold: then each
+   !< chunk has one rank that holds it, and `settle` places it from the sizes of all, as a chunk of a dataset of one rank. A chunk
+   !< that a rank wrote whole is kept by it (by the first such rank, if boxes overlap: the parts of the others are dropped); else
+   !< the first rank with a part receives the others' (`exchange`), and keeps the chunk open, or compresses it if it is complete
+   !< now. Every rank then knows which chunks are complete, and refuses a box that reaches one. Every rank calls it.
+   class(hdf5_writer), intent(inout) :: self      !< The file.
+   type(hdf5_error),   intent(inout) :: error     !< The error.
+   integer(I8P), parameter           :: NONE = huge(1_I8P) !< No rank.
+   integer(I8P), allocatable         :: state(:)  !< Of each chunk: a part held, a whole held; then the ranks that hold them.
+   integer(I8P), allocatable         :: least(:)  !< Of each chunk: the first rank that holds a part, a whole.
+   integer(I8P), allocatable         :: counts(:) !< Bytes sent to each rank.
+   integer(I8P), allocatable         :: first(:)  !< Bytes before those sent to each rank.
+   integer(I1P), allocatable         :: out(:)    !< The parts sent: for each, its chunk, its marks, its bytes.
+   integer(I1P), allocatable         :: in(:)     !< The parts received.
+   integer(I1P), allocatable         :: raw(:)    !< A chunk complete, to compress.
+   integer(I1P), allocatable         :: packed(:) !< Room for it compressed.
+   integer(I8P)                      :: me        !< This rank.
+   integer(I8P)                      :: n         !< Chunks of a dataset.
+   integer(I8P)                      :: width     !< Bytes of an element.
+   integer(I8P)                      :: elements  !< Elements of a chunk.
+   integer(I8P)                      :: message   !< Bytes of a part sent.
+   integer(I8P)                      :: at        !< Bytes of the parts before one.
+   integer(I8P)                      :: c, p, t   !< Counters.
+   integer(I4P)                      :: i         !< Counter.
+
+   if (self%store%ranks() == 1_I4P) return
+   me = int(self%store%rank(), I8P)
+   do i = 1_I4P, self%nodes_number
+      if (error%failed()) return
+      if (.not.self%nodes(i)%is_declared .or. self%nodes(i)%owner /= SHARED_OWNER .or. .not.allocated(self%nodes(i)%held)) cycle
+      associate(node => self%nodes(i))
+         n = node%plan%n
+         width = node%element%n
+         elements = node%plan%elements
+         message = 8_I8P + elements + elements * width
+         allocate(state(2_I8P*n), least(2_I8P*n), counts(0:self%store%ranks()-1), first(0:self%store%ranks()-1))
+         state = 0_I8P
+         do c = 1_I8P, n
+            if (allocated(node%held(c)%raw)) state(c) = 1_I8P
+            if (allocated(node%held(c)%b)) state(n+c) = 1_I8P
+         enddo
+         least = self%store%least_I8P(merge(me, NONE, state > 0_I8P))
+         state = self%store%total_I8P(state)
+         counts = 0_I8P
+         do c = 1_I8P, n
+            if (state(n+c) > 0_I8P) then ! whole on a rank: the first of them keeps it, and it is complete on every rank
+               if (allocated(node%held(c)%b) .and. least(n+c) /= me) deallocate(node%held(c)%b)
+               call drop_part(c)
+               node%held(c)%is_final = .true.
+            elseif (state(c) > 1_I8P .and. allocated(node%held(c)%raw) .and. least(c) /= me) then
+               counts(least(c)) = counts(least(c)) + message
+            endif
+         enddo
+         first(0) = 0_I8P
+         do t = 1_I8P, self%store%ranks() - 1_I8P
+            first(t) = first(t-1) + counts(t-1)
+         enddo
+         allocate(out(sum(counts)))
+         do c = 1_I8P, n ! each part to the first rank that holds one, in the order of the chunks
+            if (state(n+c) > 0_I8P .or. state(c) < 2_I8P .or. .not.allocated(node%held(c)%raw) .or. least(c) == me) cycle
+            t = least(c)
+            out(first(t)+1:first(t)+8) = transfer(c, [0_I1P], 8)
+            out(first(t)+9:first(t)+8+elements) = node%held(c)%got
+            out(first(t)+9+elements:first(t)+message) = node%held(c)%raw
+            first(t) = first(t) + message
+            call drop_part(c)
+         enddo
+         call self%store%exchange(counts, out, in, error)
+         if (.not.error%failed()) then
+            at = 0_I8P
+            do while (at + message <= size(in, kind=I8P)) ! the parts received: each element written goes in the chunk
+               c = transfer(in(at+1:at+8), c)
+               do p = 1_I8P, elements
+                  if (in(at+8+p) == 0_I1P) cycle
+                  node%held(c)%raw((p-1_I8P)*width+1:p*width) = in(at+8+elements+(p-1_I8P)*width+1:at+8+elements+p*width)
+                  if (node%held(c)%got(p) == 0_I1P) then
+                     node%held(c)%got(p) = 1_I1P
+                     node%held(c)%filled = node%held(c)%filled + 1_I8P
+                  endif
+               enddo
+               node%held(c)%is_dirty = .true.
+               at = at + message
+            enddo
+         endif
+         state(1:n) = 0_I8P
+         do c = 1_I8P, n ! complete now: compressed, and final on every rank
+            if (.not.allocated(node%held(c)%raw)) cycle
+            if (node%held(c)%filled /= node%held(c)%need) cycle
+            if (.not.allocated(packed)) allocate(packed(elements * width + 4_I8P))
+            call move_alloc(from=node%held(c)%raw, to=raw)
+            deallocate(node%held(c)%got)
+            call self%hold_chunk(i, c, raw, packed)
+            state(c) = 1_I8P
+         enddo
+         state(1:n) = self%store%total_I8P(state(1:n))
+         do c = 1_I8P, n
+            if (state(c) > 0_I8P) node%held(c)%is_final = .true.
+         enddo
+         deallocate(state, least, counts, first, out)
+         if (allocated(in)) deallocate(in)
+         if (allocated(packed)) deallocate(packed)
+      endassociate
+   enddo
+   contains
+      subroutine drop_part(c)
+      !< Drop the part of a chunk this rank holds: sent, or overwritten by a whole chunk.
+      integer(I8P), intent(in) :: c !< The chunk.
+
+      if (allocated(self%nodes(i)%held(c)%raw)) deallocate(self%nodes(i)%held(c)%raw)
+      if (allocated(self%nodes(i)%held(c)%got)) deallocate(self%nodes(i)%held(c)%got)
+      self%nodes(i)%held(c)%filled = 0_I8P
+      self%nodes(i)%held(c)%is_dirty = .false.
+      endsubroutine drop_part
+   endsubroutine gather_shared
 
    subroutine settle(self, error, image)
    !< Place the chunks of the declared datasets that wait, in the order they were declared: every rank places them the same way,
@@ -1812,6 +1930,8 @@ contains
    integer(I4P)                      :: d        !< Datasets in chunks before one.
    integer(I4P)                      :: datasets !< Declared datasets in chunks.
 
+   call gather_shared(self, error)
+   if (error%failed()) return
    total = 0_I8P
    datasets = 0_I4P
    do i = 1_I4P, self%nodes_number
@@ -1827,7 +1947,7 @@ contains
    do i = 1_I4P, self%nodes_number
       if (.not.waits(i)) cycle
       associate(node => self%nodes(i))
-         if (node%owner == self%store%rank()) then
+         if (node%owner == self%store%rank() .or. node%owner == SHARED_OWNER) then ! shared: each rank its chunks
             do c = 1_I8P, node%plan%n
                if (allocated(node%held(c)%raw) .and. node%held(c)%is_dirty .and. .not.allocated(node%held(c)%b)) then
                   if (.not.allocated(packed)) allocate(packed(node%plan%elements * node%element%n + 4_I8P))
@@ -1859,14 +1979,15 @@ contains
             return
          endif
          if (any(sizes(k+1:k+node%plan%n) > 0_I8P)) then
-            if (node%owner == self%store%rank()) call self%store%select_writer(self%store%rank())
+            if (node%owner == self%store%rank() .or. node%owner == SHARED_OWNER) &
+               call self%store%select_writer(self%store%rank())
             do c = 1_I8P, node%plan%n
                if (sizes(k+c) == 0_I8P) cycle
                self%n = self%store%place(self%n, sizes(k+c))
                node%plan%address(c) = self%n
                node%plan%bytes(c) = sizes(k+c)
                node%plan%mask(c) = sizes(total+k+c)
-               if (node%owner == self%store%rank()) then
+               if (allocated(node%held(c)%b)) then ! the rank that holds it: its owner, or one of the ranks if shared
                   call self%store%write_I1P(self%n, node%held(c)%b, sizes(k+c), error)
                   deallocate(node%held(c)%b)
                   node%held(c)%is_dirty = .false.

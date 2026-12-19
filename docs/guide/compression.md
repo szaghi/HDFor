@@ -31,7 +31,8 @@ noise. It pays for data that are written once and kept or moved, for integers, a
 Level 1 takes nearly all there is to take. The bytes are those of h5py within 0.1 %; h5py writes twice as fast, and reads three times
 slower, than HDFor built by gfortran. nvfortran makes slow code of deflate: avoid the high levels with it.
 
-In a file written by all the ranks of an MPI program, each rank compresses the datasets it owns: [Parallel
+In a file written by all the ranks of an MPI program, each rank compresses the datasets it owns, and the chunks of a shared
+dataset that its boxes fill; the chunks that several ranks fill are gathered to one of them first: [Parallel
 files](./parallel#compression).
 
 ## Reading

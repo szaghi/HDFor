@@ -48,6 +48,8 @@ type, abstract :: byte_store
       procedure, pass(self) :: place         => store_place         !< Return where data go, the first free byte given.
       procedure, pass(self) :: note_reads    => store_note_reads    !< Start, or stop, noting the bytes this rank reads.
       procedure, pass(self) :: share_reads   => store_share_reads   !< Give every rank the bytes rank 0 noted, to read them so.
+      procedure, pass(self) :: least_I8P     => store_least_I8P     !< Return the least of numbers over the ranks.
+      procedure, pass(self) :: exchange      => store_exchange      !< Send bytes to each rank, receive those sent to this one.
 endtype byte_store
 
 type, extends(byte_store) :: stream_store
@@ -185,6 +187,30 @@ contains
    enddo
    self%writer = writer
    endsubroutine store_write_runs
+
+   function store_least_I8P(self, x) result(least)
+   !< Return the least of numbers over the ranks, each its own. Every rank calls it. One process: its own.
+   class(byte_store), intent(inout) :: self           !< The store.
+   integer(I8P),      intent(in)    :: x(:)           !< The numbers of this rank.
+   integer(I8P)                     :: least(size(x)) !< The least of each.
+
+   least = x
+   self%writer = self%writer ! nothing to do with the store: it stays as it is
+   endfunction store_least_I8P
+
+   subroutine store_exchange(self, counts, bytes, received, error)
+   !< Send to each rank its bytes, and receive those every rank sends to this one: `bytes` holds those of rank 0, then of rank 1,
+   !< and so on, `counts(r)` of rank r; `received` those of rank 0, of rank 1, ... Every rank calls it. One process: its own.
+   class(byte_store),         intent(inout) :: self        !< The store.
+   integer(I8P),              intent(in)    :: counts(0:)  !< Bytes for each rank, from 0.
+   integer(I1P),              intent(in)    :: bytes(:)    !< The bytes, for rank 0 first.
+   integer(I1P), allocatable, intent(out)   :: received(:) !< The bytes received, from rank 0 first.
+   type(hdf5_error),          intent(inout) :: error       !< The error.
+
+   if (size(counts) /= 1 .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'one process sends to itself only')
+   received = bytes
+   self%writer = self%writer ! nothing to do with the store: it stays as it is
+   endsubroutine store_exchange
 
    subroutine store_note_reads(self, is_noting)
    !< Start, or stop, noting the runs of bytes this rank reads, for `share_reads`. One process: nothing to note.

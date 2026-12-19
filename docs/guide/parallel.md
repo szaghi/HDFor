@@ -68,7 +68,28 @@ enddo
 The rules of declaration hold: every rank declares it, with the same arguments, no `owner`. Every write is collective:
 every rank makes the same writes of a shared dataset, in the same order. A rank whose box is refused (outside the dataset,
 another kind) still joins the write, with nothing, and gets its error; the others write theirs, and the file stays sound.
-Shared datasets are not compressed yet, nor of text, nor written whole: each is refused by name.
+Shared datasets are not of text, nor written whole, and do not grow if compressed: each is refused by name.
+
+A shared dataset is compressed when it is declared with `compression=`, as an owned one. Then its writes are not
+collective: each rank writes its boxes when it likes, as many as it likes, and a rank with none writes nothing. Each rank
+keeps the chunks its boxes reach, as an owner keeps those of its datasets; a chunk it fills whole is compressed at once.
+At `flush` and `close` the parts of a chunk that several ranks hold go to the first of them (`MPI_Alltoallv`), which
+compresses it; the sizes go round the ranks, every rank places every chunk the same way, the rank that holds a chunk writes
+it, and rank 0 writes the index. A box that cuts chunks costs what the ranks send each other then: the parts of those
+chunks, uncompressed. Boxes aligned to the chunks send nothing.
+
+```fortran
+call f%declare('/pressure', 0._R8P, [nx, ny, nz], error, shared=.true., compression=6)   ! every rank
+d = f%dataset('/pressure', error)
+call f%write(d, block, error, start=[i0, j0, k0])   ! each rank, its blocks, when it likes
+call f%close(error)                                 ! every rank: the chunks gathered, compressed, written
+```
+
+A chunk complete at a `flush` is final: a box that reaches it later is refused on its rank. One that is not complete is
+written as it is, zeros where no rank wrote, and stays open: the boxes that come after the `flush` complete it, and the next
+`flush` or `close` writes it again, elsewhere. If boxes of two ranks overlap, a chunk one of them wrote whole wins, else
+one rank's elements do; which one is not said. A compressed shared dataset does not grow: its chunks would move at every
+`flush`.
 
 ## Compression
 
@@ -192,6 +213,13 @@ blocks and its box of the shared dataset, every value as written; the bytes ever
 opens the file and reads its blocks are those of its data, within 512 bytes (without the metadata sent by rank 0 each
 read 140 kB more), while rank 0 reads the metadata; a file that is not an HDF5 one, and no file, are an error on every rank.
 
+`src/tests_mpi/hdfor_test_mpi_shared_deflate.F90`, on the same ranks and compilers: shared datasets compressed, written by
+boxes that are whole chunks, that cut chunks (a chunk then holds the elements of several ranks), one chunk for the whole
+dataset, chunks across the boxes along another dimension, two boxes a rank, the boxes of the first and last ranks only, and
+a `flush` between the halves of every box: each reads equal, bit by bit, to the same boxes written uncompressed, and every
+rank reads its boxes back; a compressed shared dataset that grows, and a box that reaches a chunk complete at a `flush`,
+are refused.
+
 ## Building
 
 ```bash
@@ -240,7 +268,7 @@ A file that exists is changed by the ranks together, as one written by them: `op
 store=mpi_store(comm))` on every rank. What is added follows the rules above; a dataset there before that grows is shared by
 the ranks (its chunks stay where they are, the new ones are placed by every rank alike), so each rank extends it and writes
 its part, together, as VTKFortran continues a time series written by its ranks. A compressed one does not grow so (a shared
-dataset is not compressed yet). What a rank reads while the file is changed is what it wrote, and what was there.
+dataset that grows is not compressed). What a rank reads while the file is changed is what it wrote, and what was there.
 
 ```fortran
 call f%open('series.h5', error, action='readwrite', store=mpi_store(comm))
@@ -252,4 +280,5 @@ call f%close(error)
 
 ## Not yet
 
-Compressed shared datasets come in the next phase of the [plan](https://github.com/szaghi/HDFor/issues/4).
+Compressed shared datasets that grow, and writing while computing, come in the next steps of the
+[plan](https://github.com/szaghi/HDFor/issues/4).

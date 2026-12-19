@@ -6,7 +6,7 @@ program hdfor_test_mpi_shared
 !< several), along its slowest dimension (long runs of the file) and along its fastest (many short runs). Every rank declares
 !< the datasets shared, then writes its box through the handle, together. The file must be, byte by byte, the one rank 0
 !< writes alone through a file of the system, with the same calls. A box refused on one rank (outside the dataset) is an
-!< error there, and the others write theirs; a shared dataset compressed, with an owner, or written whole, is refused.
+!< error there, and the others write theirs; a shared dataset compressed that grows, with an owner, or written whole, is refused.
 !<
 !< A time series of the grid: a shared dataset that grows, 10 steps appended by every rank, each its slab (`append(...,
 !< start=)`), flushed after each; the file again that of one process, byte by byte.
@@ -186,8 +186,8 @@ contains
    endsubroutine test_shared
 
    subroutine test_refused(filename)
-   !< A box outside the dataset on one rank: an error there, the others write; a shared dataset compressed, with an owner,
-   !< or written whole: refused.
+   !< A box outside the dataset on one rank: an error there, the others write; a shared dataset compressed that grows, with an
+   !< owner, or written whole: refused.
    character(*), intent(in) :: filename !< The file.
    type(hdf5_file)          :: f        !< The file.
    type(hdf5_dataset)       :: d        !< A handle.
@@ -225,8 +225,9 @@ contains
    endif
    call delete(filename)
    call f%create(filename, error, store=mpi_store(MPI_COMM_WORLD%MPI_VAL)) ! a declaration refused: the file is not finished
-   call f%declare('/packed', 0_I4P, [int(2 * ranks, I8P)], error, shared=.true., compression=6_I4P)
-   call check(error%code == HDF5_ERROR_UNSUPPORTED, 'a shared dataset compressed: '//trim(error%message))
+   call f%declare('/packed', 0_I4P, [int(2 * ranks, I8P)], error, shared=.true., compression=6_I4P, &
+                  max_dims=[HDF5_UNLIMITED])
+   call check(error%code == HDF5_ERROR_UNSUPPORTED, 'a shared dataset compressed that grows: '//trim(error%message))
    call f%declare('/owned', 0_I4P, [2_I8P], error, shared=.true., owner=0_I4P)
    call check(error%code == HDF5_ERROR_ARGUMENT, 'a shared dataset with an owner: '//trim(error%message))
    call f%close(error)
