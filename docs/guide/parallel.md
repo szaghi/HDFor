@@ -150,6 +150,12 @@ Measured on an NFS 4 server (Isilon), 64 ranks of two nodes, Open MPI 5.0.11:
   next to the data (`sharedfp/lockedfile`), and once waited 13 minutes there. `export OMPI_MCA_sharedfp=individual` takes
   no lock.
 - ROMIO (`OMPI_MCA_io=romio341`) locks around its writes on NFS: 140 MB did not finish in 20 minutes.
+- `close` sets the size of a file written to its end before `MPI_File_close`, as the library does: on NFS a change of size
+  makes each node send what it holds of the file at once; without it the closes of the ranks sent it one after the other,
+  twice as long from two nodes on ([szaghi/HDFor#5](https://github.com/szaghi/HDFor/issues/5)). It costs on a node's own
+  disk (Open MPI sets the size by an `ftruncate` on every rank: ~0.5 s a close with 64 ranks on xfs): a program that knows
+  its files are local gives `mpi_store(comm, size_at_close=.false.)`. The file is the same, byte for byte, either way;
+  every rank gives the same value, or `create` fails on every rank.
 
 ## What is checked
 

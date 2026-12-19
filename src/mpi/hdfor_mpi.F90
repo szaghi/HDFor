@@ -31,6 +31,12 @@ module hdfor_mpi
 !< one: the blocks of a rank, each of a few datasets, reach the file system in large writes. What is held is written before any
 !< read, collective write, `flush` or `close`, so the file is the same, byte for byte; a rank holds `gather` bytes more.
 !<
+!< `size_at_close=` (true unless told): `close` sets the size of a file written to its end before `MPI_File_close`, as the HDF5
+!< library does (`H5FD__mpio_truncate`). On NFS that makes each node send what it holds of the file at once; without it the
+!< ranks' closes send it one after the other, twice as long from two nodes on. It costs elsewhere: Open MPI sets the size by
+!< an `ftruncate` on every rank, ~0.5 s a close with 64 ranks on a node's own disk (szaghi/HDFor#5). The file is the same, byte
+!< for byte, either way; a program that knows its files are on a local disk gives `.false.`.
+!<
 !< The module is compiled only by the MPI modes of the build (`src/mpi/`); the library needs no MPI without it. The communicator
 !< and the info object are `integer`s, as `mpi` and `mpi_f08` give them (`comm%MPI_VAL`).
 use hdfor_error, only : hdf5_error, HDF5_ERROR_ARGUMENT, HDF5_ERROR_IO, HDF5_ERROR_OPEN
@@ -58,6 +64,8 @@ type, extends(byte_store) :: mpi_store
    integer(I4P)              :: me = 0_I4P         !< This rank.
    integer(I4P)              :: size_ = 1_I4P      !< The ranks.
    logical                   :: is_open = .false.  !< The file is open.
+   logical                   :: is_written = .false. !< It was opened to be written: its size is set before it is closed.
+   logical                   :: size_at_close = .true. !< The size of a file written is set before it is closed.
    integer(I8P)              :: n = 0_I8P          !< Size of the file: when it was opened, or as far as this rank wrote.
    character(:), allocatable :: filename           !< Name of the file.
    contains
@@ -94,13 +102,14 @@ interface mpi_store
 endinterface mpi_store
 
 contains
-   function new_mpi_store(comm, info, align, threshold, gather) result(store)
+   function new_mpi_store(comm, info, align, threshold, gather, size_at_close) result(store)
    !< Return the store of the ranks of a communicator: give it to `create`, on every rank, with the same arguments.
    integer, intent(in)           :: comm      !< The communicator, as `mpi` gives it, or `comm%MPI_VAL` of `mpi_f08`.
    integer, intent(in), optional :: info      !< Hints for MPI-IO: an info object, as `mpi` gives it, or `info%MPI_VAL`.
    integer, intent(in), optional :: align     !< Bytes: data start at a multiple of them.
    integer, intent(in), optional :: threshold !< Bytes of the smallest data aligned (1 by default).
    integer, intent(in), optional :: gather    !< Bytes: writes of a rank that follow one another held up to them, written as one.
+   logical, intent(in), optional :: size_at_close !< The size of a file written set before it is closed (true by default).
    type(mpi_store)               :: store     !< The store.
    integer                       :: me        !< This rank.
    integer                       :: size_     !< The ranks.
@@ -111,6 +120,7 @@ contains
    if (present(align)) store%align = int(align, I8P)
    if (present(threshold)) store%threshold = int(threshold, I8P)
    if (present(gather)) store%gather = max(0_I8P, int(gather, I8P))
+   if (present(size_at_close)) store%size_at_close = size_at_close
    call MPI_Comm_rank(store%comm, me)
    call MPI_Comm_size(store%comm, size_)
    store%me = int(me, I4P)
@@ -169,7 +179,7 @@ contains
 
    if (.not.agreed(self)) then
       call error%set(HDF5_ERROR_ARGUMENT, 'cannot create '//trim(filename)//': align and threshold must be 0 or more, '// &
-                     'and the same on every rank')
+                     'and they and size_at_close the same on every rank')
       return
    endif
    if (self%me == 0_I4P) call MPI_File_delete(filename, MPI_INFO_NULL, ierror) ! an old file goes, if there is one
@@ -186,6 +196,7 @@ contains
    self%writer = 0_I4P
    self%n = 0_I8P
    self%held_n = 0_I8P
+   self%is_written = .true.
    endsubroutine mpi_create
 
    subroutine mpi_change(self, filename, error)
@@ -200,7 +211,7 @@ contains
 
    if (.not.agreed(self)) then
       call error%set(HDF5_ERROR_ARGUMENT, 'cannot open '//trim(filename)//': align and threshold must be 0 or more, '// &
-                     'and the same on every rank')
+                     'and they and size_at_close the same on every rank')
       return
    endif
    call MPI_File_open(self%comm, filename, MPI_MODE_RDWR, self%info, self%handle, ierror)
@@ -215,6 +226,7 @@ contains
    call MPI_File_get_size(self%handle, size_, ierror)
    self%n = int(size_, I8P)
    self%held_n = 0_I8P
+   self%is_written = .true.
    endsubroutine mpi_change
 
    subroutine mpi_open(self, filename, error)
@@ -244,9 +256,19 @@ contains
    class(mpi_store), intent(inout) :: self   !< The store.
    type(hdf5_error), intent(inout) :: error  !< The error.
    integer                         :: ierror !< Status of an MPI call.
+   integer(I8P)                    :: last   !< The end of the file, over the ranks.
 
    if (.not.self%is_open) return
    call put_out(self, error)
+   if (self%is_written .and. self%size_at_close) then
+      ! the size set to the end, as the library does before it closes (H5FD__mpio_truncate): on NFS a change of size makes
+      ! each node send what it holds of the file, the nodes at once; a close alone sends it rank by rank, twice as long and
+      ! more from two nodes on (szaghi/HDFor#5). The size is that of the file: nothing is cut.
+      call MPI_Allreduce(self%n, last, 1, MPI_INTEGER8, MPI_MAX, self%comm)
+      call MPI_File_set_size(self%handle, int(last, MPI_OFFSET_KIND), ierror)
+      if (ierror /= MPI_SUCCESS .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot close '//self%filename)
+   endif
+   self%is_written = .false.
    call MPI_File_close(self%handle, ierror)
    self%is_open = .false.
    if (ierror /= MPI_SUCCESS .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot close '//self%filename)
@@ -361,15 +383,18 @@ contains
    endfunction mpi_place
 
    function agreed(self)
-   !< Return true if the alignment is sound and the same on every rank. Every rank calls it.
+   !< Return true if the alignment is sound and it and size_at_close are the same on every rank (the size set is collective).
+   !< Every rank calls it.
    class(mpi_store), intent(inout) :: self    !< The store.
    logical                         :: agreed  !< They agree.
-   integer(I8P)                    :: mine(4) !< This rank's: align, threshold, and their negatives.
-   integer(I8P)                    :: most(4) !< The largest over the ranks.
+   integer(I8P)                    :: mine(6) !< This rank's: align, threshold, size_at_close, and their negatives.
+   integer(I8P)                    :: most(6) !< The largest over the ranks.
 
-   mine = [self%align, self%threshold, -self%align, -self%threshold]
-   call MPI_Allreduce(mine, most, 4, MPI_INTEGER8, MPI_MAX, self%comm)
-   agreed = most(1) == -most(3) .and. most(2) == -most(4) .and. self%align >= 0_I8P .and. self%threshold >= 0_I8P
+   mine = [self%align, self%threshold, merge(1_I8P, 0_I8P, self%size_at_close), &
+           -self%align, -self%threshold, -merge(1_I8P, 0_I8P, self%size_at_close)]
+   call MPI_Allreduce(mine, most, 6, MPI_INTEGER8, MPI_MAX, self%comm)
+   agreed = most(1) == -most(4) .and. most(2) == -most(5) .and. most(3) == -most(6) .and. self%align >= 0_I8P .and. &
+            self%threshold >= 0_I8P
    call MPI_Allreduce(MPI_IN_PLACE, agreed, 1, MPI_LOGICAL, MPI_LAND, self%comm)
    endfunction agreed
 

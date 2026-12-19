@@ -116,22 +116,29 @@ HDFor's time at 615 MB: 5 writes of a block become one. `scripts/bench_mpi.slurm
 job.
 
 On a cluster, 64 ranks of two nodes writing on NFS 4 (medooza's `/ifs`, an Isilon), Open MPI 5.0.11 (OMPIO), 140 and 560 MB
-with the same blocks, medians of 11, 2026-12-18 (job 1374386); HDFor is **slower** than the library:
+with the same blocks, medians of 11, 2026-12-18. HDFor was **twice as slow** as the library, whatever the options (job
+1374386), until it set the size of the file before closing it, as the library does ([szaghi/HDFor#5](https://github.com/szaghi/HDFor/issues/5);
+now: job 1374408):
 
-| Options | 140 MB | 560 MB |
-|---|---|---|
-| none | 3.57 s, +103 % | 30.2 s, +521 % |
-| hints | 3.43 s, +102 % | 11.5 s, +96 % |
-| aligned | 3.63 s, +36 % | 10.6 s, +126 % |
-| aligned, hints | 3.19 s, +114 % | 10.2 s, +135 % |
-| aligned, hints, gathered | 3.26 s, +170 % | 10.4 s, +141 % |
+| Options | 140 MB, before | 560 MB, before | 140 MB, now | 560 MB, now |
+|---|---|---|---|---|
+| none | 3.57 s, +103 % | 30.2 s, +521 % | 1.17 s, -21 % | 1.90 s, -61 % |
+| hints | 3.43 s, +102 % | 11.5 s, +96 % | 1.28 s, -18 % | 1.87 s, -63 % |
+| aligned | 3.63 s, +36 % | 10.6 s, +126 % | 1.01 s, -5 % | 2.34 s, -20 % |
+| aligned, hints | 3.19 s, +114 % | 10.2 s, +135 % | 1.05 s, -6 % | 2.37 s, -24 % |
+| aligned, hints, gathered | 3.26 s, +170 % | 10.4 s, +141 % | 1.09 s, -3 % | 2.20 s, -28 % |
 
-The options do not move HDFor's time there. The writes take as long as the library's (they go to the nodes' memory); the
-difference is in `MPI_File_close`, which on NFS sends to the server what each node holds: 1.6 to 4.1 s for HDFor, against
-about 1.2 s for the library's whole `close`. With 32 ranks of one node, or one rank on each of two, HDFor is level with the
-library or faster (+4 %, -62 %, 140 MB, 3 repetitions). Why the close of HDFor's file costs more on two NFS clients is not
-known yet: not the small writes of rank 0, not pages shared by the two nodes (aligned, the same), not the number of writes
-(gathered, the same), not their order. The investigation goes on in [szaghi/HDFor#4](https://github.com/szaghi/HDFor/issues/4).
+The writes take as long as the library's: they go to the nodes' memory. On NFS what a node holds goes to the server when the
+file is closed, or before, when its size changes. The library sets the size (`MPI_File_set_size`) before it closes, and the
+nodes send their data at once; HDFor closed without it, and the 64 closes sent the data rank after rank: 3 to 4.5 s against
+0.004 s for the library's closes (the system calls of both traced, job 1374406). A program of MPI-IO alone in the same
+calls is as slow, whatever the order, the layout or the start of the file. Now HDFor sets the size to the end of the file
+before `MPI_File_close`: its closes take less than a second. It costs on a node's own disk: there the size set is an
+`ftruncate` on every rank (Open MPI's OMPIO), ~0.55 s a close with 64 ranks on xfs, and HDFor went from 0.08 to 0.63 s at
+140 MB (the library 0.42 s, as it always sets it; job 1374448). `mpi_store(comm, size_at_close=.false.)` leaves it out, for
+files on a local disk. On one node both take as long (+0.5 %, 32 ranks, before);
+with one rank on each of two nodes HDFor was already faster (-66 %). Both writers see a rare stall of one rank's close
+there, 15 to 127 s, outside the medians.
 
 ## Do it again
 

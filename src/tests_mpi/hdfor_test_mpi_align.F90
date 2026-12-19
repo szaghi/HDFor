@@ -12,6 +12,9 @@ program hdfor_test_mpi_align
 !< one another), give the file of `mpi_store(comm)`, and aligned the file aligned without gathering, byte for byte; a block
 !< read back by its rank before the file is flushed is the one it wrote (what is held is written before a read).
 !<
+!< The size set before the close (`size_at_close`, on by default) changes no byte either: without it, the same file; a value
+!< that differs on one rank is an error on every rank (the size set is collective).
+!<
 !< With HDFOR_TEST_OUTPUT the files go to that directory and stay there, for scripts/judge.py.
 use hdfor
 use hdfor_context, only : hdf5_context
@@ -64,6 +67,8 @@ call test_same(mpi_store(MPI_COMM_WORLD%MPI_VAL, align=ALIGN, threshold=THRESHOL
                mpi_store(MPI_COMM_WORLD%MPI_VAL, align=ALIGN, threshold=THRESHOLD), &
                output//'hdfor_written_mpi_gather_align.h5', output//'hdfor_written_mpi_gather_align_plain.h5', &
                'gathered and aligned')
+call test_same(mpi_store(MPI_COMM_WORLD%MPI_VAL, size_at_close=.false.), mpi_store(MPI_COMM_WORLD%MPI_VAL), &
+               output//'hdfor_written_mpi_no_size.h5', output//'hdfor_written_mpi_size.h5', 'without the size set at close')
 call MPI_Info_free(info)
 call MPI_Allreduce(failures, all_failures, 1, MPI_INTEGER, MPI_SUM, MPI_COMM_WORLD)
 if (me == 0 .and. all_failures == 0) print '(A,I0,A,I0,A)', 'hdfor_test_mpi_align: ok (', checks, ' checks, ', ranks, &
@@ -361,6 +366,8 @@ contains
    if (ranks > 1) then
       call f%create(filename, error, store=mpi_store(MPI_COMM_WORLD%MPI_VAL, align=ALIGN * (1 + merge(1, 0, me == 1))))
       call check(error%failed(), 'an alignment that differs on rank 1 refused, on every rank')
+      call f%create(filename, error, store=mpi_store(MPI_COMM_WORLD%MPI_VAL, size_at_close=me /= 1))
+      call check(error%failed(), 'size_at_close that differs on rank 1 refused, on every rank')
    endif
    call delete(filename)
    endsubroutine test_refused
