@@ -171,7 +171,10 @@ Measured on an NFS 4 server (Isilon), 64 ranks of two nodes, Open MPI 5.0.11:
   without the locks, 256 ranks of four nodes wrote a file read back with wrong values on the ranks at the boundaries of the
   nodes (127, 128, 191, 255), and a compressed one with a chunk whose checksum did not match (MOTIOn's G4, job 1374802,
   2026-12-19); the same program on one node was right in 21 runs of 21. On one node, and for files of one rank each, it
-  is safe. Whether aligning every rank's data to the pages (`align=4096`) makes it safe across nodes is not known yet.
+  is safe. Aligning every rank's data to the pages does not make it safe: with `align=4096` the uncompressed file was
+  right in 2 runs of 2, the compressed one damaged in both, its chunk index and its chunks read back wrong on the ranks of
+  the second node (job 1374818). With the locks, the same 1.7 GB did not finish in 65 minutes (job 1374817). On
+  medooza's NFS, write one file from the ranks of one node, or a file for each rank.
 - Every `MPI_File_open` opens a shared file pointer, which neither writer uses; on ranks of several nodes it locks a file
   next to the data (`sharedfp/lockedfile`), and once waited 13 minutes there. `export OMPI_MCA_sharedfp=individual` takes
   no lock.
