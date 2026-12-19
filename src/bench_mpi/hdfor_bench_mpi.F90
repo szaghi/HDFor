@@ -12,6 +12,8 @@ program hdfor_bench_mpi
 !< barrier), in the order the library's collective creates impose on it; `all` (the default): every dataset declared first,
 !< then every owner writes its blocks at once. A second line gives the phases of the last write of each, the slowest rank:
 !< create, declare, write, close (the library's creates are in its writes, and HDFor's declarations when in turn).
+!< With HDFOR_BENCH_FRESH=1 the library's file is deleted before it is created, as HDFor deletes its own (`create`): both start
+!< from no file; else the library truncates the file of the repetition before (`H5F_ACC_TRUNC_F`).
 !<
 !< A block is 5 datasets of CELLS^3 reals of 8 bytes (38 unless told), owned by one rank, in turn. Both write the same file in the
 !< same way: every rank creates every dataset (HDFor: `declare`; the library: `h5dcreate_f`, collective), the owner writes it
@@ -37,6 +39,7 @@ type(MPI_Info)            :: info           !< Hints.
 character(512)            :: hints = '-'    !< Hints, as given.
 integer                   :: gather = 0     !< Writes of a rank held up to these bytes, HDFor only.
 logical                   :: in_turn = .false. !< HDFor writes block after block, the ranks together.
+logical                   :: fresh = .false.   !< The library's file deleted before it is created, as HDFor's.
 real(R8P)                 :: phase(4,2) = 0._R8P !< Times of the last write, the slowest rank: create, declare, write, close;
                                                   !< HDFor, the library (declare and write together for it).
 integer(I4P)              :: blocks         !< Blocks of a file.
@@ -73,6 +76,8 @@ call get_command_argument(8, argument)
 if (argument /= '') read(argument, *) gather
 call get_command_argument(9, argument)
 in_turn = argument == 'in-turn'
+call get_environment_variable('HDFOR_BENCH_FRESH', argument)
+fresh = argument == '1'
 info = MPI_INFO_NULL
 if (hints /= '-') call make_info(trim(hints))
 allocate(x(N,N,N,FIELDS,max(1, owned(me))), seconds(repetitions,2))
@@ -88,7 +93,7 @@ enddo
 call h5close_f(error)
 megabytes = real(N, R8P)**3 * real(FIELDS * blocks, R8P) * 8.e-6_R8P
 if (me == 0) print '(A,I0,A,F8.1,A,2F10.4,A,2F10.4,A,F7.1,A)', 'write, ', ranks, ' ranks, ', megabytes, &
-   ' MB, align '//trim(text(align))//' from '//trim(text(threshold))//', hints '//trim(hints)//', gather '//trim(text(gather))//trim(merge(', in turn', '         ', in_turn))//'; HDFor median, min', &
+   ' MB, align '//trim(text(align))//' from '//trim(text(threshold))//', hints '//trim(hints)//', gather '//trim(text(gather))//trim(merge(', in turn', '         ', in_turn))//trim(merge(', fresh', '       ', fresh))//'; HDFor median, min', &
    median(seconds(:,1)), minval(seconds(:,1)), '; library', median(seconds(:,2)), minval(seconds(:,2)), '; median ', &
    100._R8P * (median(seconds(:,1)) / median(seconds(:,2)) - 1._R8P), ' %'
 call MPI_Allreduce(MPI_IN_PLACE, phase, 8, MPI_DOUBLE_PRECISION, MPI_MAX, MPI_COMM_WORLD)
@@ -223,6 +228,10 @@ contains
 
    dims = int(N, HSIZE_T)
    t = MPI_Wtime()
+   if (fresh) then ! no file, as HDFor's create leaves it
+      if (me == 0) call MPI_File_delete(filename, MPI_INFO_NULL)
+      call MPI_Barrier(MPI_COMM_WORLD)
+   endif
    call h5pcreate_f(H5P_FILE_ACCESS_F, fapl, error)
    call h5pset_fapl_mpio_f(fapl, MPI_COMM_WORLD, info, error)
    if (align > 0) call h5pset_alignment_f(fapl, int(threshold, HSIZE_T), int(align, HSIZE_T), error)

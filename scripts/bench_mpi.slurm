@@ -13,6 +13,9 @@
 #   LOCKING       Open MPI's OMPIO on NFS: how it locks the file (fs_ufs_lock_algorithm; default 1, never: the ranks write
 #                 bytes of their own). Its default (0) locks every write on NFS: on medooza's NFS 4, 64 ranks of two nodes
 #                 wrote 1.1 GB in more than 14 minutes so, both writers alike (job 1374325).
+#   SRUN_ARGS     what the launcher takes, as "-N 2 --ntasks-per-node=4": part of the job (default: all of it)
+#   TRACE         1: the system calls of every rank on the files timed (scripts/posix_trace.c, preloaded in the runs only),
+#                 summed per file and opening by scripts/trace_summary.py after each variant (szaghi/HDFor#5)
 #   SHAREDFP      Open MPI's component of the shared file pointer (default individual). Neither writer uses a shared
 #                 pointer, but OMPIO opens one at every MPI_File_open: on ranks of several nodes it takes `lockedfile`,
 #                 whose NFS locks can wait for minutes: 64 ranks of two nodes on medooza's NFS 4 stalled once more than
@@ -38,7 +41,10 @@ export OMPI_MCA_fs_ufs_lock_algorithm=${LOCKING:-1} OMPI_MCA_sharedfp=${SHAREDFP
 hints=cb_buffer_size=16777216,cb_nodes=${SLURM_JOB_NUM_NODES:-1},romio_cb_write=enable,striping_unit=1048576
 : "${VARIANTS:=0:1:-:0 0:1:$hints:0 1048576:65536:-:0 1048576:65536:$hints:0 1048576:65536:$hints:4194304}"
 export SIZES=${SIZES:-64 256} CELLS=${CELLS:-38} REPETITIONS=${REPETITIONS:-11} LIMIT=${LIMIT:-10}
-export LAUNCH="srun --mpi=pmix"
+export LAUNCH="srun --mpi=pmix ${SRUN_ARGS:-}"
+if [[ "${TRACE:-0}" == 1 ]]; then
+  mkdir -p build && cc -O2 -shared -fPIC -o build/libposix_trace.so scripts/posix_trace.c -ldl || exit 1
+fi
 directory=${1:-build/bench_mpi_slurm}
 mkdir -p "$directory"
 echo "job ${SLURM_JOB_ID:-}: $(hostname), ${SLURM_JOB_NUM_NODES:-1} nodes, ${SLURM_NTASKS:-?} ranks; $(git describe --always --dirty 2>/dev/null)"
@@ -47,7 +53,15 @@ status=0
 for variant in $VARIANTS; do
   IFS=: read -r ALIGN THRESHOLD HINTS GATHER <<< "$variant"
   export ALIGN THRESHOLD HINTS GATHER
-  bash scripts/bench_mpi.sh "$directory" || status=1
+  if [[ "${TRACE:-0}" == 1 ]]; then
+    trace="$directory/trace-${SLURM_JOB_ID:-0}-${variant//[^0-9A-Za-z]/_}"
+    rm -rf "$trace" && mkdir -p "$trace"
+    LAUNCH="srun --mpi=pmix ${SRUN_ARGS:-} --export=ALL,LD_PRELOAD=$PWD/build/libposix_trace.so,HDFOR_TRACE_DIR=$trace" \
+      bash scripts/bench_mpi.sh "$directory" || status=1
+    python3 scripts/trace_summary.py "$trace"
+  else
+    bash scripts/bench_mpi.sh "$directory" || status=1
+  fi
 done
 echo "BENCH-DONE status $status"
 exit $status
