@@ -10,9 +10,21 @@
    integer(I8P)                    :: step   !< Most numbers of one read.
    integer(I8P)                    :: i      !< Numbers done.
    integer                         :: ierror !< Status of an MPI call.
+   integer(I8P)                    :: bytes  !< Bytes of the numbers.
+   integer(I8P)                    :: k      !< A run kept that holds them.
 
    call put_out(self, error) ! what this rank holds is read too
    if (error%failed()) return
+   bytes = n * (storage_size(x, kind=I8P) / 8_I8P)
+   if (self%is_noting) call note(self, position, bytes)
+   if (self%kept_runs > 0_I8P .and. bytes > 0_I8P) then ! shared by rank 0 (`share_reads`): from memory
+      k = kept_run(self, position, bytes)
+      if (k > 0_I8P) then
+         x = transfer(self%kept(self%kept_from(k)+position-self%kept_at(k)+1:self%kept_from(k)+position-self%kept_at(k)+bytes), &
+                      x, n)
+         return
+      endif
+   endif
    step = max(1_I8P, PIECE / (storage_size(x, kind=I8P) / 8_I8P))
    i = 0_I8P
    do while (i < n)

@@ -37,6 +37,19 @@ module hdfor_mpi
 !< an `ftruncate` on every rank, ~0.5 s a close with 64 ranks on a node's own disk (szaghi/HDFor#5). The file is the same, byte
 !< for byte, either way; a program that knows its files are on a local disk gives `.false.`.
 !<
+!< Given to `open`, it makes a file that all the ranks read together, each what it wants, as a restart where every rank reads
+!< its own blocks:
+!<
+!<```fortran
+!< call f%open('run.h5', error, store=mpi_store(comm))   ! every rank
+!< call f%read('/block_7', block, error)                 ! a rank, its own
+!<```
+!<
+!< There rank 0 alone reads the metadata of the file, once, as `open` walks it all (groups, headers, the indexes of the chunks,
+!< attributes); every rank receives them, and reads them from memory after, until `close`: the other ranks read only their
+!< data, by independent MPI-IO, and no two ranks read the same metadata from the file system. Every rank holds the metadata of
+!< the file, up to 1 GiB (`KEPT_MAX`); what lies past that is read by the ranks that need it.
+!<
 !< The module is compiled only by the MPI modes of the build (`src/mpi/`); the library needs no MPI without it. The communicator
 !< and the info object are `integer`s, as `mpi` and `mpi_f08` give them (`comm%MPI_VAL`).
 use hdfor_error, only : hdf5_error, HDF5_ERROR_ARGUMENT, HDF5_ERROR_IO, HDF5_ERROR_OPEN
@@ -48,6 +61,8 @@ private
 public :: mpi_store
 
 integer(I8P), parameter :: PIECE = 1073741824_I8P !< Most bytes of one MPI read or write: the counts are default integers.
+integer(I8P), parameter :: KEPT_MAX = 1073741824_I8P !< Most bytes of the metadata shared by rank 0 (`share_reads`).
+integer(I8P), parameter :: GAP = 4096_I8P !< Runs noted at most so far apart are shared as one.
 
 type, extends(byte_store) :: mpi_store
    !< A file written, or read, by every rank of a communicator.
@@ -68,6 +83,14 @@ type, extends(byte_store) :: mpi_store
    logical                   :: size_at_close = .true. !< The size of a file written is set before it is closed.
    integer(I8P)              :: n = 0_I8P          !< Size of the file: when it was opened, or as far as this rank wrote.
    character(:), allocatable :: filename           !< Name of the file.
+   logical                   :: is_noting = .false. !< The runs this rank reads are noted.
+   integer(I8P), allocatable :: noted(:,:)         !< The runs noted: byte of the file, bytes.
+   integer(I8P)              :: noted_n = 0_I8P    !< Runs noted.
+   integer(I8P)              :: kept_runs = 0_I8P  !< Runs of the file kept in memory, shared by rank 0.
+   integer(I8P), allocatable :: kept_at(:)         !< Byte of the file where each starts, in increasing order.
+   integer(I8P), allocatable :: kept_n(:)          !< Bytes of each.
+   integer(I8P), allocatable :: kept_from(:)       !< Bytes of `kept` before each.
+   integer(I1P), allocatable :: kept(:)            !< Their bytes, one after the other.
    contains
       procedure, pass(self) :: close     => mpi_close     !< Close the file, every rank.
       procedure, pass(self) :: flush     => mpi_flush     !< Hand every byte written to the file system, every rank.
@@ -83,6 +106,8 @@ type, extends(byte_store) :: mpi_store
       procedure, pass(self) :: total_I8P => mpi_total_I8P !< Return the sums of numbers over the ranks.
       procedure, pass(self) :: write_runs => mpi_write_runs !< Write runs of bytes, every rank its own, by collective MPI-IO.
       procedure, pass(self) :: place     => mpi_place     !< Return where data go: aligned, if asked.
+      procedure, pass(self) :: note_reads  => mpi_note_reads  !< Start, or stop, noting the runs this rank reads.
+      procedure, pass(self) :: share_reads => mpi_share_reads !< Give every rank the runs rank 0 noted, read from memory after.
       procedure, pass(self) :: read_I1P  => mpi_read_I1P  !< Read numbers, kind I1P.
       procedure, pass(self) :: read_I2P  => mpi_read_I2P  !< Read numbers, kind I2P.
       procedure, pass(self) :: read_I4P  => mpi_read_I4P  !< Read numbers, kind I4P.
@@ -191,6 +216,7 @@ contains
       call error%set(HDF5_ERROR_OPEN, 'cannot create '//trim(filename))
       return
    endif
+   call forget_kept(self)
    self%is_open = .true.
    self%filename = filename
    self%writer = 0_I4P
@@ -220,6 +246,7 @@ contains
       call error%set(HDF5_ERROR_OPEN, 'cannot open '//trim(filename)//' to change it')
       return
    endif
+   call forget_kept(self)
    self%is_open = .true.
    self%filename = filename
    self%writer = 0_I4P
@@ -245,6 +272,7 @@ contains
       call error%set(HDF5_ERROR_OPEN, 'cannot open '//trim(filename))
       return
    endif
+   call forget_kept(self)
    self%is_open = .true.
    self%filename = filename
    call MPI_File_get_size(self%handle, size_, ierror)
@@ -269,6 +297,7 @@ contains
       if (ierror /= MPI_SUCCESS .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot close '//self%filename)
    endif
    self%is_written = .false.
+   call forget_kept(self)
    call MPI_File_close(self%handle, ierror)
    self%is_open = .false.
    if (ierror /= MPI_SUCCESS .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot close '//self%filename)
@@ -369,6 +398,233 @@ contains
    self%held_n = 0_I8P
    if (ierror /= MPI_SUCCESS .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot write '//self%filename)
    endsubroutine put_out
+
+   subroutine mpi_note_reads(self, is_noting)
+   !< Start, or stop, noting the runs of bytes this rank reads, for `share_reads`.
+   class(mpi_store), intent(inout) :: self      !< The store.
+   logical,          intent(in)    :: is_noting !< Start noting; stop, if false.
+
+   self%is_noting = is_noting
+   if (is_noting) self%noted_n = 0_I8P
+   endsubroutine mpi_note_reads
+
+   subroutine note(self, position, bytes)
+   !< Note a run of bytes read.
+   class(mpi_store), intent(inout) :: self     !< The store.
+   integer(I8P),     intent(in)    :: position !< Its first byte, from 0.
+   integer(I8P),     intent(in)    :: bytes    !< Its bytes.
+   integer(I8P), allocatable       :: grown(:,:) !< More room.
+
+   if (bytes <= 0_I8P) return
+   if (.not.allocated(self%noted)) allocate(self%noted(2,1024))
+   if (self%noted_n == size(self%noted, dim=2, kind=I8P)) then
+      allocate(grown(2,2_I8P*self%noted_n))
+      grown(:,1:self%noted_n) = self%noted(:,1:self%noted_n)
+      call move_alloc(from=grown, to=self%noted)
+   endif
+   self%noted_n = self%noted_n + 1_I8P
+   self%noted(:,self%noted_n) = [position, bytes]
+   endsubroutine note
+
+   subroutine mpi_share_reads(self)
+   !< Give every rank the runs of bytes rank 0 noted: rank 0 joins those that touch or lie at most `GAP` bytes apart, reads them
+   !< (up to `KEPT_MAX` bytes) and broadcasts them; every rank reads them from memory after, until the store is closed. Every
+   !< rank calls it. If rank 0 cannot read them, none is shared: each rank reads what it wants.
+   class(mpi_store), intent(inout) :: self    !< The store.
+   integer(I8P)                    :: head(2) !< Runs, and their bytes.
+   integer(I8P)                    :: done    !< Bytes broadcast.
+   integer(I8P)                    :: k       !< Counter.
+   integer                         :: ierror  !< Status of an MPI call.
+
+   call forget_kept(self)
+   head = 0_I8P
+   if (self%me == 0_I4P) then
+      call join_noted(self)
+      call read_kept(self)
+      head = [self%kept_runs, 0_I8P]
+      if (self%kept_runs > 0_I8P) head(2) = size(self%kept, kind=I8P)
+   endif
+   self%is_noting = .false.
+   self%noted_n = 0_I8P
+   if (allocated(self%noted)) deallocate(self%noted)
+   if (self%size_ == 1_I4P) return
+   call MPI_Bcast(head, 2, MPI_INTEGER8, 0, self%comm, ierror)
+   if (head(1) == 0_I8P) then
+      call forget_kept(self)
+      return
+   endif
+   if (self%me /= 0_I4P) then
+      self%kept_runs = head(1)
+      allocate(self%kept_at(head(1)), self%kept_n(head(1)), self%kept_from(head(1)), self%kept(head(2)))
+   endif
+   call MPI_Bcast(self%kept_at, int(head(1)), MPI_INTEGER8, 0, self%comm, ierror)
+   call MPI_Bcast(self%kept_n, int(head(1)), MPI_INTEGER8, 0, self%comm, ierror)
+   done = 0_I8P
+   do while (done < head(2))
+      k = min(PIECE, head(2) - done)
+      call MPI_Bcast(self%kept(done+1:done+k), int(k), MPI_BYTE, 0, self%comm, ierror)
+      done = done + k
+   enddo
+   self%kept_from(1) = 0_I8P
+   do k = 2_I8P, self%kept_runs
+      self%kept_from(k) = self%kept_from(k-1) + self%kept_n(k-1)
+   enddo
+   endsubroutine mpi_share_reads
+
+   subroutine join_noted(self)
+   !< Sort the runs noted, and join those that overlap, touch or lie at most `GAP` bytes apart; keep them up to `KEPT_MAX` bytes,
+   !< and inside the file. The result: `kept_at` and `kept_n`, `kept_runs` of them.
+   class(mpi_store), intent(inout) :: self  !< The store.
+   integer(I8P), allocatable       :: at(:) !< Starts of the runs noted, sorted.
+   integer(I8P), allocatable       :: to(:) !< Their ends, past the last byte.
+   integer(I8P)                    :: total !< Bytes kept.
+   integer(I8P)                    :: last  !< End of the run being joined.
+   integer(I8P)                    :: k     !< Counter.
+
+   self%kept_runs = 0_I8P
+   if (self%noted_n == 0_I8P) return
+   at = self%noted(1,1:self%noted_n)
+   to = at + self%noted(2,1:self%noted_n)
+   call sort_runs(at, to)
+   allocate(self%kept_at(self%noted_n), self%kept_n(self%noted_n))
+   total = 0_I8P
+   k = 1_I8P
+   do while (k <= self%noted_n)
+      if (at(k) >= self%n) exit ! past the file: nothing to keep
+      last = to(k)
+      self%kept_runs = self%kept_runs + 1_I8P
+      self%kept_at(self%kept_runs) = at(k)
+      k = k + 1_I8P
+      do while (k <= self%noted_n)
+         if (at(k) > last + GAP) exit
+         last = max(last, to(k))
+         k = k + 1_I8P
+      enddo
+      last = min(last, self%n)
+      self%kept_n(self%kept_runs) = last - self%kept_at(self%kept_runs)
+      if (total + self%kept_n(self%kept_runs) > KEPT_MAX) then ! the rest is read where it is wanted
+         self%kept_runs = self%kept_runs - 1_I8P
+         exit
+      endif
+      total = total + self%kept_n(self%kept_runs)
+   enddo
+   endsubroutine join_noted
+
+   subroutine read_kept(self)
+   !< Read the runs to keep, rank 0 alone; none is kept if one cannot be read.
+   class(mpi_store), intent(inout) :: self   !< The store.
+   type(MPI_Status)                :: status !< Status of a read.
+   integer(I8P)                    :: total  !< Bytes of the runs.
+   integer(I8P)                    :: done   !< Bytes of a run read.
+   integer(I8P)                    :: step   !< Bytes of a read.
+   integer(I8P)                    :: k      !< Counter.
+   integer                         :: ierror !< Status of an MPI call.
+
+   if (self%kept_runs == 0_I8P) then
+      call forget_kept(self)
+      return
+   endif
+   total = sum(self%kept_n(1:self%kept_runs))
+   allocate(self%kept_from(self%kept_runs), self%kept(total))
+   self%kept_at = self%kept_at(1:self%kept_runs)
+   self%kept_n = self%kept_n(1:self%kept_runs)
+   self%kept_from(1) = 0_I8P
+   do k = 2_I8P, self%kept_runs
+      self%kept_from(k) = self%kept_from(k-1) + self%kept_n(k-1)
+   enddo
+   do k = 1_I8P, self%kept_runs
+      done = 0_I8P
+      do while (done < self%kept_n(k))
+         step = min(PIECE, self%kept_n(k) - done)
+         call MPI_File_read_at(self%handle, int(self%kept_at(k) + done, MPI_OFFSET_KIND), &
+                               self%kept(self%kept_from(k)+done+1:self%kept_from(k)+done+step), int(step), MPI_BYTE, status, &
+                               ierror)
+         if (ierror /= MPI_SUCCESS) then
+            call forget_kept(self)
+            return
+         endif
+         done = done + step
+      enddo
+   enddo
+   endsubroutine read_kept
+
+   subroutine sort_runs(at, to)
+   !< Sort runs by their start: a heap sort, in place.
+   integer(I8P), intent(inout) :: at(:) !< Their starts.
+   integer(I8P), intent(inout) :: to(:) !< Their ends.
+   integer(I8P)                :: n, k  !< Runs, counter.
+
+   n = size(at, kind=I8P)
+   do k = n / 2_I8P, 1_I8P, -1_I8P
+      call sift(k, n)
+   enddo
+   do k = n, 2_I8P, -1_I8P
+      call swap(1_I8P, k)
+      call sift(1_I8P, k - 1_I8P)
+   enddo
+   contains
+      subroutine sift(first, last)
+      !< Sift a run down the heap of the first `last` runs.
+      integer(I8P), intent(in) :: first, last !< The run, the end of the heap.
+      integer(I8P)             :: i, j        !< Places.
+
+      i = first
+      do
+         j = 2_I8P * i
+         if (j > last) exit
+         if (j < last) then
+            if (at(j+1) > at(j)) j = j + 1_I8P
+         endif
+         if (at(i) >= at(j)) exit
+         call swap(i, j)
+         i = j
+      enddo
+      endsubroutine sift
+
+      subroutine swap(i, j)
+      !< Swap two runs.
+      integer(I8P), intent(in) :: i, j !< Their places.
+      integer(I8P)             :: t    !< Room.
+
+      t = at(i); at(i) = at(j); at(j) = t
+      t = to(i); to(i) = to(j); to(j) = t
+      endsubroutine swap
+   endsubroutine sort_runs
+
+   pure function kept_run(self, position, bytes) result(k)
+   !< Return the run kept that holds bytes of the file, all of them; 0 if none does.
+   class(mpi_store), intent(in) :: self     !< The store.
+   integer(I8P),     intent(in) :: position !< Their first byte, from 0.
+   integer(I8P),     intent(in) :: bytes    !< Their bytes.
+   integer(I8P)                 :: k        !< The run.
+   integer(I8P)                 :: low, high, middle !< Bounds of the search.
+
+   k = 0_I8P
+   if (self%kept_runs == 0_I8P) return
+   low = 1_I8P ! the last run that starts at or before the position
+   high = self%kept_runs
+   if (self%kept_at(1) > position) return
+   do while (low < high)
+      middle = (low + high + 1_I8P) / 2_I8P
+      if (self%kept_at(middle) <= position) then
+         low = middle
+      else
+         high = middle - 1_I8P
+      endif
+   enddo
+   if (position + bytes <= self%kept_at(low) + self%kept_n(low)) k = low
+   endfunction kept_run
+
+   subroutine forget_kept(self)
+   !< Forget the runs kept, and those noted.
+   class(mpi_store), intent(inout) :: self !< The store.
+
+   self%kept_runs = 0_I8P
+   if (allocated(self%kept_at)) deallocate(self%kept_at)
+   if (allocated(self%kept_n)) deallocate(self%kept_n)
+   if (allocated(self%kept_from)) deallocate(self%kept_from)
+   if (allocated(self%kept)) deallocate(self%kept)
+   endsubroutine forget_kept
 
    pure function mpi_place(self, first, n) result(address)
    !< Return where data of some bytes go, the first free byte of the file given: at the next multiple of `align`, if they have

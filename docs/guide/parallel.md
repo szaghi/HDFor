@@ -186,6 +186,12 @@ alignment below 0, or different on a rank, refused on every rank; gathered by 64
 alignment, the files those of the same calls without gathering, byte by byte, and a block read back by its rank while held
 is the one it wrote.
 
+`src/tests_mpi/hdfor_test_mpi_restart.F90`, on 1, 2 and 7 ranks with the same compilers: a file written by 3 ranks
+(blocks owned by them, some compressed, attributes, a group of 21 groups, a shared dataset) read by all the ranks, each its own
+blocks and its box of the shared dataset, every value as written; the bytes every rank but 0 reads from the system while it
+opens the file and reads its blocks are those of its data, within 512 bytes (without the metadata sent by rank 0 each
+read 140 kB more), while rank 0 reads the metadata; a file that is not an HDF5 one, and no file, are an error on every rank.
+
 ## Building
 
 ```bash
@@ -200,6 +206,33 @@ bash scripts/run_tests.sh --exe-dir exe-mpi --np 7
 
 LFortran is left out of the MPI modes. With ifx the MPI mode compiles with `-assume nostd_mod_proc_name`: the
 `-standard-semantics` of the other modes names module procedures as Intel MPI's `mpi_f08` was not compiled.
+
+## Restarts: reading together
+
+A file is read by the ranks together with the same store: `open(name, error, store=mpi_store(comm))` on every rank. Then
+each rank reads what it wants, its own blocks or its own box of a shared dataset, as a restart does after the blocks were
+distributed again: the file may have been written by another number of ranks, or by one.
+
+```fortran
+call f%open('run.h5', error, store=mpi_store(comm))   ! every rank
+do b = 1, blocks
+   if (owner_of(b) == me) call f%read(name_of(b), block(b), error)
+enddo
+d = f%dataset('/field', error)                         ! a shared dataset: each rank its box
+call f%read(d, box, error, start=first_of(me))
+call f%close(error)                                    ! every rank
+```
+
+Rank 0 alone reads the metadata of the file, once: `open` walks it all there, the groups, the headers, the indexes of the
+chunks and the attributes, and sends what it read to every rank, which reads it from memory after, until `close`. The other
+ranks read only their data, by independent MPI-IO: no two ranks read the same metadata from the file system, and no rank
+waits for another after `open`. The ranks need not read the same objects, nor in the same order, nor as many.
+
+What it costs: rank 0 reads all the metadata of the file, even of objects no rank will read, and every rank holds it in
+memory while the file is open, up to 1 GiB (past that, the ranks that need the rest read it themselves). Collective reads
+are not used: they would need the same calls on every rank, which a restart of blocks owned by ranks does not make, and
+collective writes gained nothing on NFS ([szaghi/HDFor#5](https://github.com/szaghi/HDFor/issues/5), T7). A file that is
+not an HDF5 one is an error on every rank.
 
 ## Changing a file together
 
@@ -219,5 +252,4 @@ call f%close(error)
 
 ## Not yet
 
-Compressed shared datasets, and reading in parallel, come in the next phases of the
-[plan](https://github.com/szaghi/HDFor/issues/4).
+Compressed shared datasets come in the next phase of the [plan](https://github.com/szaghi/HDFor/issues/4).

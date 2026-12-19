@@ -46,6 +46,8 @@ type, abstract :: byte_store
       procedure, pass(self) :: change        => store_change        !< Open a store that exists, to read and change it.
       procedure, pass(self) :: write_runs    => store_write_runs    !< Write runs of bytes, every rank its own, together.
       procedure, pass(self) :: place         => store_place         !< Return where data go, the first free byte given.
+      procedure, pass(self) :: note_reads    => store_note_reads    !< Start, or stop, noting the bytes this rank reads.
+      procedure, pass(self) :: share_reads   => store_share_reads   !< Give every rank the bytes rank 0 noted, to read them so.
 endtype byte_store
 
 type, extends(byte_store) :: stream_store
@@ -183,6 +185,22 @@ contains
    enddo
    self%writer = writer
    endsubroutine store_write_runs
+
+   subroutine store_note_reads(self, is_noting)
+   !< Start, or stop, noting the runs of bytes this rank reads, for `share_reads`. One process: nothing to note.
+   class(byte_store), intent(inout) :: self      !< The store.
+   logical,           intent(in)    :: is_noting !< Start noting; stop, if false.
+
+   if (is_noting) self%writer = self%writer ! nothing to do with the store: it stays as it is
+   endsubroutine store_note_reads
+
+   subroutine store_share_reads(self)
+   !< Give every rank the runs of bytes rank 0 noted (`note_reads`): read once there, they are read from memory after, until the
+   !< store is closed. Every rank calls it. One process: nothing to share.
+   class(byte_store), intent(inout) :: self !< The store.
+
+   self%writer = self%writer ! nothing to do with the store: it stays as it is
+   endsubroutine store_share_reads
 
    subroutine store_agree(self, failed, error)
    !< Fail on every rank if one has failed; `error` keeps the error of a rank that has its own. Every rank calls it.

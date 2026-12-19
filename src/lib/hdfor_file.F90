@@ -31,6 +31,7 @@ use hdfor_selection, only : box_of, data_box
 use hdfor_store, only : byte_store, stream_store
 use hdfor_store_image, only : image_store
 use hdfor_superblock, only : read_superblock
+use hdfor_walk, only : walk_metadata
 use hdfor_writer, only : hdf5_writer, SHARED_OWNER
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P, R16P
 implicit none
@@ -944,6 +945,7 @@ contains
    !< the objects there before that change get new headers there too, and the superblock, last, leads to them. A file killed
    !< while it changes is as it was at the last `flush` or `close`, or after. With `store=mpi_store(comm)` (`hdfor_mpi`) the
    !< ranks of `comm` open it together, every rank; changed so, the datasets there before that grow are shared by the ranks.
+   !< Read so, rank 0 alone reads its metadata, all of it, and sends it to every rank: then each reads its own data alone.
    class(hdf5_file),  intent(inout)         :: self     !< The file.
    character(*),      intent(in)            :: filename !< Its name.
    type(hdf5_error),  intent(out), optional :: error    !< The error.
@@ -975,7 +977,13 @@ contains
    else
       call self%context%store%open(filename, failure)
    endif
-   if (.not.failure%failed()) call read_superblock(self%context, failure)
+   if (.not.failure%failed()) then
+      if (self%context%store%ranks() > 1_I4P .and. .not.is_changing) then
+         call read_shared ! the ranks read it together: rank 0 the metadata, for all
+      else
+         call read_superblock(self%context, failure)
+      endif
+   endif
    self%state = READING
    if (is_changing .and. .not.failure%failed()) then
       if (self%context%base /= 0_I8P) then
@@ -991,6 +999,22 @@ contains
    self%serial = opened
    if (failure%failed()) call discard(self)
    call conclude(failure, error)
+   contains
+      subroutine read_shared
+      !< Rank 0 reads the superblock and walks the metadata of the file, its store noting what it reads; the store shares that
+      !< with every rank, which reads it from memory after. Then the other ranks read the superblock: from memory, or from the
+      !< file if rank 0 failed there, with the same error.
+      associate(store => self%context%store)
+         if (store%rank() == 0_I4P) then
+            call store%note_reads(.true.)
+            call read_superblock(self%context, failure)
+            if (.not.failure%failed()) call walk_metadata(self%context)
+            call store%note_reads(.false.)
+         endif
+         call store%share_reads
+         if (store%rank() /= 0_I4P) call read_superblock(self%context, failure)
+      endassociate
+      endsubroutine read_shared
    endsubroutine open
 
    subroutine create(self, filename, error, store, track_order)

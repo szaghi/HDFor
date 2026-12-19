@@ -35,6 +35,7 @@ public :: check_unsigned, is_number, is_widening
 public :: attribute_messages
 public :: attribute_names
 public :: data_source
+public :: CHUNKED
 public :: dataset_source
 public :: flatten_source
 public :: source_bytes

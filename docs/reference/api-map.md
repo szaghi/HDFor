@@ -10,7 +10,7 @@ checks that each has exactly one row here:
 python3 scripts/check_api_map.py --hdf5 /path/to/hdf5 --vtkfortran /path/to/VTKFortran
 ```
 
-642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **208** have a call today, **95** come with a step, **339** have none.
+642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **210** have a call today, **93** come with a step, **339** have none.
 
 ## How HDFor's calls are shaped
 
@@ -523,8 +523,8 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pset_dxpl_mpio_f` | `f%write(d, x, start=, count=)` on a shared dataset | today | collective by design, not by a switch |
 | `h5pget_dxpl_mpio_f` | `f%write(d, x, start=, count=)` on a shared dataset | today | collective by design, not by a switch |
 | `h5pget_mpio_actual_io_mode_f` | — | none | diagnostics and switches of the library's I/O paths: HDFor has one path per call |
-| `h5pset_all_coll_metadata_ops_f` | — | step 5.4 | metadata calls are collective by contract (D3); written by rank 0, or in parts (5.4) |
-| `h5pget_all_coll_metadata_ops_f` | — | step 5.4 | metadata calls are collective by contract (D3); written by rank 0, or in parts (5.4) |
+| `h5pset_all_coll_metadata_ops_f` | `f%open(name, error, store=mpi_store(comm))` | today | rank 0 reads the metadata once, at `open`, and sends it to every rank; no switch |
+| `h5pget_all_coll_metadata_ops_f` | `f%open(name, error, store=mpi_store(comm))` | today | rank 0 reads the metadata once, at `open`, and sends it to every rank; no switch |
 | `h5pset_coll_metadata_write_f` | — | step 5.4 | metadata calls are collective by contract (D3); written by rank 0, or in parts (5.4) |
 | `h5pget_coll_metadata_write_f` | — | step 5.4 | metadata calls are collective by contract (D3); written by rank 0, or in parts (5.4) |
 | `h5pset_virtual_view_f` | `f%virtual(path, sources)` | step 4.4 | virtual datasets |
