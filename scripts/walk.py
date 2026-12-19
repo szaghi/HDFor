@@ -10,7 +10,10 @@ checksum is verified.
 
 With --contract, each key met must be in the first column of a table of PAGE (docs/guide/contract.md), in backticks:
 the file holds nothing HDFor has not decided how to treat. With --blocks it lists the checksummed blocks of the file:
-address, bytes covered, where in them the checksum is taken as zero (-1: it follows them), checksum, name.
+address, bytes covered, where in them the checksum is taken as zero (-1: it follows them), checksum, name. With --map it
+lists them with the data, in the order of the file: address, bytes, `meta` or `data`, and the name of the block, or of a
+link to the dataset whose data it is (contiguous data, and chunks listed by a version 1 B-tree, one chunk or a fixed
+array; those of other indexes are not listed).
 
 Exit status 1 for a checksum that fails, a structure it cannot follow, or a key that is not in the contract.
 """
@@ -148,11 +151,16 @@ class Walker:
         self.found: Counter[str] = Counter()
         self.problems: list[str] = []
         self.blocks: list[tuple[int, int, int, int, str]] = []
+        self.extents: list[tuple[int, int, int]] = []  # the data: address, bytes, address of the dataset's header
+        self.unchecked: list[tuple[int, int, str]] = []  # metadata without a checksum: address, bytes, name
+        self.names: dict[int, str] = {}  # the name of a link to each header
+        self.current = -1  # the header walked
         self.seen: set[int] = set()
         self.only_contract = False  # leave out the chunk index of a dataset whose filters HDFor refuses
         self.base = 0
         self.osize = self.lsize = 8
         self.undefined = -1
+        self.k = {0: 16, 1: 32}  # half the children a node of a version 1 B-tree has room for, of groups and of chunks
 
     def read(self, address: int, n: int) -> bytes:
         """Return n bytes at an address."""
@@ -181,6 +189,9 @@ class Walker:
         self.found[f"superblock {version}"] += 1
         if version < 2:
             self.osize, self.lsize = head[13], head[14]
+            self.k[0] = int.from_bytes(head[18:20], "little")
+            if version == 1:
+                self.k[1] = int.from_bytes(head[24:26], "little")
             c = Cursor(head, 24 + (4 if version == 1 else 0))
             self.base = c.u(self.osize)
             c.take(3 * self.osize)
@@ -210,6 +221,7 @@ class Walker:
             if at in self.seen:
                 continue
             self.seen.add(at)
+            self.current = at
             todo += self.one_header(at)
 
     def one_header(self, address: int) -> list[int]:
@@ -368,9 +380,13 @@ class Walker:
             c.u(8)
         if flags & 16:
             c.u(1)
-        c.take(c.u(1 << (flags & 3)))
+        name = c.take(c.u(1 << (flags & 3))).decode("utf-8", "replace")
         self.found[f"{ {0: 'hard', 1: 'soft', 64: 'external'}.get(kind, kind) } link"] += 1
-        return [c.u(self.osize)] if kind == 0 else []
+        if kind != 0:
+            return []
+        address = c.u(self.osize)
+        self.names.setdefault(address, name)
+        return [address]
 
     # groups with symbol tables
 
@@ -408,11 +424,21 @@ class Walker:
         self.found[f"v1 B-tree {'groups' if kind == 0 else 'chunks'}"] += 1
         key = self.lsize if kind == 0 else 8 + 8 * (rank + 1)
         c = Cursor(self.read(address + c.at + 2 * self.osize, used * (key + self.osize) + key))
+        room = 2 * self.k[kind]  # the node takes the room of all the children it may have, and of their keys
+        self.unchecked.append(
+            (
+                address,
+                8 + 2 * self.osize + room * self.osize + (room + 1) * key,
+                f"v1 B-tree {'groups' if kind == 0 else 'chunks'}",
+            )
+        )
         out = []
         for _ in range(used):
-            c.take(key)
+            size = int.from_bytes(c.take(key)[:4], "little")  # of a chunk: its bytes in the file come first in its key
             child = c.u(self.osize)
             out += [child] if at == 0 else self.tree1(child, kind, rank, at - 1)
+            if kind == 1 and at == 0:
+                self.extents.append((child, size, self.current))
         return out
 
     # dense storage: fractal heap and version 2 B-tree
@@ -574,6 +600,11 @@ class Walker:
             return
         name = ("compact", "contiguous", "chunked", "virtual")[kind]
         self.found[f"layout {version} {name}"] += 1
+        if kind == 1 and version >= 3:
+            c = Cursor(body, 2)
+            address, size = c.u(self.osize), c.u(self.lsize)
+            if address != self.undefined:
+                self.extents.append((address, size, self.current))
         if kind != 2 or is_left_out:
             return
         if version < 3:
@@ -587,18 +618,41 @@ class Walker:
             chunk = [c.u(wide) for _ in range(n)]
             index = c.u(1)
             self.found[f"chunks by {INDEXES.get(index, index)}"] += 1
+            if index == 1:  # a single chunk: its bytes in the file, if filtered, else those of the chunk
+                size = c.u(self.lsize) if flags & 2 else 0
+                if flags & 2:
+                    c.u(4)
+                else:
+                    size = 1
+                    for d in chunk:
+                        size *= d
+                address = c.u(self.osize)
+                if address != self.undefined:
+                    self.extents.append((address, size, self.current))
             if index == 3:
                 c.u(1)
                 where = c.u(self.osize)
                 if where != self.undefined:
-                    self.fixed_array(where)
+                    whole = 1
+                    for d in chunk:
+                        whole *= d
+                    self.fixed_array(where, whole)
             del flags, chunk
             return
         if tree != self.undefined:
             self.tree1(tree, 1, rank)
 
-    def fixed_array(self, address: int) -> None:
-        """Walk the fixed array that lists the chunks of a dataset."""
+    def chunk_entries(self, raw: bytes, entry: int, whole: int) -> None:
+        """Note the chunks a part of a fixed array lists: address, then, if they are filtered, bytes and filter mask."""
+        for at in range(0, len(raw) - entry + 1, entry):
+            c = Cursor(raw, at)
+            address = c.u(self.osize)
+            size = c.u(entry - self.osize - 4) if entry > self.osize else whole
+            if address != self.undefined:
+                self.extents.append((address, size, self.current))
+
+    def fixed_array(self, address: int, whole: int = 0) -> None:
+        """Walk the fixed array that lists the chunks of a dataset (`whole`: the bytes of a chunk not filtered)."""
         data = self.read(address, 12 + self.lsize + self.osize)
         c = Cursor(data)
         if c.take(4) != b"FAHD":
@@ -614,6 +668,7 @@ class Walker:
         if count <= page:
             raw = self.read(where, head + count * entry + 4)
             self.check(where, raw[:-4], int.from_bytes(raw[-4:], "little"), "fixed array data block")
+            self.chunk_entries(raw[head:-4], entry, whole)
             return
         self.found["fixed array pages"] += 1
         pages = (count + page - 1) // page
@@ -626,7 +681,17 @@ class Walker:
             if raw[head + i // 8] >> (7 - i % 8) & 1:
                 block = self.read(at, n + 4)
                 self.check(at, block[:-4], int.from_bytes(block[-4:], "little"), "fixed array page")
+                self.chunk_entries(block[:-4], entry, whole)
             at += n + 4
+
+
+def file_map(walker: Walker) -> list[tuple[int, int, str, str]]:
+    """Return what a walked file is made of, by address: (address, bytes, `meta` or `data`, name); the name of data is that
+    of a link to its dataset."""
+    out = [(a, n, "meta", name.replace(" ", "_")) for a, n, _, _, name in walker.blocks]
+    out += [(a, n, "meta", name.replace(" ", "_")) for a, n, name in walker.unchecked]
+    out += [(a, n, "data", walker.names.get(h, f"header_{h}")) for a, n, h in walker.extents]
+    return sorted(out)
 
 
 def contract_keys(page: Path) -> set[str]:
@@ -644,6 +709,7 @@ def main() -> int:
     parser.add_argument("files", nargs="+", type=Path)
     parser.add_argument("--contract", type=Path, help="the page whose tables list the keys allowed")
     parser.add_argument("--blocks", action="store_true", help="list the checksummed blocks")
+    parser.add_argument("--map", action="store_true", help="list the blocks of metadata and the data, by address")
     args = parser.parse_args()
     total: Counter[str] = Counter()
     failed = 0
@@ -662,7 +728,10 @@ def main() -> int:
         if args.blocks:
             for address, size, hole, stored, name in walker.blocks:
                 print(f"{address} {size} {hole} {stored} {name}")
-    if args.blocks:
+        if args.map:
+            for start, size, kind, name in file_map(walker):
+                print(f"{start} {size} {kind} {name}")
+    if args.blocks or args.map:
         return 1 if failed else 0
     allowed = contract_keys(args.contract) if args.contract else None
     for key, n in sorted(total.items()):
