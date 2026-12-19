@@ -7,7 +7,9 @@ REFERENCE is the same file written right (the same program, the same ranks, on o
 wherever its ranks run); DAMAGED the one to look at. Both are compared page by page (--page, 4096 unless told). Each page
 that differs is laid against the map of REFERENCE (scripts/walk.py --map): the blocks of metadata, written by rank 0, and the
 data of each dataset, written by the rank that --rank finds in its name (a regular expression with one group, `proc(\\d+)`
-unless told; a name without it counts as rank 0). Rank r runs on node r // --ranks-per-node (64 unless told).
+unless told; a name without it counts as rank 0). Rank r runs on node r // --ranks-per-node (64 unless told). With
+--meta-rank -1 the writer of the metadata is not known (parallel HDF5 spreads its metadata writes over the ranks): a page
+of one node's data and metadata is then counted apart.
 
 It prints, for the first --show pages that differ (20 unless told), the bytes that differ and what lies in the page, with
 its writer and node; then the counts: pages that differ, those that hold the bytes of two nodes or more, those of one node
@@ -29,10 +31,11 @@ from walk import Walker, WalkError, file_map  # noqa: E402
 BLOCK = 1 << 24  # bytes compared at once
 
 
-def writer_of(kind: str, name: str, pattern: re.Pattern[str]) -> int:
-    """Return the rank that writes a structure: rank 0 the metadata, the owner the data (rank 0 if the name tells none)."""
+def writer_of(kind: str, name: str, pattern: re.Pattern[str], meta_rank: int = 0) -> int:
+    """Return the rank that writes a structure: `meta_rank` the metadata (-1: not known), the owner the data (rank 0 if the
+    name tells none)."""
     if kind == "meta":
-        return 0
+        return meta_rank
     found = pattern.search(name)
     return int(found.group(1)) if found else 0
 
@@ -69,6 +72,7 @@ def main() -> int:
     parser.add_argument("--rank", default=r"proc(\d+)")
     parser.add_argument("--page", type=int, default=4096)
     parser.add_argument("--show", type=int, default=20)
+    parser.add_argument("--meta-rank", type=int, default=0, help="the rank that writes the metadata, -1 if not known")
     args = parser.parse_args()
     pattern = re.compile(args.rank)
     walker = Walker(args.reference)
@@ -77,7 +81,9 @@ def main() -> int:
     except (WalkError, IndexError, RecursionError) as error:
         print(f"map_damage: the reference cannot be walked: {error}")
         return 2
-    layout = [(a, a + n, kind, name, writer_of(kind, name, pattern)) for a, n, kind, name in file_map(walker)]
+    layout = [
+        (a, a + n, kind, name, writer_of(kind, name, pattern, args.meta_rank)) for a, n, kind, name in file_map(walker)
+    ]
     sizes = (args.reference.stat().st_size, args.damaged.stat().st_size)
     print(
         f"reference {args.reference}: {sizes[0]} bytes, {len(layout)} structures; damaged {args.damaged}: {sizes[1]} bytes"
@@ -96,11 +102,15 @@ def main() -> int:
                 break
             if s[1] > start:
                 inside.append(s)
-        nodes = {s[4] // args.ranks_per_node for s in inside}
+        nodes = {s[4] // args.ranks_per_node for s in inside if s[4] >= 0}
+        unknown = any(s[4] < 0 for s in inside)  # metadata of a writer not known
         counts["pages that differ"] += 1
-        counts[
-            f"pages of {'two nodes or more' if len(nodes) > 1 else 'one node alone' if nodes else 'no structure'}"
-        ] += 1
+        if len(nodes) > 1:
+            counts["pages of two nodes or more"] += 1
+        elif unknown:
+            counts[f"pages of {'one node and ' if nodes else ''}metadata of a writer not known"] += 1
+        else:
+            counts[f"pages of {'one node alone' if nodes else 'no structure'}"] += 1
         touched = False
         for a, b, kind, name, rank in inside:
             if a <= last and b > first:
@@ -112,7 +122,8 @@ def main() -> int:
             print(f"page {number} at {start}: {bad} bytes differ, {first}..{last}")
             for a, b, kind, name, rank in inside:
                 mark = " <- differs" if a <= last and b > first else ""
-                print(f"    {kind} {name} [{a}, {b}) rank {rank} node {rank // args.ranks_per_node}{mark}")
+                who = f"rank {rank} node {rank // args.ranks_per_node}" if rank >= 0 else "writer not known"
+                print(f"    {kind} {name} [{a}, {b}) {who}{mark}")
     for key, n in counts.most_common():
         print(f"{n:9d}  {key}")
     for key, n in hit.most_common():
