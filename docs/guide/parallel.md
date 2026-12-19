@@ -160,6 +160,26 @@ call f%create('run.h5', error, store=mpi_store(comm, info=info%MPI_VAL, align=10
 Every rank gives the same alignment; an alignment below 0, or one that differs on a rank, is an error on every rank at
 `create` or `open`. Without the options the file is the same, byte for byte.
 
+### One file from several nodes: where it is safe
+
+The ranks of a file of HDFor write bytes of their own. But a file system may cache pages, not bytes: then two nodes that
+write parts of one page can each send the other's part back as it was ([szaghi/HDFor#6](https://github.com/szaghi/HDFor/issues/6)).
+Measured, 2026-12-19:
+
+| Where | One file from the ranks of several nodes | Measured on |
+|---|---|---|
+| One node, any file system | right | MOTIOn's G4, 32 ranks, 21 runs of 21; this suite |
+| Lustre, no lock in MPI-IO | right; compressed data aligned with `align=4096` written 5 times faster | ESA SpaceHPC, 2 nodes x 96, 3 cases (PBS job 200000) |
+| NFS, a file for each rank | right | every job of #6 |
+| NFS, OMPIO's lock (its default there) | right, as far as it went; too slow: 1.7 GB not done in 65 minutes on 4 nodes | medooza, job 1374817 |
+| NFS, no lock (`OMPI_MCA_fs_ufs_lock_algorithm=1`) | **damaged**, at the pages two nodes write | medooza, 4 nodes x 64 (jobs 1374802, 1375117) |
+| NFS, no lock, `align=4096` | uncompressed data right; compressed **damaged**: the chunk indexes are not aligned yet (#6 F3) | medooza (jobs 1374818, 1375117) |
+
+Parallel HDF5 is no safer on NFS without the lock: in the same case its contiguous file read back wrong in every dataset,
+and its chunked file could not be written or hung (jobs 1375251, 1375349). HDFor chooses nothing here: it does not know the
+file system or the nodes of its ranks. Open MPI locks on NFS unless told not to. So on NFS, from several nodes, write a
+file for each rank, or keep the lock; never `OMPI_MCA_fs_ufs_lock_algorithm=1` there.
+
 ### On NFS
 
 NFS is not a parallel file system, and Open MPI's MPI-IO (OMPIO) is careful with it, for HDFor and the HDF5 library alike.
@@ -171,9 +191,10 @@ Measured on an NFS 4 server (Isilon), 64 ranks of two nodes, Open MPI 5.0.11:
   without the locks, 256 ranks of four nodes wrote a file read back with wrong values on the ranks at the boundaries of the
   nodes (127, 128, 191, 255), and a compressed one with a chunk whose checksum did not match (MOTIOn's G4, job 1374802,
   2026-12-19); the same program on one node was right in 21 runs of 21. On one node, and for files of one rank each, it
-  is safe. Aligning every rank's data to the pages does not make it safe: with `align=4096` the uncompressed file was
+  is safe. Aligning every rank's data to the pages does not make it safe yet: with `align=4096` the uncompressed file was
   right in 2 runs of 2, the compressed one damaged in both, its chunk index and its chunks read back wrong on the ranks of
-  the second node (job 1374818). With the locks, the same 1.7 GB did not finish in 65 minutes (job 1374817). On
+  the second node (job 1374818). The chunk index of each dataset is written by rank 0 right after the chunks, on the page
+  of the last one, which is not aligned (#6 T2, jobs 1375117 and 1375183: every damaged page holds the bytes of two nodes). With the locks, the same 1.7 GB did not finish in 65 minutes (job 1374817). On
   medooza's NFS, write one file from the ranks of one node, or a file for each rank.
 - Every `MPI_File_open` opens a shared file pointer, which neither writer uses; on ranks of several nodes it locks a file
   next to the data (`sharedfp/lockedfile`), and once waited 13 minutes there. `export OMPI_MCA_sharedfp=individual` takes
