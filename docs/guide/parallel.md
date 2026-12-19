@@ -165,8 +165,13 @@ Every rank gives the same alignment; an alignment below 0, or one that differs o
 NFS is not a parallel file system, and Open MPI's MPI-IO (OMPIO) is careful with it, for HDFor and the HDF5 library alike.
 Measured on an NFS 4 server (Isilon), 64 ranks of two nodes, Open MPI 5.0.11:
 
-- OMPIO locks every write on NFS (`fs_ufs_lock_algorithm` 0): 1.1 GB took more than 14 minutes. The ranks of a file of
-  HDFor write bytes of their own, so `export OMPI_MCA_fs_ufs_lock_algorithm=1` (never lock) is safe.
+- OMPIO locks every write on NFS (`fs_ufs_lock_algorithm` 0): 1.1 GB took more than 14 minutes. **Keep the locks across
+  nodes**: `OMPI_MCA_fs_ufs_lock_algorithm=1` (never lock) is fast, and it is not safe there. The ranks of a file of HDFor
+  write bytes of their own, but NFS clients cache pages, and two ranks on different nodes can write bytes of the same page:
+  without the locks, 256 ranks of four nodes wrote a file read back with wrong values on the ranks at the boundaries of the
+  nodes (127, 128, 191, 255), and a compressed one with a chunk whose checksum did not match (MOTIOn's G4, job 1374802,
+  2026-12-19); the same program on one node was right in 21 runs of 21. On one node, and for files of one rank each, it
+  is safe. Whether aligning every rank's data to the pages (`align=4096`) makes it safe across nodes is not known yet.
 - Every `MPI_File_open` opens a shared file pointer, which neither writer uses; on ranks of several nodes it locks a file
   next to the data (`sharedfp/lockedfile`), and once waited 13 minutes there. `export OMPI_MCA_sharedfp=individual` takes
   no lock.

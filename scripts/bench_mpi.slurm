@@ -10,9 +10,11 @@
 #   HDF5_ROOT     parallel HDF5 built by them (default: medooza's, for ADAM)
 #   VARIANTS      "ALIGN:THRESHOLD:HINTS:GATHER ..." (default: none; hints; 1 MiB from 64 kB; both; both and 4 MiB gathered)
 #   SIZES, CELLS, REPETITIONS, LIMIT, FAMILY: as for scripts/bench_mpi.sh (defaults here: "64 256", 38, 11, 10)
-#   LOCKING       Open MPI's OMPIO on NFS: how it locks the file (fs_ufs_lock_algorithm; default 1, never: the ranks write
-#                 bytes of their own). Its default (0) locks every write on NFS: on medooza's NFS 4, 64 ranks of two nodes
-#                 wrote 1.1 GB in more than 14 minutes so, both writers alike (job 1374325).
+#   LOCKING       Open MPI's OMPIO on NFS: how it locks the file (fs_ufs_lock_algorithm; default here 1, never). Its
+#                 default (0) locks every write on NFS: on medooza's NFS 4, 64 ranks of two nodes wrote 1.1 GB in more than
+#                 14 minutes so, both writers alike (job 1374325). Without the locks the files are for timing only: across
+#                 nodes NFS clients write back pages that other nodes' ranks wrote bytes of, and a file read back wrong at the
+#                 boundaries of the nodes (MOTIOn's G4, job 1374802, 2026-12-19). Never 1 for files to keep.
 #   SRUN_ARGS     what the launcher takes, as "-N 2 --ntasks-per-node=4": part of the job (default: all of it)
 #   TRACE         1: the system calls of every rank on the files timed (scripts/posix_trace.c, preloaded in the runs only),
 #                 summed per file and opening by scripts/trace_summary.py after each variant (szaghi/HDFor#5)

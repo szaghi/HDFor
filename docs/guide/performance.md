@@ -116,7 +116,9 @@ HDFor's time at 615 MB: 5 writes of a block become one. `scripts/bench_mpi.slurm
 job.
 
 On a cluster, 64 ranks of two nodes writing on NFS 4 (medooza's `/ifs`, an Isilon), Open MPI 5.0.11 (OMPIO), 140 and 560 MB
-with the same blocks, medians of 11, 2026-12-18. HDFor was **twice as slow** as the library, whatever the options (job
+with the same blocks, medians of 11, 2026-12-18, both writers without OMPIO's locks (`fs_ufs_lock_algorithm=1`): times, not
+files to keep, since without the locks a file written from several nodes can be wrong where their ranks' bytes share a page
+([Parallel files](./parallel#on-nfs)). HDFor was **twice as slow** as the library, whatever the options (job
 1374386), until it set the size of the file before closing it, as the library does ([szaghi/HDFor#5](https://github.com/szaghi/HDFor/issues/5);
 now: job 1374408):
 
