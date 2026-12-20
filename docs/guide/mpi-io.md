@@ -131,9 +131,10 @@ barrier to the barrier after `close`, in seconds:
 | 40 | compressed | 6.96 (6.47) | 7.86 (6.71) | 6,185 to 7,678 of 20,480, every run | 0, every run | 175.3 → 213.6 MB |
 
 Some runs stalled on the server, aligned or not (in 5 of the 8 cases, 12 to 142 s, against 2 to 8 s for the others): the
-medians are hardly moved by them. MOTIOn's G4 (job 1374818) reported the aligned file 30 to 100 times slower than the unaligned one, on 4 nodes x 64,
-with `threshold=512` and the version before [#6](https://github.com/szaghi/HDFor/issues/6) F3: that is not seen here, and
-what caused it is not known. The default lock was not run in this job: its times are in [Locks on NFS](#locks-on-nfs).
+medians are hardly moved by them. MOTIOn's G4 (job 1374818, 4 nodes x 64, `threshold=1`, the version before
+[#6](https://github.com/szaghi/HDFor/issues/6) F3) measured the aligned file in 93 and 137 s against 1.4 to 3.2 s for a file
+of each rank: two runs, which stalls such as these explain as well as a cost of the alignment; a rerun is needed to tell.
+The default lock was not run in this job: its times are in [Locks on NFS](#locks-on-nfs).
 
 ## The file systems measured
 
