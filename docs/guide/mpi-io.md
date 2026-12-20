@@ -17,8 +17,8 @@ Answer two questions: do the ranks of the file run on **one node or several**, a
 |---|---|---|---|
 | one node | any | one file, any setting of this page; on a node's own disk, `size_at_close=.false.` | |
 | several nodes | Lustre | one file, no lock needed; `align=` for compressed datasets | |
-| several nodes | NFS | a file for each node, written by the ranks of that node (its own communicator), or for each rank | `lock_algorithm=1` without the alignment below |
-| several nodes | NFS, one file, datasets owned by one rank each | `mpi_store(comm, align=4096, threshold=1)` with `OMPI_MCA_fs_ufs_lock_algorithm=1` | shared datasets in that file; `lock_algorithm=3` |
+| several nodes | NFS | a file for each node, written by the ranks of that node (its own communicator), or for each rank: right, and the fastest by far | `lock_algorithm=1` without the alignment below |
+| several nodes | NFS, one file, datasets owned by one rank each | `mpi_store(comm, align=4096, threshold=1)` with `OMPI_MCA_fs_ufs_lock_algorithm=1`: right, but on 4 nodes 14 to 200 times slower than a file for each rank | shared datasets in that file; `lock_algorithm=3` |
 | several nodes | NFS, one file with shared datasets | Open MPI's default lock (right, but slow), or a parallel file system | `lock_algorithm=1` |
 | several nodes | GPFS, BeeGFS, any other | check it first: [How to check a machine](#how-to-check-a-machine) | |
 
@@ -42,7 +42,9 @@ What is behind each row:
 - **What the alignment costs.** Little in time, some room in compressed files: from 2 nodes x 32, without the lock, the
   aligned file was written as fast as the unaligned one, or faster, uncompressed, and up to 30 % slower compressed, by
   the median of 5 runs; the compressed file takes 22 % more room ([The alignment on NFS](#the-alignment-on-nfs)). The
-  unaligned files, at those times, were damaged in every run.
+  unaligned files, at those times, were damaged in every run. Against a file for each rank the cost is one file's, not
+  the alignment's: on 4 nodes x 64 one file, aligned or not, waits on the server for tens of seconds in most runs, a file
+  for each rank never did ([One file against a file for each rank](#one-file-against-a-file-for-each-rank)).
 - **NFS, the default lock.** Right, as far as it was measured, and slow: it locks the whole file for every write, so the
   writes of all the ranks go one at a time ([Locks](#locks-on-nfs)).
 - **Lustre.** Lustre keeps the caches of its clients coherent: one file from 2 nodes x 96 of ESA's SpaceHPC, without
@@ -147,14 +149,34 @@ On 4 nodes x 64, the same bench at `0ba675e`, 10 blocks a rank (20,480 datasets)
 The aligned file was right in 14 runs of 14 and the unaligned one damaged in 14 of 14. The server stalled more often than
 on 2 nodes: 11 runs of 28 took 45 to 231 s, aligned or not (the plain unaligned file in 5 of its 7: its median is a
 stall's). Without them the aligned compressed file took 10 to 15 s (5 runs of 7), and the plain one 5 to 6 s (4 of 7); G4's 93 and 137 s
-are among the stalls.
+are among the stalls. The waits are not the alignment's: the unaligned file has them as often.
+
+### One file against a file for each rank
+
+MOTIOn's G4 compared one file with a file for each rank. `hdfor_bench_nodes` with `ALIGN -1` writes the same datasets to a
+file for each rank, by HDFor alone (no MPI-IO). 4 nodes x 64 of medooza's NFS, `lock_algorithm=1`, 10 blocks a rank, the
+four cases in turn, 7 runs each (job 1376940, 2026-12-20); the write, from a barrier to the barrier after `close`, in
+seconds:
+
+| Data | A file for each rank: median (least, most) | One file aligned: median (least, most) | Datasets wrong |
+|---|---|---|---|
+| plain | 1.07 (1.06, 1.49) | 15.5 (9.99, 231) | 0 in every run of both |
+| compressed | 0.42 (0.38, 0.57) | 85.6 (15.6, 274) | 0 in every run of both |
+
+No run of the files of the ranks waited: 14 of 14 took 1.5 s or less. The one file did in 9 of its 14 runs, 41 to 274 s,
+and even its quickest runs took 10 to 16 s. So the long waits seen on several nodes of NFS come with
+one file shared by the nodes, aligned or not, and G4's verdict stands: on medooza's NFS, from 4 nodes, one file costs 14 to
+200 times a file for each rank. Where the time goes (the closes of the ranks, the size set before them, the server
+reconciling the pages of 4 clients) was not traced. In this job the aligned compressed file waited more often (6 runs of
+7) than in job 1376560 (2 of 7), where it did not follow a run of the files of the ranks; two jobs cannot tell whether the
+order or the load of the server made the difference.
 
 ## The file systems measured
 
 | File system | Where | One node | Several nodes |
 |---|---|---|---|
 | local disk (xfs, tmpfs) | WSL box, medooza's nodes | right; `size_at_close=.false.` saves ~0.5 s a close at 64 ranks | — |
-| NFS 4 (Isilon) | medooza, `/ifs` | right with any lock | default lock: right, slow; no lock: damaged, but right with `align=4096, threshold=1` and no shared dataset; a file for each rank: right |
+| NFS 4 (Isilon) | medooza, `/ifs` | right with any lock | default lock: right, slow; no lock: damaged, but right with `align=4096, threshold=1` and no shared dataset, though 14 to 200 times slower than a file for each rank on 4 nodes; a file for each rank: right and fastest |
 | Lustre | ESA SpaceHPC | — | no lock: right in every case; compressed and aligned (`align=4096`) 5 times faster than unaligned (10.1 s against 53.3 s, 4 blocks a rank, one run) |
 | GPFS, BeeGFS, others | — | not measured | not measured |
 
