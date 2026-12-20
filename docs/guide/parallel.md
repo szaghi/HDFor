@@ -42,7 +42,10 @@ A dataset of every rank, each writing its part, as a grid cut among the ranks: i
 written through its handle, by every rank together. Each rank writes its box (`start`, the shape of its array or `count`);
 a rank with nothing to write calls the same write with `count=0`. The boxes go to the file in one collective write
 (`MPI_File_write_all`), each rank's elements where they belong, however the grid is cut: the file is the one a single
-process writes with the same calls, byte by byte.
+process writes with the same calls, byte by byte, but for one thing: with Open MPI, the padding of a chunk past the end of
+the dataset, which no rank writes, can hold bytes of MPI-IO's buffer instead of zeros
+([#7](https://github.com/szaghi/HDFor/issues/7), [MPI-IO and file systems](./mpi-io#open-mpi-s-settings)). The values
+read are the same.
 
 ```fortran
 call f%declare('/pressure', 0._R8P, [nx, ny, nz], error, shared=.true.)   ! every rank
@@ -144,83 +147,20 @@ call MPI_Info_set(info, 'cb_buffer_size', '16777216')   ! hints, for the MPI-IO 
 call f%create('run.h5', error, store=mpi_store(comm, info=info%MPI_VAL, align=1048576, threshold=65536))
 ```
 
-- `info=`: an MPI info object, its hints given to `MPI_File_open` (`h5pset_fapl_mpio_f`). Which hints count depends on
-  the MPI-IO of the machine (ROMIO's `cb_*`, `romio_*`, `striping_*`; Open MPI's OMPIO reads some of them). The store
-  keeps the object: free it after the file is closed. Hints change no byte of the file.
-- `align=`: bytes; the data of a dataset of one piece, and each chunk, of at least `threshold=` bytes (1 unless told)
-  start at a multiple of them (`h5pset_alignment_f`), so that a rank's write begins on a stripe of the file system, or a
-  block of its server, and no two ranks share one. So do the chunk index of each dataset in chunks, which rank 0 writes
-  after the chunks of their owner, and the start of the metadata, which rank 0 writes after the data of all: with
-  `threshold=1` no page of the file holds the bytes of two ranks, but in a shared dataset, whose parts the ranks write
-  side by side. The space before an aligned piece is left empty: with
-  pieces just above `threshold` the file grows by up to `align` bytes each.
+`info=` (MPI-IO hints), `align=` and `threshold=` (where pieces start), `gather=` (a rank's writes that follow one another
+held and written as one) and `size_at_close=` (the size set before closing). Every rank gives the same values; without
+them the file is the same, byte for byte. What each does, what the file system needs, and which settings of Open MPI are
+safe on several nodes: [MPI-IO and file systems](./mpi-io).
 
-- `gather=`: bytes; the writes of a rank that follow one another in the file are held, up to that many bytes, and go to
-  the file system as one: a block of a few datasets owned by a rank becomes one large write instead of one per dataset.
-  What is held is written before any read, collective write, `flush` or `close`; the file is the same, byte for byte,
-  and a rank holds `gather` bytes more. A write as large as `gather` or larger goes as it is.
+### One file from several nodes
 
-Every rank gives the same alignment; an alignment below 0, or one that differs on a rank, is an error on every rank at
-`create` or `open`. Without the options the file is the same, byte for byte.
-
-### One file from several nodes: where it is safe
-
-The ranks of a file of HDFor write bytes of their own. But a file system may cache pages, not bytes: then two nodes that
-write parts of one page can each send the other's part back as it was ([szaghi/HDFor#6](https://github.com/szaghi/HDFor/issues/6)).
-Measured, 2026-12-19:
-
-| Where | One file from the ranks of several nodes | Measured on |
-|---|---|---|
-| One node, any file system | right | MOTIOn's G4, 32 ranks, 21 runs of 21; this suite |
-| Lustre, no lock in MPI-IO | right; compressed data aligned with `align=4096` written 5 times faster | ESA SpaceHPC, 2 nodes x 96, 3 cases (PBS job 200000) |
-| NFS, a file for each rank | right | every job of #6 |
-| NFS, OMPIO's lock (its default there) | right, as far as it went; too slow: 1.7 GB not done in 65 minutes on 4 nodes | medooza, job 1374817 |
-| NFS, no lock (`OMPI_MCA_fs_ufs_lock_algorithm=1`) | **damaged**, at the pages two nodes write | medooza, 4 nodes x 64 (jobs 1374802, 1375117) |
-| NFS, no lock, `align=4096, threshold=1` | right, uncompressed and compressed, since #6 F3 aligns the chunk indexes and the metadata (before it, compressed **damaged**) | medooza, 2 nodes x 32, 3 runs of 3 (job 1375690; before: 1374818, 1375117, 1375672) |
-
-Parallel HDF5 is no safer on NFS without the lock: in the same case its contiguous file read back wrong in every dataset,
-and its chunked file could not be written or hung (jobs 1375251, 1375349). HDFor chooses nothing here: it does not know the
-file system or the nodes of its ranks. Open MPI locks on NFS unless told not to. So on NFS, from several nodes, write a
-file for each rank, keep the lock, or align every piece to the pages: `mpi_store(comm, align=4096, threshold=1)`, with
-`OMPI_MCA_fs_ufs_lock_algorithm=1`, if no dataset is shared; never that setting without the alignment.
-
-### On NFS
-
-NFS is not a parallel file system, and Open MPI's MPI-IO (OMPIO) is careful with it, for HDFor and the HDF5 library alike.
-Measured on an NFS 4 server (Isilon), 64 ranks of two nodes, Open MPI 5.0.11:
-
-- OMPIO locks every write on NFS (`fs_ufs_lock_algorithm` 0): 1.1 GB took more than 14 minutes. **Keep the locks across
-  nodes**: `OMPI_MCA_fs_ufs_lock_algorithm=1` (never lock) is fast, and it is not safe there. The ranks of a file of HDFor
-  write bytes of their own, but NFS clients cache pages, and two ranks on different nodes can write bytes of the same page:
-  without the locks, 256 ranks of four nodes wrote a file read back with wrong values on the ranks at the boundaries of the
-  nodes (127, 128, 191, 255), and a compressed one with a chunk whose checksum did not match (MOTIOn's G4, job 1374802,
-  2026-12-19); the same program on one node was right in 21 runs of 21. On one node, and for files of one rank each, it
-  is safe. Aligning every rank's data to the pages makes it safe when nothing else shares a page: with `align=4096` the
-  uncompressed file was right in 2 runs of 2, the compressed one damaged in both, its chunk index and its chunks read back
-  wrong on the ranks of the second node (job 1374818): the chunk index of each dataset was written by rank 0 right after
-  the chunks, on the page of the last one (#6 T2, jobs 1375117 and 1375183: every damaged page holds the bytes of two
-  nodes). Since #6 F3 the index and the start of the metadata are aligned too: with `align=4096, threshold=1` no page holds
-  the bytes of two ranks, and both files were right in 3 runs of 3 from 2 nodes x 32 (job 1375690). With the locks, the
-  same 1.7 GB did not finish in 65 minutes (job 1374817). On medooza's NFS, write one file from the ranks of one node, a
-  file for each rank, or one file aligned to the pages with `threshold=1`.
-- Why the lock is so slow ([#6](https://github.com/szaghi/HDFor/issues/6) T3, every rank's system calls timed by
-  `scripts/posix_trace.c`, MOTIOn's checkpoint of 1 block a rank, compressed): OMPIO's default (0) on NFS locks the
-  whole file for each write, as `lock_algorithm=2` does, so the writes of all the ranks go one at a time. 64 ranks of one
-  node made 898 writes (4.4 MB) in 487 s: 0.16 s writing, up to 336 s waiting for the lock (`2`: 307 s); 256 ranks of four
-  nodes, 3,586 writes in 852 s, and twice the blocks did not end in 40 minutes. The time follows the writes, not the
-  bytes. Locking only the bytes written (`lock_algorithm=3`) made the same calls in 3.5 s and 12.5 s, and every file that
-  it finished was right, from 2 and 4 nodes; but 2 of its 4 runs of 10 blocks a rank hung, with no error (jobs
-  1375762, 1375807, 1375867, 1375875). It is not a setting to use.
-- Every `MPI_File_open` opens a shared file pointer, which neither writer uses; on ranks of several nodes it locks a file
-  next to the data (`sharedfp/lockedfile`), and once waited 13 minutes there. `export OMPI_MCA_sharedfp=individual` takes
-  no lock.
-- ROMIO (`OMPI_MCA_io=romio341`) locks around its writes on NFS: 140 MB did not finish in 20 minutes.
-- `close` sets the size of a file written to its end before `MPI_File_close`, as the library does: on NFS a change of size
-  makes each node send what it holds of the file at once; without it the closes of the ranks sent it one after the other,
-  twice as long from two nodes on ([szaghi/HDFor#5](https://github.com/szaghi/HDFor/issues/5)). It costs on a node's own
-  disk (Open MPI sets the size by an `ftruncate` on every rank: ~0.5 s a close with 64 ranks on xfs): a program that knows
-  its files are local gives `mpi_store(comm, size_at_close=.false.)`. The file is the same, byte for byte, either way;
-  every rank gives the same value, or `create` fails on every rank.
+The ranks of a file of HDFor write bytes of their own, but a file system may cache pages, not bytes. Then two nodes that
+write parts of one page can each send the other's part back as it was
+([szaghi/HDFor#6](https://github.com/szaghi/HDFor/issues/6)). One node is always safe, and so is Lustre. On NFS, from
+several nodes, write a file for each node or rank, keep Open MPI's lock (slow), or align every piece to the pages:
+`mpi_store(comm, align=4096, threshold=1)` with `OMPI_MCA_fs_ufs_lock_algorithm=1`, if no dataset is shared. Never that
+setting without the alignment. HDFor chooses nothing here: it does not know the file system or the nodes of its ranks.
+The measurements, the locks and the best practice: [MPI-IO and file systems](./mpi-io#best-practice).
 
 ## What is checked
 
@@ -246,7 +186,7 @@ Intel MPI:
 
 `src/tests_mpi/hdfor_test_mpi_align.F90`, on the same ranks and compilers: with hints and an alignment of 4096 bytes
 from 1024, every value of owned, shared, growing and compressed datasets read back; every piece and chunk of 1024 bytes or
-more at a multiple of 4096, the smaller ones where they fall; the file with hints alone that without, byte by byte; an
+more at a multiple of 4096, the smaller ones where they fall, and so the chunk index and the start of the metadata; the file with hints alone that without, byte by byte; an
 alignment below 0, or different on a rank, refused on every rank; gathered by 64 kB, by less than a block and by 1 MiB with
 alignment, the files those of the same calls without gathering, byte by byte, and a block read back by its rank while held
 is the one it wrote.
