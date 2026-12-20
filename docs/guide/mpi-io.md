@@ -133,8 +133,21 @@ barrier to the barrier after `close`, in seconds:
 Some runs stalled on the server, aligned or not (in 5 of the 8 cases, 12 to 142 s, against 2 to 8 s for the others): the
 medians are hardly moved by them. MOTIOn's G4 (job 1374818, 4 nodes x 64, `threshold=1`, the version before
 [#6](https://github.com/szaghi/HDFor/issues/6) F3) measured the aligned file in 93 and 137 s against 1.4 to 3.2 s for a file
-of each rank: two runs, which stalls such as these explain as well as a cost of the alignment; a rerun is needed to tell.
+of each rank: two runs, which stalls such as these explain as well as a cost of the alignment. Rerun on 4 nodes:
 The default lock was not run in this job: its times are in [Locks on NFS](#locks-on-nfs).
+
+On 4 nodes x 64, the same bench at `0ba675e`, 10 blocks a rank (20,480 datasets), 7 runs a case (job 1376560,
+2026-12-20):
+
+| Data | Unaligned: median (least) | Aligned: median (least) | Datasets wrong, unaligned | Aligned | Size, unaligned → aligned |
+|---|---|---|---|---|---|
+| plain | 108.2 (5.68) | 5.55 (4.95) | 193 to 368, every run | 0, every run | 1,702 → 1,723 MB |
+| compressed | 8.01 (6.92) | 14.21 (10.31) | 8,087 to 11,695, every run | 0, every run | 175.3 → 213.6 MB |
+
+The aligned file was right in 14 runs of 14 and the unaligned one damaged in 14 of 14. The server stalled more often than
+on 2 nodes: 11 runs of 28 took 45 to 231 s, aligned or not (the plain unaligned file in 5 of its 7: its median is a
+stall's). Without them the aligned compressed file took 10 to 15 s (5 runs of 7), and the plain one 5 to 6 s (4 of 7); G4's 93 and 137 s
+are among the stalls.
 
 ## The file systems measured
 
