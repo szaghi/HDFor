@@ -7,7 +7,8 @@ program hdfor_bench_nodes
 !< Every rank declares the blocks of every rank, in MOTIOn's names and order (szaghi/HDFor#6): for each rank and block the
 !< datasets `block_<b>-proc<r>-origin` and `-dxdydz` (3 reals each, in one piece), then for each of 6 fields `-q<v>` of each
 !< block (24^3 reals, one chunk, compressed at LEVEL, 1 unless told); the rank of the block writes them. ALIGN bytes (0 unless
-!< told) go to `mpi_store(comm, align=, threshold=1)`. The values depend only on the rank, the block and the field: the file is
+!< told) go to `mpi_store(comm, align=, threshold=1)`; ALIGN -1 writes a file for each rank instead, FILE-proc<rank>, its
+!< datasets only, in the same names and order, by HDFor alone (no MPI-IO), as MOTIOn's G4 compares (szaghi/HDFor#6). The values depend only on the rank, the block and the field: the file is
 !< the same, byte for byte, wherever the ranks run. It is kept (FILE): scripts/map_damage.py compares it with one written on
 !< one node. Then every rank opens the file alone and reads its datasets back, bit by bit, as MOTIOn does: each one that
 !< differs, or fails to read, is printed with its rank. Rank 0 prints the times of the write and of the read, and the count.
@@ -100,6 +101,22 @@ contains
    integer          :: r         !< Counter.
    integer(I4P)     :: b, v      !< Counters.
 
+   if (align < 0) then ! a file for each rank: its own datasets, written as they come
+      call f%create(own_file(), error)
+      do b = 1_I4P, blocks
+         call f%write(name_of(me, b, 'origin'), [real(me, R8P), real(b, R8P), 0.5_R8P], error)
+         call f%write(name_of(me, b, 'dxdydz'), [0.1_R8P, 0.2_R8P, real(b, R8P)], error)
+      enddo
+      do v = 1_I4P, FIELDS
+         do b = 1_I4P, blocks
+            call field(me, b, v, q)
+            call f%write(name_of(me, b, field_name(v)), q, error=error, compression=level)
+         enddo
+      enddo
+      call f%close(error)
+      if (error%failed()) error stop 'hdfor_bench_nodes: the file of a rank was not written: '//trim(error%message)
+      return
+   endif
    call f%create(filename, error, store=mpi_store(MPI_COMM_WORLD%MPI_VAL, align=align, threshold=1))
    do r = 0, ranks - 1
       do b = 1_I4P, blocks
@@ -139,7 +156,11 @@ contains
    integer(I4P)           :: b, v       !< Counters.
 
    wrong = 0
-   call f%open(filename, error)
+   if (align < 0) then
+      call f%open(own_file(), error)
+   else
+      call f%open(filename, error)
+   endif
    if (error%failed()) then
       print '(A,I0,A)', 'rank ', me, ' cannot open the file: '//trim(error%message)
       wrong = 1
@@ -158,6 +179,15 @@ contains
    enddo
    call f%close(error)
    endfunction read_back
+
+   function own_file() result(name)
+   !< Return the file of this rank, when each rank writes its own.
+   character(:), allocatable :: name   !< Its name.
+   character(16)             :: buffer !< Room for the rank.
+
+   write(buffer, '(I6.6)') me
+   name = filename//'-proc'//trim(buffer)
+   endfunction own_file
 
    subroutine verdict(name, is_right, error, wrong)
    !< Count and print a dataset read back wrong; forget its error, if any, for the next read.
