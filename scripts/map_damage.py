@@ -2,6 +2,7 @@
 """Map where a file written by the ranks of several nodes differs from the same file written right, and by whom.
 
 Usage: python3 scripts/map_damage.py [--ranks-per-node N] [--rank RE] [--page BYTES] [--show N] REFERENCE DAMAGED
+       python3 scripts/map_damage.py --pages [--ranks-per-node N] [--rank RE] [--page BYTES] [--show N] FILE
 
 REFERENCE is the same file written right (the same program, the same ranks, on one node: HDFor writes the same bytes
 wherever its ranks run); DAMAGED the one to look at. Both are compared page by page (--page, 4096 unless told). Each page
@@ -15,6 +16,11 @@ It prints, for the first --show pages that differ (20 unless told), the bytes th
 its writer and node; then the counts: pages that differ, those that hold the bytes of two nodes or more, those of one node
 alone, and the structures that differ, by kind. A page of one node alone that differs is not explained by two nodes
 sharing pages. Exit status 1 if the files differ.
+
+With --pages there is one file, and nothing is compared: from its map alone, it prints the pages that hold the bytes of
+ranks of two nodes or more (--ranks-per-node 1: of two ranks or more), the pages that an NFS client without a lock can
+write back with a stale copy of another node's bytes (szaghi/HDFor#6), and exits with status 1 if there is one. The check
+needs no race: a file written on one node shows them too.
 """
 
 from __future__ import annotations
@@ -63,11 +69,33 @@ def pages_that_differ(reference: Path, damaged: Path, page: int) -> list[tuple[i
     return out
 
 
+def shared_pages(layout: list[tuple[int, int, str, str, int]], page: int, per_node: int, show: int) -> int:
+    """Print the pages that hold the bytes of two nodes or more (writer not known: counted apart); return their count."""
+    writers: dict[int, set[int]] = {}
+    inside: dict[int, list[tuple[int, int, str, str, int]]] = {}
+    for s in layout:
+        a, b = s[0], s[1]
+        if b <= a:
+            continue
+        for p in {a // page, (b - 1) // page}:  # a page inside a structure holds it alone
+            writers.setdefault(p, set()).add(s[4] // per_node if s[4] >= 0 else -1)
+            inside.setdefault(p, []).append(s)
+    shared = sorted(p for p, w in writers.items() if len(w - {-1}) > 1)
+    for p in shared[:show]:
+        print(f"page {p} at {p * page}:")
+        for a, b, kind, name, rank in sorted(inside[p]):
+            who = f"rank {rank} node {rank // per_node}" if rank >= 0 else "writer not known"
+            print(f"    {kind} {name} [{a}, {b}) {who}")
+    print(f"{len(shared):9d}  pages of two nodes or more, of {len(writers)} pages where a structure starts or ends")
+    return len(shared)
+
+
 def main() -> int:
     """Run the command line."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("reference", type=Path)
-    parser.add_argument("damaged", type=Path)
+    parser.add_argument("damaged", type=Path, nargs="?")
+    parser.add_argument("--pages", action="store_true", help="the pages of two nodes in one file, from its map alone")
     parser.add_argument("--ranks-per-node", type=int, default=64)
     parser.add_argument("--rank", default=r"proc(\d+)")
     parser.add_argument("--page", type=int, default=4096)
@@ -84,6 +112,13 @@ def main() -> int:
     layout = [
         (a, a + n, kind, name, writer_of(kind, name, pattern, args.meta_rank)) for a, n, kind, name in file_map(walker)
     ]
+    if args.pages:
+        print(
+            f"{args.reference}: {args.reference.stat().st_size} bytes, {len(layout)} structures, pages of {args.page}"
+        )
+        return 1 if shared_pages(layout, args.page, args.ranks_per_node, args.show) else 0
+    if args.damaged is None:
+        parser.error("DAMAGED is needed without --pages")
     sizes = (args.reference.stat().st_size, args.damaged.stat().st_size)
     print(
         f"reference {args.reference}: {sizes[0]} bytes, {len(layout)} structures; damaged {args.damaged}: {sizes[1]} bytes"

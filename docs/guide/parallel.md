@@ -249,6 +249,19 @@ a `flush` between the halves of every box: each reads equal, bit by bit, to the 
 rank reads its boxes back; a compressed shared dataset that grows, and a box that reaches a chunk complete at a `flush`,
 are refused.
 
+`src/tests_mpi/hdfor_test_mpi_nodes.F90`, on the same ranks and compilers, and on the nodes of a cluster: every rank
+writes MOTIOn's checkpoint (blocks of 6 fields of 24³ reals, each with its origin and spacing, owned by their rank) to one
+file, plain and compressed, without alignment and with `align=4096`; then each rank opens each file alone and reads its
+datasets back, bit by bit. It prints the nodes it ran on, and keeps the files with `HDFOR_TEST_OUTPUT`;
+`HDFOR_TEST_NODES_BLOCKS` sets the blocks of a rank (2 unless told). On one node every file is right. On 2 nodes x 32 of
+medooza's NFS, without OMPIO's lock and 10 blocks a rank, the version before the fix of
+[#6](https://github.com/szaghi/HDFor/issues/6) F3 failed in 3 runs of 3 (job 1375672): 141 to 229 datasets of the plain
+file read back wrong, at the ranks next to the boundary of the nodes, and 2,007 of the compressed file and 1,872 to 1,920 of
+the compressed file aligned, on every rank of the second node; the plain file aligned was right. Every page that differed
+from the file written on one node held the bytes of both nodes. `scripts/map_damage.py --pages FILE` lists those pages from
+the map of a file alone, with no race to wait for: in the compressed file aligned it found 1,920 of them, the 1,920 pages
+that differed in two of the runs.
+
 ## Building
 
 ```bash
