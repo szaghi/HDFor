@@ -106,3 +106,57 @@ python3 scripts/fuzz.py --as-they-are /path/to/hdf5-develop
 ```
 
 The results are in [Errors](./errors#damaged-files); every push runs 2,000 cases.
+
+## Modes, variables and scripts
+
+The build modes of `fobos` (`fobis build --lmodes`):
+
+| Mode | What it builds |
+|---|---|
+| `static-gnu`, `shared-gnu`, `static-nvf`, `shared-nvf`, `static-intel`, `shared-intel`, `static-lfortran` | the library, static or shared, with gfortran, nvfortran, ifx or LFortran, into `lib/` |
+| `tests-gnu`, `tests-nvf`, `tests-intel`, `tests-lfortran` | the tests, optimised, into `exe/` |
+| `tests-gnu-debug`, `tests-nvf-debug`, `tests-intel-debug` | the tests with every check of the compiler on |
+| `tests-gnu-coverage` | the tests instrumented for coverage: `fobis rule --ex makecoverage` builds and runs them, then `scripts/compute-coverage.sh` writes `docs/public/coverage.json` |
+| `tools-gnu`, `tools-nvf`, `tools-intel` | the programs of the check and benchmark scripts, into `build/` |
+| `tools-gnu-debug` | the same with every check on, for `scripts/fuzz.py` |
+| `tests-gnu-mpi`, `tests-nvf-mpi`, `tests-intel-mpi` | the tests of [one file of all the ranks](./parallel), into `exe-mpi/` |
+| `tests-gnu-debug-mpi` | the same, gfortran with every check on |
+
+The variables the tests and benchmarks read:
+
+| Variable | Read by | What it does |
+|---|---|---|
+| `HDFOR_TEST_OUTPUT` | the tests | the directory their files go to and stay in, for the judges; unless told they go to the current one and are deleted |
+| `HDFOR_TEST_LARGE` | `hdfor_test_slabs`, `hdfor_test_mpi_owned`, `hdfor_test_mpi_deflate` | set (to anything): datasets of 256 MiB to 2 GB, to see the memory a rank takes |
+| `HDFOR_TEST_NODES_BLOCKS` | `hdfor_test_mpi_nodes` | blocks of each rank (2 unless told) |
+| `HDFOR_TEST_NODES_ALIGNED` | `hdfor_test_mpi_nodes` | `1`: only the files aligned to the pages ([MPI-IO and file systems](./mpi-io#how-to-check-a-machine)) |
+| `HDFOR_BENCH_FRESH` | `hdfor_bench_mpi` | `1`: the library's file deleted before it is created, as HDFor deletes its own |
+| `HDFOR_BENCH_LIBRARY` | `hdfor_bench_mpi` | `0`: HDFor alone, without parallel HDF5 |
+| `HDFOR_BENCH_SIZE_AT_CLOSE` | `hdfor_bench_mpi` | `0`: `mpi_store(comm, size_at_close=.false.)` |
+| `HDFOR_TRACE_DIR`, `HDFOR_TRACE_MATCH` | `scripts/posix_trace.c` | where the timed system calls of each rank go; the files followed (`.h5` unless told) |
+| `HDF5_ROOT` (or `HDF5_DIR`) | the scripts that use the HDF5 library | its installation: built by the same compiler for `bench.sh`, parallel for `bench_mpi.sh`, `bench_mpi.slurm`, `bench_series.sh`; `gallery.sh` takes `h5ls` and `h5dump` from its `bin/` |
+
+The scripts, in `scripts/`:
+
+| Script | What it does |
+|---|---|
+| `run_tests.sh` | runs the suite: `--exe-dir exe-mpi --np 7` for the MPI tests |
+| `judge.py`, `judge_written.sh` | read files with three readers and compare them; the files the tests write ([The judges](#the-judges)) |
+| `walk.py` | walks a file with Python alone, every checksum; `--contract` against [the contract](./contract); `--map` the structures by address |
+| `make_files.py`, `make_references.c` | write the reference files of the tests, with h5py and with the HDF5 library's C API |
+| `check_h5diff.sh` | the files of HDFor against those of the library from the same values, by `h5diff` |
+| `check_change.py`, `check_grow.py`, `check_kinds.py`, `check_links.py`, `check_slabs.py`, `check_vlen.py` | read with h5py what the test of the same name writes |
+| `check_compression.py` | what HDFor compresses against what h5py makes of the same field: bytes and speed |
+| `check_killed.sh`, `check_killed_change.sh`, `check_killed_change.py` | a program killed while it writes or changes a file: the file refused, or read as at its last step |
+| `check_large.sh` | files above 4 GB and transfers above 2 GB (9 GB of memory) |
+| `compare_h5py.py` | every dataset of many files read by HDFor and by h5py, bit by bit ([Files nobody made](#files-nobody-made-for-the-tests)) |
+| `fuzz.py` | damaged files read: no crash, no hang ([Damaged files](#damaged-files)) |
+| `check_api_map.py` | [the map of the official API](/reference/api-map) against the sources it maps |
+| `bench.sh`, `bench_lookup.sh` | HDFor against the HDF5 library and h5py, serial ([Performance](./performance)) |
+| `bench_mpi.sh`, `bench_mpi.slurm`, `bench_series.sh`, `bench_replica.slurm` | one file of all the ranks, HDFor against parallel HDF5 and MPI-IO alone, on a machine or a Slurm cluster ([Performance](./performance#parallel-files)) |
+| `map_damage.py`, `posix_trace.c`, `trace_summary.py` | where a file of several nodes differs and who wrote it; the system calls of every rank, timed ([How to check a machine](./mpi-io#how-to-check-a-machine)) |
+| `docs_examples.sh`, `gallery.sh`, `ansi2svg.py`, `og_card.py` | the examples of the documentation built and run, their outputs and the images of the site regenerated |
+| `check_landing.py` | the landing pages (README and the home page) against the family's common elements |
+| `update_zip.py` | copies the modules of zip-fortran that deflate and inflate need into `src/lib/zip` |
+| `install.sh`, `release.sh` | install the library ([Installation](./installation)); cut a release |
+| `compute-coverage.sh` | the share of lines the tests run, from the `.gcda` files of `tests-gnu-coverage` |

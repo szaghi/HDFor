@@ -48,7 +48,7 @@ the format, one by one.
 | Parts of datasets, boxes with steps, read and written through a handle; only the chunks a box reaches are read | done: [Reading](./reading#parts-of-a-dataset), [Writing](./writing#parts-of-a-dataset) |
 | Datasets shared by the ranks, each writing its part, by collective MPI-IO | done: [Parallel files](./parallel#shared-datasets) |
 | A file changed by the ranks together, its datasets there before shared as they grow | done: [Parallel files](./parallel#changing-a-file-together) |
-| Reading in parallel | [planned](https://github.com/szaghi/HDFor/issues/4) |
+| Reading in parallel: every rank its own blocks, or its box of a shared dataset, the metadata read once by rank 0 | done: [Parallel files](./parallel#restarts-reading-together) |
 
 ## Outside its scope
 

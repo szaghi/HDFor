@@ -12,7 +12,7 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | `hdf5_error` | the outcome of a call |
 | `is_hdf5(filename, error)` | true if a file has the signature of HDF5 |
 | `HDF5_OK`, `HDF5_ERROR_*` | the [codes](/guide/errors) |
-| `mpi_store(comm)` | the store of the ranks of `comm`, from `hdfor_mpi` (MPI modes only): give it to `create` |
+| `mpi_store(comm, info, align, threshold, gather, size_at_close)` | the store of the ranks of `comm`, from `hdfor_mpi` (MPI modes only): give it to `create` or `open`; its options, all optional, set MPI-IO's hints, the alignment of the pieces, the gathering of writes and the size set at `close` ([MPI-IO and file systems](/guide/mpi-io#the-store-s-options)) |
 
 ## hdf5_file
 
@@ -73,3 +73,4 @@ it serves the file it came from while that file stays open.
 | [Errors](/guide/errors) | the codes, and damaged files |
 | [Design](/guide/design) | how the library is made |
 | [Performance](/guide/performance) | the measurements |
+| [MPI-IO and file systems](/guide/mpi-io) | what a file of all the ranks needs of MPI-IO and the file system, and what to choose |
