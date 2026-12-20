@@ -203,6 +203,14 @@ Measured on an NFS 4 server (Isilon), 64 ranks of two nodes, Open MPI 5.0.11:
   the bytes of two ranks, and both files were right in 3 runs of 3 from 2 nodes x 32 (job 1375690). With the locks, the
   same 1.7 GB did not finish in 65 minutes (job 1374817). On medooza's NFS, write one file from the ranks of one node, a
   file for each rank, or one file aligned to the pages with `threshold=1`.
+- Why the lock is so slow ([#6](https://github.com/szaghi/HDFor/issues/6) T3, every rank's system calls timed by
+  `scripts/posix_trace.c`, MOTIOn's checkpoint of 1 block a rank, compressed): OMPIO's default (0) on NFS locks the
+  whole file for each write, as `lock_algorithm=2` does, so the writes of all the ranks go one at a time. 64 ranks of one
+  node made 898 writes (4.4 MB) in 487 s: 0.16 s writing, up to 336 s waiting for the lock (`2`: 307 s); 256 ranks of four
+  nodes, 3,586 writes in 852 s, and twice the blocks did not end in 40 minutes. The time follows the writes, not the
+  bytes. Locking only the bytes written (`lock_algorithm=3`) made the same calls in 3.5 s and 12.5 s, and every file that
+  it finished was right, from 2 and 4 nodes; but 2 of its 4 runs of 10 blocks a rank hung, with no error (jobs
+  1375762, 1375807, 1375867, 1375875). It is not a setting to use.
 - Every `MPI_File_open` opens a shared file pointer, which neither writer uses; on ranks of several nodes it locks a file
   next to the data (`sharedfp/lockedfile`), and once waited 13 minutes there. `export OMPI_MCA_sharedfp=individual` takes
   no lock.
