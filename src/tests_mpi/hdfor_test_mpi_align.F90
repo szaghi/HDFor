@@ -5,8 +5,9 @@ program hdfor_test_mpi_align
 !< Every rank declares a small dataset, a block for each rank, a grid shared by all, a shared series that grows (3 steps) and a
 !< compressed block, with `mpi_store(comm, info=, align=4096, threshold=1024)`, and writes its part. Read back, every value is
 !< the one written; the data of every dataset of one piece of at least 1024 bytes start at a multiple of 4096, the small one
-!< where it falls. Hints alone change no byte: the file is that of `mpi_store(comm)`, byte for byte. An alignment below 0, or
-!< one that differs on one rank, is an error on every rank, and no file is left half made.
+!< where it falls; so do the chunk index of the compressed block, which rank 0 writes after the chunk of its owner, and the
+!< metadata after the data (szaghi/HDFor#6). Hints alone change no byte: the file is that of `mpi_store(comm)`, byte for
+!< byte. An alignment below 0, or one that differs on one rank, is an error on every rank, and no file is left half made.
 !<
 !< Gathering (`gather=`) changes no byte either: the same datasets, and three fields of a block for each rank (writes that follow
 !< one another), give the file of `mpi_store(comm)`, and aligned the file aligned without gathering, byte for byte; a block
@@ -189,6 +190,7 @@ contains
    integer(I8P)             :: i, j, k  !< Counters.
    integer                  :: r, s     !< Counters.
    logical                  :: same     !< Values equal.
+   integer(I8P)             :: first    !< The first header of the file.
 
    call f%create(filename, error, store=mpi_store(MPI_COMM_WORLD%MPI_VAL, info=info%MPI_VAL, align=ALIGN, &
                                                   threshold=THRESHOLD))
@@ -235,26 +237,49 @@ contains
    endif
    if (me == ranks - 1) call check(modulo(address_of(filename, trim(name_of(me))), int(ALIGN, I8P)) == 0_I8P, &
                                    'the block of the last rank aligned')
+   if (me == 0) then ! what rank 0 writes after the data of others starts on a page of its own (szaghi/HDFor#6)
+      call check(modulo(address_of(filename, '/packed', is_index=.true.), int(ALIGN, I8P)) == 0_I8P, &
+                 'the chunk index of the compressed block, written after its chunk, aligned')
+      first = address_of(filename, '/', is_header=.true.)
+      first = min(first, address_of(filename, '/small', is_header=.true.), address_of(filename, '/grid', is_header=.true.), &
+                  address_of(filename, '/series', is_header=.true.), address_of(filename, '/packed', is_header=.true.))
+      do r = 0, ranks - 1
+         first = min(first, address_of(filename, trim(name_of(r)), is_header=.true.))
+      enddo
+      call check(modulo(first, int(ALIGN, I8P)) == 0_I8P, 'the metadata, after the data, start aligned')
+   endif
    call delete(filename)
    endsubroutine test_aligned
 
-   function address_of(filename, path) result(address)
-   !< Return the address of the data of a dataset of one piece.
-   character(*), intent(in)    :: filename !< Name of the file.
-   character(*), intent(in)    :: path     !< Path of the dataset.
-   integer(I8P)                :: address  !< Its address.
-   type(hdf5_context)          :: context  !< The file.
-   type(object_header), target :: header   !< Header of the dataset.
-   type(data_source)           :: source   !< Its data.
-   type(hdf5_error)            :: error    !< The error.
+   function address_of(filename, path, is_header, is_index) result(address)
+   !< Return the address of the data of a dataset of one piece; of its header, or of the root of its chunk index, if asked.
+   character(*), intent(in)       :: filename  !< Name of the file.
+   character(*), intent(in)       :: path      !< Path of the dataset.
+   logical, intent(in), optional  :: is_header !< The address of its header (of a group too).
+   logical, intent(in), optional  :: is_index  !< The address of the root of its chunk index.
+   integer(I8P)                   :: address   !< Its address.
+   type(hdf5_context)             :: context   !< The file.
+   type(object_header), target    :: header    !< Header of the dataset.
+   type(data_source)              :: source    !< Its data.
+   type(hdf5_error)               :: error     !< The error.
 
    allocate(stream_store :: context%store)
    call context%store%open(filename, error)
    if (.not.error%failed()) call read_superblock(context, error)
    if (.not.error%failed()) call resolve(context, path, address, error)
+   if (present(is_header)) then
+      if (is_header) then
+         call check(.not.error%failed(), 'the header of '//path//': '//trim(error%message))
+         call context%store%close(error)
+         return
+      endif
+   endif
    if (.not.error%failed()) call read_header(context, address, header, error)
    if (.not.error%failed()) call dataset_source(context, header, source, error)
    address = source%address
+   if (present(is_index)) then
+      if (is_index) address = source%chunks%address
+   endif
    call check(.not.error%failed(), 'the data of '//path//': '//trim(error%message))
    call context%store%close(error)
    endfunction address_of

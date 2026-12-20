@@ -754,6 +754,22 @@ contains
    call self%note(record)
    endsubroutine add_copy
 
+   pure function tree_bytes(n, node_size) result(bytes)
+   !< Return the bytes of a version 1 B-tree of chunks: its nodes, level by level, up to the root.
+   integer(I8P), intent(in) :: n         !< The chunks.
+   integer(I8P), intent(in) :: node_size !< Bytes of a node.
+   integer(I8P)             :: bytes     !< Bytes of the tree.
+   integer(I8P)             :: nodes     !< Nodes of a level.
+
+   bytes = 0_I8P
+   nodes = n
+   do while (nodes > 0_I8P)
+      nodes = (nodes + CHILDREN - 1_I8P) / CHILDREN
+      bytes = bytes + nodes * node_size
+      if (nodes == 1_I8P) exit
+   enddo
+   endfunction tree_bytes
+
    subroutine put_chunk_tree(self, first, address, bytes, mask, final, root, error)
    !< Write, after the end of the file, the version 1 B-tree that lists chunks anywhere in a dataset, in any order; return its
    !< root, undefined if there is no chunk.
@@ -798,9 +814,9 @@ contains
       by(1) = one
       call sift(1_I8P, j - 1_I8P)
    enddo
-   base = (self%n + 7_I8P) / 8_I8P * 8_I8P
    node_size = 24_I8P + CHILDREN * 8_I8P + (CHILDREN + 1_I8P) * (8_I8P + 8_I8P * (rank + 1_I4P))
-   allocate(child(n), lead(n))
+   base = self%store%place((self%n + 7_I8P) / 8_I8P * 8_I8P, tree_bytes(n, node_size)) ! aligned as data: rank 0 writes it,
+   allocate(child(n), lead(n))                                                          ! never on a page of another rank
    do j = 1_I8P, n
       child(j) = address(by(j))
       lead(j) = by(j)
@@ -1108,9 +1124,11 @@ contains
    integer(I4P)                      :: k            !< Counter.
 
    if (error%failed()) return
-   base = (self%n + 7_I8P) / 8_I8P * 8_I8P
    node_size = 24_I8P + CHILDREN * 8_I8P + (CHILDREN + 1_I8P) * (8_I8P + 8_I8P * (plan%rank + 1_I4P))
    n = count(plan%address(1:plan%n) /= UNDEFINED_ADDRESS) ! the chunks in the file: those never written are left out
+   ! aligned as data, if the store aligns: rank 0 writes the index, the owner the chunk before it; on one page of the file, two
+   ! nodes of an NFS file system without locks would each send back the other's bytes as they were (szaghi/HDFor#6)
+   base = self%store%place((self%n + 7_I8P) / 8_I8P * 8_I8P, tree_bytes(n, node_size))
    allocate(address(n), first(n+1))
    n = 0_I8P
    do j = 1_I8P, plan%n
@@ -2036,7 +2054,9 @@ contains
    integer(I4P)                      :: i     !< Counter.
 
    if (error%failed()) return
-   base = (self%n + 7_I8P) / 8_I8P * 8_I8P
+   ! the metadata, written by rank 0, start aligned if the store aligns, whatever their size (not known before they are laid
+   ! out): never on the page of the data of another rank (szaghi/HDFor#6)
+   base = self%store%place((self%n + 7_I8P) / 8_I8P * 8_I8P, huge(1_I8P))
    if (self%store%ranks() == 1_I4P .or. self%store%rank() == 0_I4P) call lay_out ! rank 0 alone, if several: the others
    if (self%store%ranks() > 1_I4P) then                                          ! need only where the objects are
       allocate(laid(self%nodes_number+1))
