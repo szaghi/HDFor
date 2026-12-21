@@ -2052,10 +2052,10 @@ contains
    integer(I8P)                      :: bytes !< Bytes of the metadata.
    integer(I8P), allocatable         :: laid(:) !< Their bytes and the address of every object, as rank 0 lays them out.
    type(byte_writer)                 :: own   !< The headers this rank encodes, of the datasets it owns (several ranks).
-   integer(I8P), allocatable         :: sizes(:) !< Bytes of the header of each object that its owner encodes; 0 for the others.
-   integer(I8P), allocatable         :: gap_at(:) !< Where, in the metadata of rank 0, the headers of the others go.
-   integer(I8P), allocatable         :: gap_n(:)  !< Their bytes.
-   integer(I4P)                      :: gaps  !< Their number.
+   integer(I1P), allocatable         :: parts(:) !< On rank 0, those of the other ranks, from rank 1 on: each its sizes, then
+                                                 !< its headers.
+   integer(I8P), allocatable         :: next(:)  !< On rank 0, for each rank, where its next size is in `parts`.
+   integer(I8P), allocatable         :: taken(:) !< And where its next header is.
    integer(I4P)                      :: i     !< Counter.
 
    if (error%failed()) return
@@ -2066,13 +2066,11 @@ contains
       call lay_out
       if (.not.error%failed() .and. w%n > 0_I8P) call self%store%write_I1P(base, w%b, w%n, error) ! none if nothing changed
       bytes = w%n
-   else ! the owners encode the headers of their datasets; rank 0 the rest, in the same order, leaving room for theirs
+   else ! the owners encode the headers of their datasets and send them to rank 0, which lays out all in the same order
       call encode_own
-      sizes = self%store%total_I8P(sizes)
-      gaps = 0_I4P
       if (self%store%rank() == 0_I4P) then
-         allocate(gap_at(count(sizes > 0_I8P)), gap_n(count(sizes > 0_I8P)))
-         call lay_out
+         if (.not.error%failed()) call lay_out
+         if (.not.error%failed() .and. w%n > 0_I8P) call self%store%write_I1P(base, w%b, w%n, error) ! none if nothing changed
       endif
       allocate(laid(self%nodes_number+1))
       laid(1) = w%n
@@ -2082,7 +2080,6 @@ contains
          self%nodes(i)%address = laid(i+1_I4P)
       enddo
       bytes = laid(1)
-      if (bytes > 0_I8P) call write_parts ! every rank, its own runs, in one collective write
    endif
    if (bytes > 0_I8P) self%n = base + bytes ! nothing written: the end of the file stays where it is
    if (.not.error%failed()) call put_fixups ! the addresses of the objects that references point to, now that they are placed
@@ -2115,21 +2112,15 @@ contains
       subroutine lay_out
       !< Lay the metadata out after the data: every header gets its address. In a file of several ranks rank 0 does it alone,
       !< and gives the addresses to the others: 16 ranks of a machine laying out the same metadata at once closed 10^5 datasets
-      !< 7 times slower than one rank (szaghi/HDFor#4 5.4). There the headers that their owners encode (`encode_own`) only get
-      !< their room, in the same order: the file is the same, byte for byte, as when rank 0 encoded them all.
+      !< 7 times slower than one rank (szaghi/HDFor#4 5.4). There the headers that their owners encoded (`encode_own`) are
+      !< copied as they came, in the same order: the file is the same, byte for byte, as when rank 0 encoded them all.
 
       do i = self%nodes_number, 1_I4P, -1_I4P ! what a group holds comes before it
          if (self%nodes(i)%link_kind == 1_I4P) cycle ! a soft link: no header, only a link in its group
          if (self%nodes(i)%is_kept .and. .not.self%nodes(i)%is_changed) cycle ! there before, as it was: it stays where it is
-         if (allocated(sizes)) then
-            if (sizes(i) > 0_I8P) then ! encoded by its owner: its room only
-               gaps = gaps + 1_I4P
-               gap_at(gaps) = w%n
-               gap_n(gaps) = sizes(i)
-               self%nodes(i)%address = base + w%n
-               call w%reserve(sizes(i))
-               w%b(w%n+1_I8P:w%n+sizes(i)) = 0_I1P
-               w%n = w%n + sizes(i)
+         if (allocated(next)) then
+            if (encoder(i) > 0_I4P) then ! encoded by its owner: its header as it came
+               call take_part(encoder(i))
                cycle
             endif
          endif
@@ -2160,73 +2151,77 @@ contains
       endfunction encoder
 
       subroutine encode_own
-      !< Encode the headers of the datasets this rank owns (none on rank 0: it encodes them with the rest), in the order of
-      !< `lay_out`, and give their bytes; their addresses come from rank 0.
-      integer(I8P) :: first !< Bytes before a header.
-      integer(I4P) :: me    !< This rank.
+      !< Encode the headers of the datasets this rank owns, in the order of `lay_out`, and send them to rank 0, each rank its
+      !< sizes then its headers (one exchange, every rank): their addresses come from rank 0. Rank 0 encodes its own with the
+      !< rest; it keeps where the part of each rank starts. A gather and one write by rank 0: the owners' headers written
+      !< each by its rank, together, took longer than rank 0 encoding them all (256 ranks, PBS job 201010).
+      type(byte_writer)         :: out     !< What this rank sends: its sizes, then its headers.
+      integer(I8P), allocatable :: counts(:) !< Bytes for each rank.
+      integer(I8P), allocatable :: owned(:)  !< On rank 0, the headers each rank encodes.
+      integer(I1P)              :: none(1) !< Nothing to send.
+      integer(I8P)              :: first   !< Bytes before a header.
+      integer(I8P)              :: at      !< Bytes of `parts` before the part of a rank.
+      integer(I8P)              :: k       !< Counter.
+      integer(I4P)              :: me      !< This rank.
+      integer(I4P)              :: r       !< A rank.
 
-      allocate(sizes(self%nodes_number), source=0_I8P)
       me = self%store%rank()
-      if (me == 0_I4P) return
-      do i = self%nodes_number, 1_I4P, -1_I4P
-         if (encoder(i) /= me) cycle
-         first = own%n
-         call put_dataset(self%nodes(i), own, 0_I8P)
-         sizes(i) = own%n - first
+      allocate(counts(0:self%store%ranks()-1_I4P), source=0_I8P)
+      if (me /= 0_I4P) then
+         do i = self%nodes_number, 1_I4P, -1_I4P
+            if (encoder(i) /= me) cycle
+            first = own%n
+            call put_dataset(self%nodes(i), own, 0_I8P)
+            call out%put(own%n - first, 8)
+         enddo
+         if (own%n > 0_I8P) call out%put_bytes(own%b, own%n)
+         counts(0) = out%n
+      endif
+      if (out%n > 0_I8P) then
+         call self%store%exchange(counts, out%b(1:out%n), parts, error)
+      else
+         call self%store%exchange(counts, none(1:0), parts, error)
+      endif
+      if (me /= 0_I4P .or. error%failed()) return
+      allocate(owned(0:self%store%ranks()-1_I4P), source=0_I8P)
+      do i = 1_I4P, self%nodes_number
+         if (encoder(i) > 0_I4P) owned(encoder(i)) = owned(encoder(i)) + 1_I8P
+      enddo
+      allocate(next(0:self%store%ranks()-1_I4P), taken(0:self%store%ranks()-1_I4P), source=0_I8P)
+      at = 0_I8P
+      do r = 1_I4P, self%store%ranks() - 1_I4P
+         next(r) = at
+         taken(r) = at + 8_I8P * owned(r)
+         at = taken(r)
+         do k = 0_I8P, owned(r) - 1_I8P
+            at = at + size_at(next(r) + 8_I8P * k)
+         enddo
       enddo
       endsubroutine encode_own
 
-      subroutine write_parts
-      !< Write the metadata, every rank its part, in one collective write: rank 0 its own bytes around the room it left, the
-      !< others their headers at the addresses rank 0 gave.
-      integer(I8P), allocatable :: position(:) !< Where each run goes.
-      integer(I8P), allocatable :: length(:)   !< Its bytes.
-      integer(I1P), allocatable :: runs(:)     !< The runs, one after the other.
-      integer(I8P)              :: from        !< Bytes of the metadata of rank 0 done.
-      integer(I8P)              :: k           !< Runs.
-      integer(I8P)              :: m           !< Bytes of the runs.
-      integer(I4P)              :: me          !< This rank.
-      integer(I4P)              :: g           !< A room.
+      subroutine take_part(r)
+      !< Append to the metadata of rank 0 the next header that rank r encoded; it gets its address.
+      integer(I4P), intent(in) :: r !< The rank.
+      integer(I8P)             :: n !< Bytes of the header.
 
-      me = self%store%rank()
-      if (me == 0_I4P) then
-         allocate(position(gaps + 1_I4P), length(gaps + 1_I4P), runs(max(1_I8P, w%n - sum(gap_n(1:gaps)))))
-         k = 0_I8P
-         m = 0_I8P
-         from = 0_I8P
-         do g = 1_I4P, gaps + 1_I4P
-            if (g <= gaps) then
-               length(k+1_I8P) = gap_at(g) - from
-            else
-               length(k+1_I8P) = w%n - from
-            endif
-            if (length(k+1_I8P) > 0_I8P) then
-               k = k + 1_I8P
-               position(k) = base + from
-               runs(m+1_I8P:m+length(k)) = w%b(from+1_I8P:from+length(k))
-               m = m + length(k)
-            endif
-            if (g <= gaps) from = gap_at(g) + gap_n(g)
-         enddo
-         if (error%failed()) k = 0_I8P ! a failure in the layout: no run, the others still write theirs; the file is not finished
-         call self%store%write_runs(position(1:k), length(1:k), runs, error)
-      else
-         allocate(position(count(sizes > 0_I8P)), length(count(sizes > 0_I8P)))
-         k = 0_I8P
-         do i = self%nodes_number, 1_I4P, -1_I4P ! the order of `lay_out`: increasing addresses
-            if (encoder(i) /= me) cycle
-            k = k + 1_I8P
-            position(k) = self%nodes(i)%address
-            length(k) = sizes(i)
-         enddo
-         if (own%n == 0_I8P) then
-            allocate(runs(1))
-            call self%store%write_runs(position(1:k), length(1:k), runs, error)
-         else
-            call self%store%write_runs(position(1:k), length(1:k), own%b(1:own%n), error)
-         endif
-      endif
-      endsubroutine write_parts
+      n = size_at(next(r))
+      next(r) = next(r) + 8_I8P
+      self%nodes(i)%address = base + w%n
+      call w%put_bytes(parts(taken(r)+1_I8P:taken(r)+n), n)
+      taken(r) = taken(r) + n
+      endsubroutine take_part
+
+      pure function size_at(at) result(n)
+      !< Return the size of a header sent to rank 0: 8 bytes of `parts` after the first `at`, little-endian.
+      integer(I8P), intent(in) :: at !< Bytes before it.
+      integer(I8P)             :: n  !< The size.
+      integer(I4P)             :: q  !< Counter.
+
+      n = 0_I8P
+      do q = 8_I4P, 1_I4P, -1_I4P
+         n = ior(ishft(n, 8), iand(int(parts(at+q), I8P), 255_I8P))
+      enddo
+      endfunction size_at
 
       function closes()
       !< Return true if the file is closed right after.

@@ -1,8 +1,7 @@
 !< HDFor test: a file of several ranks that cannot be finished fails on every rank, and does not look like a good one.
 module hdfor_test_mpi_unfinished_store
 !< The store of the ranks on a disk that fills up: on rank 0, which writes the metadata, writes beyond `limit` bytes fail, and so
-!< does the write of the superblock when `superblock_fails`. The metadata of a file of several ranks go by one collective write
-!< (`write_runs`, every rank the headers of its datasets): rank 0's part of it fails the same way. The settings are of the module: the file keeps its own copy of the
+!< does the write of the superblock when `superblock_fails`. The settings are of the module: the file keeps its own copy of the
 !< store it is given.
 use hdfor, only : hdf5_error, HDF5_ERROR_IO
 use hdfor_mpi, only : mpi_store
@@ -21,7 +20,6 @@ type, extends(mpi_store) :: full_disk
    contains
       procedure, pass(self) :: write_I1P => full_write_I1P !< Write bytes, unless the disk is full.
       procedure, pass(self) :: write_R8P => full_write_R8P !< Write reals, unless the disk is full.
-      procedure, pass(self) :: write_runs => full_write_runs !< Write runs of all the ranks, unless the disk is full.
 endtype full_disk
 
 contains
@@ -54,29 +52,6 @@ contains
    endif
    call self%mpi_store%write_R8P(position, x, n, error)
    endsubroutine full_write_R8P
-
-   subroutine full_write_runs(self, position, length, bytes, error)
-   !< Write runs of all the ranks together, unless the disk is full for rank 0's: then rank 0 still takes part in the collective
-   !< write, with no run (the others would wait for it forever), and fails.
-   class(full_disk), intent(inout) :: self        !< The store.
-   integer(I8P),     intent(in)    :: position(:) !< Byte of the file where each run goes, from 0, in increasing order.
-   integer(I8P),     intent(in)    :: length(:)   !< Bytes of each run.
-   integer(I1P),     intent(in)    :: bytes(:)    !< The runs, one after the other.
-   type(hdf5_error), intent(inout) :: error       !< The error.
-   integer(I8P)                    :: none(0)     !< No run.
-   integer(I1P)                    :: nothing(1)  !< No byte.
-   integer                         :: n           !< Runs.
-
-   n = size(position)
-   if (self%rank() == 0_I4P .and. n > 0) then
-      if (any(position + length > limit) .or. (position(1) == 0_I8P .and. superblock_fails)) then
-         call self%mpi_store%write_runs(none, none, nothing, error)
-         if (.not.error%failed()) call error%set(HDF5_ERROR_IO, 'no space left on the device (test)')
-         return
-      endif
-   endif
-   call self%mpi_store%write_runs(position, length, bytes, error)
-   endsubroutine full_write_runs
 endmodule hdfor_test_mpi_unfinished_store
 
 program hdfor_test_mpi_unfinished
