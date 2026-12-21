@@ -2,12 +2,12 @@
 module hdfor_zlib
 !< HDFor, the zlib streams of compressed chunks (RFC 1950): two bytes, a deflate stream, its Adler-32.
 !<
-!< The deflate stream is zip-fortran's work (src/lib/zip): this is the only module that calls it.
+!< The deflate stream is the work of zip-fortran (a dependency, fetched by fobis): this is the only module that calls it.
 use hdfor_checksum, only : adler32
-use hdfor_zip_deflate, only : deflate
-use hdfor_zip_errors, only : zip_error
-use hdfor_zip_inflate, only : inflate
-use hdfor_zip_stream, only : array_source, byte_sink
+use zip_deflate, only : deflate
+use zip_errors, only : zip_error
+use zip_inflate, only : inflate
+use zip_stream, only : array_source, byte_sink
 use penf, only : I1P, I4P, I8P
 implicit none
 private

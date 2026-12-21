@@ -201,7 +201,7 @@ HDFor is available under your choice of license:
 | BSD 3-Clause | `BSD-3-Clause` | [LICENSE.bsd-3.md](https://github.com/szaghi/HDFor/blob/main/LICENSE.bsd-3.md) |
 | MIT | `MIT` | [LICENSE.mit.md](https://github.com/szaghi/HDFor/blob/main/LICENSE.mit.md) |
 
-Deflate comes from [zip-fortran](https://github.com/jacobwilliams/zip-fortran) by Jacob Williams, under the
-[BSD 3-Clause license](https://github.com/szaghi/HDFor/blob/main/LICENSES/zip-fortran-BSD-3-Clause.txt).
+Deflate comes from [zip-fortran](https://github.com/jacobwilliams/zip-fortran) by Jacob Williams, a dependency fetched by the build
+system (tag 0.8.1), under the [BSD 3-Clause license](https://github.com/szaghi/HDFor/blob/main/LICENSES/zip-fortran-BSD-3-Clause.txt).
 
 © [Stefano Zaghi](https://github.com/szaghi)

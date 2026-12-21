@@ -29,10 +29,12 @@ check = fobis fetch
         fobis build --mode tests-gnu
         bash scripts/run_tests.sh
 
-# PENF is compiled from its sources by the compiler of the mode (no per-compiler PENF build to keep in step)
+# PENF and zip-fortran are compiled from their sources by the compiler of the mode (no per-compiler build to keep in step);
+# zip-fortran (deflate and inflate) is pinned to a tag: its code decides the bytes of the compressed files (szaghi/HDFor#2)
 [dependencies]
-deps_dir = src/third_party
-PENF     = https://github.com/szaghi/PENF :: branch=master
+deps_dir    = src/third_party
+PENF        = https://github.com/szaghi/PENF :: branch=master
+zip-fortran = https://github.com/jacobwilliams/zip-fortran :: tag=0.8.1 :: use=sources
 
 [modes]
 # the first mode is the default (fobis build): the library any gfortran can build
@@ -49,6 +51,7 @@ modes = static-gnu shared-gnu
 
 [common-variables]
 $EXDIRS  = PENF/src/tests/ PENF/src/third_party/ PENF/scripts/ PENF/docs/
+           zip-fortran/app/ zip-fortran/test/ zip-fortran/example/ zip-fortran/docs/
 $STD_GNU = -std=f2018
 $STD_INT = -standard-semantics -std18
 
@@ -244,7 +247,7 @@ help   = Build the tests with coverage instrumentation and run them (the library
 rule_1 = fobis clean --mode tests-gnu-coverage
 rule_2 = fobis build --mode tests-gnu-coverage
 rule_3 = bash scripts/run_tests.sh
-rule_4 = bash -c 'find exe/obj -name "*.gcda" -not -name "hdfor*" -delete && rm -f exe/obj/hdfor_test_*.gcda exe/obj/hdfor_zip_*.gcda'
+rule_4 = bash -c 'find exe/obj -name "*.gcda" -not -name "hdfor*" -delete && rm -f exe/obj/hdfor_test_*.gcda'
 
 [rule-makecoverage-analysis]
 help   = Coverage analysis: the badge JSON in docs/public/coverage.json (what CI runs)

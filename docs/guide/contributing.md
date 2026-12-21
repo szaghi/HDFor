@@ -60,8 +60,10 @@ HDFor is written from the [HDF5 File Format Specification](https://support.hdfgr
 and the code names the section it implements. No code is copied from the HDF5 library: it serves the tests, as a reader of
 the files HDFor writes.
 
-Deflate is the work of [zip-fortran](https://github.com/jacobwilliams/zip-fortran), under the BSD 3-Clause license: seven of its modules are
-in `src/lib/zip`, copied by `scripts/update_zip.py` with the change that nvfortran needs. They are not edited here.
+Deflate is the work of [zip-fortran](https://github.com/jacobwilliams/zip-fortran), under the BSD 3-Clause license: a dependency pinned to a
+tag (0.8.1, in `fobos` and `fpm.toml`), whose modules are compiled with HDFor's (`use=sources`), the seven that deflate and inflate
+need. A new tag changes the bytes of compressed files only if its deflate does: compare the files of the tests (`cmp`) before
+moving the pin.
 
 ## Documentation
 

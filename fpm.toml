@@ -9,6 +9,7 @@ description = "Hierarchical Data Format in Fortran: HDF5 files read and written 
 
 [dependencies]
 PENF = { git = "https://github.com/szaghi/PENF", branch = "master" }
+zip-fortran = { git = "https://github.com/jacobwilliams/zip-fortran", tag = "0.8.1" }
 
 [library]
 source-dir = "src/lib"

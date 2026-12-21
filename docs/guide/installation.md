@@ -4,7 +4,8 @@ title: Installation
 
 # Installation
 
-A Fortran 2018 compiler is all it takes. [PENF](https://github.com/szaghi/PENF), the kinds, is fetched by the build system.
+A Fortran 2018 compiler is all it takes. [PENF](https://github.com/szaghi/PENF), the kinds, and
+[zip-fortran](https://github.com/jacobwilliams/zip-fortran), deflate, are fetched by the build system.
 
 | Compiler | Version | Where it is tested |
 |---|---|---|
@@ -17,7 +18,7 @@ A Fortran 2018 compiler is all it takes. [PENF](https://github.com/szaghi/PENF),
 
 ```bash
 git clone https://github.com/szaghi/HDFor && cd HDFor
-fobis fetch                      # PENF, into src/third_party/
+fobis fetch                      # PENF and zip-fortran, into src/third_party/
 fobis build --mode static-gnu    # lib/gnu/static/libhdfor.a, its modules in lib/gnu/static/mod/
 ```
 
@@ -44,12 +45,14 @@ define it.
 ```ini
 [dependencies]
 deps_dir = src/third_party
-PENF     = https://github.com/szaghi/PENF :: branch=master   # HDFor's own dependency: fobis fetch is not transitive
-HDFor    = https://github.com/szaghi/HDFor :: branch=main
+PENF        = https://github.com/szaghi/PENF :: branch=master                        # HDFor's own dependencies:
+zip-fortran = https://github.com/jacobwilliams/zip-fortran :: tag=0.8.1 :: use=sources # fobis fetch is not transitive
+HDFor       = https://github.com/szaghi/HDFor :: branch=main
 ```
 
 `fobis fetch` clones them; add `HDFor/src/tests/ HDFor/src/tests_mpi/ HDFor/docs/ HDFor/scripts/` and PENF's
-(`PENF/src/tests/ PENF/docs/ PENF/scripts/`) to the mode's `exclude_dirs`, and `HDFor/src/mpi/` too in a mode without MPI.
+(`PENF/src/tests/ PENF/docs/ PENF/scripts/`) and zip-fortran's (`zip-fortran/app/ zip-fortran/test/ zip-fortran/example/
+zip-fortran/docs/`) to the mode's `exclude_dirs`, and `HDFor/src/mpi/` too in a mode without MPI.
 A program whose ranks [write one file together](./parallel) builds with `mpi = True` and keeps `HDFor/src/mpi/`.
 
 ## fpm
@@ -59,7 +62,7 @@ A program whose ranks [write one file together](./parallel) builds with `mpi = T
 HDFor = { git = "https://github.com/szaghi/HDFor", branch = "main" }
 ```
 
-fpm fetches PENF by itself.
+fpm fetches PENF and zip-fortran by itself.
 
 ## The one-line installer
 

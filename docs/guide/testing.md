@@ -157,6 +157,5 @@ The scripts, in `scripts/`:
 | `map_damage.py`, `posix_trace.c`, `trace_summary.py` | where a file of several nodes differs and who wrote it; the system calls of every rank, timed ([How to check a machine](./mpi-io#how-to-check-a-machine)) |
 | `docs_examples.sh`, `gallery.sh`, `ansi2svg.py`, `og_card.py` | the examples of the documentation built and run, their outputs and the images of the site regenerated |
 | `check_landing.py` | the landing pages (README and the home page) against the family's common elements |
-| `update_zip.py` | copies the modules of zip-fortran that deflate and inflate need into `src/lib/zip` |
 | `install.sh`, `release.sh` | install the library ([Installation](./installation)); cut a release |
 | `compute-coverage.sh` | the share of lines the tests run, from the `.gcda` files of `tests-gnu-coverage` |
