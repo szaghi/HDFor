@@ -206,6 +206,8 @@ HDF5_ROOT=/path/to/parallel/hdf5 bash scripts/bench_mpi.sh /dev/shm build/bench_
 ALIGN=1048576 THRESHOLD=65536 GATHER=4194304 HINTS=cb_buffer_size=16777216 \
   HDF5_ROOT=/path/to/parallel/hdf5 bash scripts/bench_mpi.sh build/bench_mpi            # the file system's options
 sbatch scripts/bench_mpi.slurm /path/on/the/parallel/file/system                       # on a cluster, 2 x 32 ranks
+qsub -l select=8:ncpus=96:mpiprocs=32 -l place=scatter:excl -v DIRECTORY=/lustre/...,HDF5_ROOT=/path/to/parallel/hdf5 \
+  scripts/bench_mpi.pbs                          # a PBS cluster: 32 and 256 ranks, 32 a node, 400 datasets a rank
 ```
 
 `HDF5_ROOT` is an HDF5 with its Fortran modules, built by the same compiler: the images of

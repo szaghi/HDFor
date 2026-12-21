@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# HDFor's metadata at scale on a PBS cluster: scripts/bench_mpi.sh at several numbers of ranks, the same number of ranks on
+# each node at every size and the same datasets on each rank, so that the times say how close grows with the ranks
+# (szaghi/HDFor#4 step 5.7). The build is done in the job, on the first node.
+#
+# Usage, from the root of a copy of HDFor whose src/third_party is filled (fobis fetch):
+#   qsub -q QUEUE -l select=8:ncpus=96:mpiprocs=32 -l place=scatter:excl -l walltime=01:00:00 \
+#        -v DIRECTORY=/lustre/...,TOOLCHAIN=$HOME/gnu/gnu.sh,HDF5_ROOT=... scripts/bench_mpi.pbs
+#
+#   DIRECTORY     where the files go: on the file system to measure (default: build/bench_mpi_pbs)
+#   TOOLCHAIN     a script to source for the compiler, MPI and fobis (default: $HOME/gnu/gnu.sh)
+#   HDF5_ROOT     parallel HDF5 built by them: scripts/bench_mpi.sh links it, and times it if HDFOR_BENCH_LIBRARY=1
+#   RANKS         the numbers of ranks (default "32 256"); each takes RANKS/PER_NODE nodes of the job
+#   PER_NODE      ranks on each node (default 32): select at least max(RANKS)/PER_NODE nodes
+#   PER_RANK      blocks of each rank (default 80: 400 datasets a rank, 102,400 at 256 ranks)
+#   CELLS, REPETITIONS: as for scripts/bench_mpi.sh (defaults here: 8, 11)
+#   IFACE         the network interface of Open MPI's TCP transport, if it must be named (as bond0 on ESA SpaceHPC, whose
+#                 Open MPI has no UCX: without it the ranks of several nodes try ib0 and find "No route to host")
+#   HDFOR_*       forwarded to every rank, with PATH, LD_LIBRARY_PATH, OMPI_MCA_* and PRTE_MCA_* (HDFOR_BENCH_LIBRARY: 0
+#                 by default here, HDFor alone; HDFOR_BENCH_SIZE_AT_CLOSE)
+#
+# The 5.7 gate: HDFor's close (the phases line, median of the slowest rank) at 256 ranks under 8 times its time at 32.
+# PBS writes the job's output only when it ends: it goes to a log as it comes too (LOG, default bench_mpi-JOB.log here).
+#PBS -N hdfor-bench-mpi
+#PBS -j oe
+set -uo pipefail
+cd "${PBS_O_WORKDIR:-.}" || exit 1
+job=${PBS_JOBID%%.*}
+exec > >(tee -a "${LOG:-bench_mpi-${job:-0}.log}") 2>&1
+# shellcheck disable=SC1090
+source "${TOOLCHAIN:-$HOME/gnu/gnu.sh}"
+: "${HDF5_ROOT:?set HDF5_ROOT}"
+export HDF5_ROOT
+export OMPI_MCA_sharedfp=individual  # OMPIO opens a shared file pointer at every MPI_File_open; individual takes no lock
+if [[ -n "${IFACE:-}" ]]; then
+  export OMPI_MCA_btl_tcp_if_include=$IFACE OMPI_MCA_oob_tcp_if_include=$IFACE PRTE_MCA_oob_tcp_if_include=$IFACE
+fi
+export HDFOR_BENCH_LIBRARY=${HDFOR_BENCH_LIBRARY:-0} HDFOR_BENCH_FRESH=${HDFOR_BENCH_FRESH:-1}
+export CELLS=${CELLS:-8} REPETITIONS=${REPETITIONS:-11} LIMIT=${LIMIT:-1000000}
+per_node=${PER_NODE:-32}
+directory=${DIRECTORY:-build/bench_mpi_pbs}
+mkdir -p "$directory"
+forward="-x PATH -x LD_LIBRARY_PATH"  # the ranks of the other nodes start without the toolchain's environment
+for name in $(compgen -e | grep -E '^(HDFOR_|OMPI_MCA_|PRTE_MCA_)'); do forward="$forward -x $name"; done
+nodes=$(sort -u "${PBS_NODEFILE:?not in a PBS job}" | wc -l)
+echo "job ${job:-}: $nodes nodes, $per_node ranks a node; $(git describe --always --dirty 2>/dev/null); $(mpirun --version | head -1)"
+echo "file system of $directory: $(df -T "$directory" | awk 'NR==2 { print $2 }')"
+status=0
+for ranks in ${RANKS:-32 256}; do
+  need=$(( (ranks + per_node - 1) / per_node ))
+  if (( need > nodes )); then echo "$ranks ranks need $need nodes, the job has $nodes"; status=1; continue; fi
+  hosts=$directory/hosts-${job:-0}-$need
+  sort -u "$PBS_NODEFILE" | head -n "$need" | sed "s/$/ slots=$per_node/" > "$hosts"
+  export SIZES=$(( ${PER_RANK:-80} * ranks ))  # blocks of the file
+  echo "== $ranks ranks on $need nodes, $SIZES blocks $(date +%T)"
+  LAUNCH="mpirun --hostfile $hosts -np $ranks --map-by ppr:$per_node:node --bind-to core $forward" \
+    bash scripts/bench_mpi.sh "$directory" || status=1
+done
+echo "BENCH-DONE status $status"
+exit $status
