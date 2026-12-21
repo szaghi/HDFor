@@ -42,10 +42,10 @@ A dataset of every rank, each writing its part, as a grid cut among the ranks: i
 written through its handle, by every rank together. Each rank writes its box (`start`, the shape of its array or `count`);
 a rank with nothing to write calls the same write with `count=0`. The boxes go to the file in one collective write
 (`MPI_File_write_all`), each rank's elements where they belong, however the grid is cut: the file is the one a single
-process writes with the same calls, byte by byte, but for one thing: with Open MPI, the padding of a chunk past the end of
-the dataset, which no rank writes, can hold bytes of MPI-IO's buffer instead of zeros
-([#7](https://github.com/szaghi/HDFor/issues/7), [MPI-IO and file systems](./mpi-io#open-mpi-s-settings)). The values
-read are the same.
+process writes with the same calls, byte by byte. What no rank writes, the padding of a chunk past the end of the dataset
+and the elements no box reaches, is zeros: a collective write that leaves such gaps past the end of the file first extends
+the file to its end, since Open MPI's collective write filled them with bytes of its own buffer
+([#7](https://github.com/szaghi/HDFor/issues/7), [MPI-IO and file systems](./mpi-io#open-mpi-s-settings)).
 
 ```fortran
 call f%declare('/pressure', 0._R8P, [nx, ny, nz], error, shared=.true.)   ! every rank
@@ -203,6 +203,12 @@ dataset, chunks across the boxes along another dimension, two boxes a rank, the 
 a `flush` between the halves of every box: each reads equal, bit by bit, to the same boxes written uncompressed, and every
 rank reads its boxes back; a compressed shared dataset that grows, and a box that reaches a chunk complete at a `flush`,
 are refused.
+
+`src/tests_mpi/hdfor_test_mpi_holes.F90`, on the same ranks and compilers: after a first collective write, two shared
+datasets in chunks, uncompressed, as the last data of the file, one whose last chunks reach past its end, one with rows no
+rank writes; rank 0 reads every chunk raw: the bytes of no element written are zeros, and every rank reads the rows never
+written as zeros. Before [#7](https://github.com/szaghi/HDFor/issues/7) was fixed it failed in 5 runs of 5 at 7 ranks
+with `OMPI_MCA_fcoll=vulcan`: the elements no rank wrote read back as bytes of Open MPI's buffer.
 
 `src/tests_mpi/hdfor_test_mpi_nodes.F90`, on the same ranks and compilers, and on the nodes of a cluster: every rank
 writes MOTIOn's checkpoint (blocks of 6 fields of 24³ reals, each with its origin and spacing, owned by their rank) to one

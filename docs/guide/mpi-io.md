@@ -96,7 +96,7 @@ Open MPI's MPI-IO (OMPIO) is set through environment variables. Those that matte
 |---|---|---|
 | `OMPI_MCA_fs_ufs_lock_algorithm` | `0` (default), `1`, `2`, `3` | how OMPIO locks a file on a file system that is not parallel (NFS): `0` decides by the file system, and on NFS locks as `2`; `1` never locks; `2` locks the whole file for each write; `3` locks the bytes written. [Locks on NFS](#locks-on-nfs) |
 | `OMPI_MCA_sharedfp` | `individual` | OMPIO opens a shared file pointer at every `MPI_File_open`, which HDFor never uses. On ranks of several nodes it takes `lockedfile`, whose locks on NFS once waited 13 minutes (job 1374335); `individual` takes no lock. |
-| `OMPI_MCA_fcoll` | `vulcan`, `individual`, `dynamic`, `dynamic_gen2` | how a collective write is split among the ranks; unless told, OMPIO picks one by the write. `vulcan` fills the gaps between the ranks' runs that lie past the end of the file with bytes of its own buffer: the padding of the edge chunks of a shared dataset that is not compressed ([#7](https://github.com/szaghi/HDFor/issues/7)). No data is lost; the file differs from run to run. `individual` leaves zeros. |
+| `OMPI_MCA_fcoll` | `vulcan`, `individual`, `dynamic`, `dynamic_gen2` | how a collective write is split among the ranks; unless told, OMPIO picks one by the write. `vulcan` fills the gaps between the ranks' runs that lie past the end of the file with bytes of its own buffer: the padding of the edge chunks of a shared dataset, and its elements no rank writes. HDFor extends the file over such a write before it, so the gaps are zeros with every component ([#7](https://github.com/szaghi/HDFor/issues/7)). |
 | `OMPI_MCA_io` | `ompio` (default), `romio341` | ROMIO instead of OMPIO. On NFS ROMIO locks around its writes: 140 MB did not finish in 20 minutes. |
 
 The jobs on medooza also set `OMPI_MCA_coll_hcoll_enable=0` (the cluster's template); what it does to the files was not
@@ -213,6 +213,7 @@ The tools of the diagnosis, in `scripts/`:
 
 ## Known issues
 
-- [#7](https://github.com/szaghi/HDFor/issues/7): with Open MPI's `vulcan`, the padding of the edge chunks of a shared
-  dataset that is not compressed holds bytes of Open MPI's buffer; the file is right but not the same from run to run.
-  `OMPI_MCA_fcoll=individual` avoids it (3 runs of 3 the same at 7 ranks).
+- Fixed: [#7](https://github.com/szaghi/HDFor/issues/7), with Open MPI's `vulcan` the padding of the edge chunks of a
+  shared dataset, and its elements no rank wrote, held bytes of Open MPI's buffer: such elements read back wrong, and the
+  file differed from run to run. HDFor now extends the file before a collective write that leaves gaps past its end
+  (`hdfor_test_mpi_holes`).

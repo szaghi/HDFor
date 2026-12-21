@@ -404,6 +404,10 @@ contains
    !< Write runs of bytes, every rank its own, by one collective write (`MPI_File_write_all`): the runs are the view of the file of
    !< this rank, an indexed type of bytes. Every rank calls it, one with nothing to write with no run; then the view is the
    !< whole file again. A run, and all the runs of a rank, have fewer than 2**31 bytes.
+   !< The bytes between the runs that no rank writes (the padding of the edge chunks of a shared dataset, the elements no rank
+   !< wrote) must stay zeros: if the runs leave such gaps and end past the end of the file, the file is first extended to their
+   !< end (`MPI_File_set_size`), so that every gap is inside it. Open MPI's collective write (`fcoll=vulcan`) fills a gap past
+   !< the end of the file with bytes of its own buffer, while it reads back one inside the file (szaghi/HDFor#7).
    class(mpi_store), intent(inout) :: self        !< The store.
    integer(I8P),     intent(in)    :: position(:) !< Byte of the file where each run goes, from 0, in increasing order.
    integer(I8P),     intent(in)    :: length(:)   !< Bytes of each run.
@@ -416,6 +420,9 @@ contains
    integer(I8P)                    :: total       !< Bytes of the runs.
    integer                         :: ierror      !< Status of an MPI call.
    integer(I8P)                    :: failed(2)   !< 1 if this rank cannot write its runs, and its bytes; their sums after.
+   integer(I8P)                    :: span(3)     !< The end of the runs of this rank, minus their start, the size of the file it
+                                                  !< sees; the largest over the ranks after.
+   integer(MPI_OFFSET_KIND)        :: size_       !< Size of the file, as MPI gives it.
    integer                         :: n           !< Runs.
 
    call put_out(self, error) ! the independent writes held go before the collective one
@@ -433,6 +440,16 @@ contains
       if (.not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot write the runs of '//self%filename// &
                                               ': a rank has more than 2**31 bytes, or runs that are not in order')
       return
+   endif
+   call MPI_File_get_size(self%handle, size_, ierror)
+   span = [0_I8P, -huge(1_I8P), int(size_, I8P)]
+   if (n > 0) span(1:2) = [position(n) + length(n), -position(1)]
+   call MPI_Allreduce(MPI_IN_PLACE, span, 3, MPI_INTEGER8, MPI_MAX, self%comm, ierror) ! the same on every rank: set_size
+   ! is collective, and the size each rank sees may lag the writes of the others
+   if (span(1) > span(3) .and. failed(2) < span(1) + span(2)) then ! gaps, and past the end of the file: inside it
+      call MPI_File_set_size(self%handle, int(span(1), MPI_OFFSET_KIND), ierror)
+      if (ierror /= MPI_SUCCESS .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot write '//self%filename)
+      self%n = max(self%n, span(1))
    endif
    allocate(lengths(max(1, n)), places(max(1, n)))
    lengths = 0
