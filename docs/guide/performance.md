@@ -187,12 +187,43 @@ MPI 5.0.11 over TCP, `close` of the slowest rank, medians of 11 (PBS jobs 200649
 | declare | 0.069 s | 1.92 s (1.22 at 32 a node) | x28 (x18) |
 
 The gate is not met there either, and not because of NFS: the system's `close()` takes 0.01 s at most on every rank
-(the system calls traced, job 200660), and setting the size adds 0.3 to 0.8 s. Nor is HDFor's work superlinear: one rank
-on one machine runs 7.7 times the instructions for 8 times the datasets (callgrind), and its `close` and `declare` take
-10.6 times as long. What grows is the cost of the same work on many ranks a node, and of the messages over TCP. Parallel
-HDF5 2.3 in the same job (built there: ADAM's copy needs a newer glibc) wrote the 102,400 datasets in 76.3 s against
-HDFor's 6.3 s, its collective creates in its writes, but closed in 0.36 s against HDFor's 1.59 s; at 32 ranks HDFor took
-1.06 s, the library 1.85 s.
+(the system calls traced, job 200660). One rank on one machine runs 7.7 times the instructions for 8 times the datasets
+(callgrind), and its `close` and `declare` take 10.6 times as long. Where the time of `close` goes is measured below.
+Parallel HDF5 2.3 in the same job (built there: ADAM's copy needs a newer glibc) wrote the 102,400 datasets in 76.3 s
+against HDFor's 6.3 s, its collective creates in its writes, but closed in 0.36 s against HDFor's 1.59 s; at 32 ranks HDFor
+took 1.06 s, the library 1.85 s. The gate of 5.4 was then split: 5.4 is met (not slower than the library), and building
+the metadata in parts, with the gate of 8 times, is step 5.7 of [szaghi/HDFor#4](https://github.com/szaghi/HDFor/issues/4).
+
+### Where the time of `close` goes
+
+Each phase of `close` timed on every rank, by timers added for the purpose and not kept (the patch is in szaghi/HDFor#4's
+report of 2026-12-21); the phases add up to the bench's own time of `close`. The same bench on the same Lustre, 32 ranks a
+node, `close` of the slowest rank, medians of 11 (PBS jobs 200864, 200865, 200866, 2026-12-21):
+
+| | 32 ranks, 12,800 datasets | 256 ranks, 102,400 | 32 ranks, 102,400 (one node) | 1 rank, 102,400 |
+|---|---|---|---|---|
+| `close` | 0.058 s | 1.104 s | 0.582 s | 0.230 s |
+| `close`, `size_at_close=.false.` | 0.042 s | 0.588 s | 0.535 s | |
+| rank 0 lays out the metadata | 0.020 s | 0.212 s | 0.199 s | 0.191 s |
+| `MPI_File_set_size` | 0.016 s | 0.517 s | 0.030 s | 0.002 s |
+| the records of the datasets freed | 0.007 s | 0.306 s | 0.304 s | 0.030 s |
+| `MPI_File_close` | 0.012 s | 0.016 s | 0.012 s | 0.002 s |
+
+Three costs, and none is the messages: the broadcast of the addresses adds 0.03 s at 256 ranks.
+
+- **The size set before closing grows with the ranks.** Open MPI runs `MPI_File_set_size` as an `ftruncate` of the same
+  file on every rank (`ompi/mca/fs/base/fs_base_file_set_size.c`), about 2 ms a rank here. On Lustre it buys nothing (it
+  is for NFS, [#5](https://github.com/szaghi/HDFor/issues/5)): `size_at_close=.false.` halves `close` at 256 ranks, and
+  the file is the same, byte for byte (`hdfor_test_mpi_align`).
+- **Rank 0's layout grows with the datasets, whatever the ranks:** 0.19 to 0.21 s for 102,400 datasets on 1, 32 or 256
+  ranks, while the others wait for it in the broadcast.
+- **The records freed grow with the datasets, and ten times more on a node of 32 ranks than on one rank alone.** Every
+  rank holds the record of every dataset of the file, about ten allocated pieces each, and 32 ranks free 102,400 each at
+  once.
+
+Without the size set, `close` at 256 ranks takes 0.05 s more than 32 ranks holding as many datasets: the ranks no longer
+count, the datasets do. That is where 5.7 starts: the layout made in parts, and each rank holding the full records of its
+own datasets only.
 
 ## Do it again
 

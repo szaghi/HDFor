@@ -16,7 +16,7 @@ Answer two questions: do the ranks of the file run on **one node or several**, a
 | Ranks | File system | Do | Never |
 |---|---|---|---|
 | one node | any | one file, any setting of this page; on a node's own disk, `size_at_close=.false.` | |
-| several nodes | Lustre | one file, no lock needed; `align=` for compressed datasets | |
+| several nodes | Lustre | one file, no lock needed; `align=` for compressed datasets; `size_at_close=.false.` | |
 | several nodes | NFS | a file for each node, written by the ranks of that node (its own communicator), or for each rank: right, and the fastest by far | `lock_algorithm=1` without the alignment below |
 | several nodes | NFS, one file, datasets owned by one rank each | `mpi_store(comm, align=4096, threshold=1)` with `OMPI_MCA_fs_ufs_lock_algorithm=1`: right, but on 4 nodes 14 to 200 times slower than a file for each rank | shared datasets in that file; `lock_algorithm=3` |
 | several nodes | NFS, one file with shared datasets | Open MPI's default lock (right, but slow), or a parallel file system | `lock_algorithm=1` |
@@ -55,6 +55,8 @@ What is behind each row:
   writes of all the ranks go one at a time ([Locks](#locks-on-nfs)).
 - **Lustre.** Lustre keeps the caches of its clients coherent: one file from 2 nodes x 96 of ESA's SpaceHPC, without
   locks, was right in the three cases run: plain, compressed, and compressed aligned (PBS job 200000, one run each).
+  There the size set before closing only costs: an `ftruncate` on every rank, half of `close` at 256 ranks with 102,400
+  datasets (0.52 s of 1.10 s; [Performance](./performance#where-the-time-of-close-goes)).
 
 ## What HDFor asks of MPI-IO
 
@@ -92,7 +94,8 @@ some of them. Hints, gathering and their timings against the library: [Performan
 `size_at_close`: on NFS a change of size makes each node send what it holds of the file at once; without it the closes of
 the ranks sent their pages one after the other, twice as long from two nodes on
 ([#5](https://github.com/szaghi/HDFor/issues/5)). On a node's own disk it costs: Open MPI sets the size by an `ftruncate`
-on every rank, about 0.5 s a close with 64 ranks on xfs (job 1374448). There give `size_at_close=.false.`.
+on every rank, about 0.5 s a close with 64 ranks on xfs (job 1374448), and on Lustre about 2 ms a rank, 0.52 s at 256
+ranks (job 200864). There give `size_at_close=.false.`: the file is the same.
 
 ## Open MPI's settings
 
