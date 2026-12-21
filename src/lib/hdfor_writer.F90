@@ -104,9 +104,15 @@ type :: writer_node
    integer(I4P)              :: owner = 0_I4P         !< The rank that writes its data.
    integer(I8P)              :: data = UNDEFINED_ADDRESS !< Address of its data, if they are in one piece.
    integer(I4P)              :: level = 0_I4P         !< Level of compression; 0, in one piece.
-   type(chunk_plan)          :: plan                  !< Its chunks, until they are placed.
-   type(held_chunk), allocatable :: held(:)           !< Its chunks, compressed, until they are placed.
+   integer(I4P)              :: chunked = 0_I4P       !< Its chunks: the place of their plan in `chunks` of the file; 0 if it is
+                                                      !< not in chunks (held apart: 360 bytes a record, szaghi/HDFor#4 5.7).
 endtype writer_node
+
+type :: chunk_part
+   !< The chunks of a dataset in chunks, apart from its record: the objects not in chunks do not carry them.
+   type(chunk_plan)              :: plan    !< Its chunks, until they are placed.
+   type(held_chunk), allocatable :: held(:) !< Its chunks, compressed, until they are placed.
+endtype chunk_part
 
 type :: address_fixup
    !< A place of the file that holds the address of an object, written when the object has its place: a reference.
@@ -120,6 +126,8 @@ type :: hdf5_writer
    integer(I8P)                   :: n = 0_I8P   !< Bytes of the file in use.
    integer(I4P)                   :: nodes_number = 0_I4P !< Groups and datasets.
    type(writer_node), allocatable :: nodes(:)    !< The groups and datasets, a group before what it holds.
+   integer(I4P)                   :: chunks_number = 0_I4P !< Datasets in chunks.
+   type(chunk_part), allocatable  :: chunks(:)   !< Their chunks (`writer_node%chunked`).
    integer(I4P), allocatable      :: table(:)    !< Hash table of the nodes, by parent and name.
    logical                        :: is_broken = .false. !< A declaration was refused, or a write failed while writing.
    logical                        :: is_abandoned = .false. !< The program gave the file up, on this rank.
@@ -389,23 +397,24 @@ contains
                      'and a shared dataset that grows is not compressed')
       return
    endif
-   associate(node => self%nodes(i))
+   if (self%nodes(i)%chunked == 0_I4P) call add_chunks(self, i)
+   associate(node => self%nodes(i), part => self%chunks(self%nodes(i)%chunked))
       node%element = element
       node%shape = shape_
       node%grows = .true.
       node%level = level
-      node%plan%rank = r
-      node%plan%split = k
-      node%plan%dims = 1_I8P
-      node%plan%dims(1:r) = chunk_dims(1:r)
-      node%plan%row = product(shape_%dims(1:k-1))
-      node%plan%elements = node%plan%row * chunk_dims(k)
-      call count_chunks(node%plan, node%shape)
-      allocate(node%plan%address(node%plan%n), node%plan%bytes(node%plan%n), node%plan%mask(node%plan%n))
-      node%plan%address = UNDEFINED_ADDRESS
-      node%plan%bytes = 0_I8P
-      node%plan%mask = 0_I8P
-      if (.not.shared) allocate(node%held(node%plan%n)) ! shared: written where its chunks are
+      part%plan%rank = r
+      part%plan%split = k
+      part%plan%dims = 1_I8P
+      part%plan%dims(1:r) = chunk_dims(1:r)
+      part%plan%row = product(shape_%dims(1:k-1))
+      part%plan%elements = part%plan%row * chunk_dims(k)
+      call count_chunks(part%plan, node%shape)
+      allocate(part%plan%address(part%plan%n), part%plan%bytes(part%plan%n), part%plan%mask(part%plan%n))
+      part%plan%address = UNDEFINED_ADDRESS
+      part%plan%bytes = 0_I8P
+      part%plan%mask = 0_I8P
+      if (.not.shared) allocate(part%held(part%plan%n)) ! shared: written where its chunks are
       do n = 1_I8P, size(address, kind=I8P)
          o = 0_I8P
          stride = 1_I8P
@@ -413,15 +422,15 @@ contains
             o = o + first(m,n) * stride
             stride = stride * shape_%dims(m)
          enddo
-         c = o * node%plan%parts + first(k,n) / chunk_dims(k) + 1_I8P
-         if (c < 1_I8P .or. c > node%plan%n) cycle
-         node%plan%address(c) = address(n)
-         node%plan%bytes(c) = bytes(n)
-         node%plan%mask(c) = mask(n)
-         if (allocated(node%held)) node%held(c)%is_final = .true.
+         c = o * part%plan%parts + first(k,n) / chunk_dims(k) + 1_I8P
+         if (c < 1_I8P .or. c > part%plan%n) cycle
+         part%plan%address(c) = address(n)
+         part%plan%bytes(c) = bytes(n)
+         part%plan%mask(c) = mask(n)
+         if (allocated(part%held)) part%held(c)%is_final = .true.
       enddo
-      if (k == r .and. node%plan%n > 0_I8P .and. mod(shape_%dims(r), chunk_dims(r)) /= 0_I8P) then
-         if (node%plan%address(node%plan%n) /= UNDEFINED_ADDRESS) edge = node%plan%n
+      if (k == r .and. part%plan%n > 0_I8P .and. mod(shape_%dims(r), chunk_dims(r)) /= 0_I8P) then
+         if (part%plan%address(part%plan%n) /= UNDEFINED_ADDRESS) edge = part%plan%n
       endif
       at = 0_I8P
       do while (at < node%kept%n) ! the shape and the layout are written again
@@ -448,19 +457,19 @@ contains
    integer(I8P)                      :: first    !< Elements of the dataset before it.
    integer(I8P)                      :: held     !< Its elements in the dataset.
 
-   associate(node => self%nodes(i))
-      call chunk_place(node%plan, node%shape%dims(1:node%shape%rank), c, first, held)
-      allocate(node%held(c)%raw(node%plan%elements * node%element%n), node%held(c)%got(node%plan%elements))
-      node%held(c)%raw = 0_I1P
-      node%held(c)%raw(1:min(size(bytes, kind=I8P), size(node%held(c)%raw, kind=I8P))) = &
-         bytes(1:min(size(bytes, kind=I8P), size(node%held(c)%raw, kind=I8P)))
-      node%held(c)%got = 0_I1P
-      node%held(c)%got(1:held) = 1_I1P
-      node%held(c)%filled = held
-      node%held(c)%is_final = .false.
-      node%held(c)%is_dirty = .false.
+   associate(node => self%nodes(i), part => self%chunks(self%nodes(i)%chunked))
+      call chunk_place(part%plan, node%shape%dims(1:node%shape%rank), c, first, held)
+      allocate(part%held(c)%raw(part%plan%elements * node%element%n), part%held(c)%got(part%plan%elements))
+      part%held(c)%raw = 0_I1P
+      part%held(c)%raw(1:min(size(bytes, kind=I8P), size(part%held(c)%raw, kind=I8P))) = &
+         bytes(1:min(size(bytes, kind=I8P), size(part%held(c)%raw, kind=I8P)))
+      part%held(c)%got = 0_I1P
+      part%held(c)%got(1:held) = 1_I1P
+      part%held(c)%filled = held
+      part%held(c)%is_final = .false.
+      part%held(c)%is_dirty = .false.
    endassociate
-   call self%chunk_need(i, c, self%nodes(i)%held(c)%need)
+   call self%chunk_need(i, c, self%chunks(self%nodes(i)%chunked)%held(c)%need)
    endsubroutine open_chunk
 
    subroutine mark_changed(self, i)
@@ -517,7 +526,6 @@ contains
    integer(I4P),       intent(out)   :: i        !< The object.
    type(hdf5_error),   intent(inout) :: error    !< The error.
    type(writer_node), allocatable    :: grown(:) !< More room for the objects.
-   type(held_chunk),  allocatable    :: keep(:)  !< The chunks that an object keeps, while it moves.
    integer(I4P)                      :: j        !< Counter.
 
    i = 0_I4P
@@ -528,9 +536,7 @@ contains
    if (self%nodes_number == size(self%nodes)) then
       allocate(grown(2*size(self%nodes)))
       do j = 1_I4P, self%nodes_number
-         if (allocated(self%nodes(j)%held)) call move_alloc(from=self%nodes(j)%held, to=keep) ! the chunks moved, not copied
          grown(j) = self%nodes(j)
-         if (allocated(keep)) call move_alloc(from=keep, to=grown(j)%held)
       enddo
       call move_alloc(from=grown, to=self%nodes)
    endif
@@ -1367,13 +1373,14 @@ contains
          self%is_broken = .true.
          return
       endif
-      self%nodes(i)%plan = plan
+      call add_chunks(self, i)
+      self%chunks(self%nodes(i)%chunked)%plan = plan
       self%nodes(i)%level = level
       self%nodes(i)%grows = grown%has_most
       if (owner == SHARED_OWNER .and. level == 0_I4P) then ! every rank writes its part where the chunks are: they are placed
          call place_chunks(self, i, 1_I8P)                    ! now, the same on all
       else ! held until placed: compressed, of one rank or shared (`gather_shared`, `settle`)
-         allocate(self%nodes(i)%held(plan%n))
+         allocate(self%chunks(self%nodes(i)%chunked)%held(plan%n))
       endif
    else
       call add_piece(self, path, element, shape_, address, error)
@@ -1444,41 +1451,41 @@ contains
       call self%note(record)
       return
    endif
-   associate(node => self%nodes(i))
+   associate(node => self%nodes(i), part => self%chunks(self%nodes(i)%chunked))
       node%shape%dims(r) = dims(r)
       node%shape%n = product(node%shape%dims(1:r))
-      m = node%plan%n
-      call count_chunks(node%plan, node%shape)
-      if (node%plan%n > m) then ! the new chunks come after the others, whatever dimension is divided
-         allocate(one(node%plan%n))
-         one(1:m) = node%plan%address(1:m)
+      m = part%plan%n
+      call count_chunks(part%plan, node%shape)
+      if (part%plan%n > m) then ! the new chunks come after the others, whatever dimension is divided
+         allocate(one(part%plan%n))
+         one(1:m) = part%plan%address(1:m)
          one(m+1:) = UNDEFINED_ADDRESS
-         call move_alloc(from=one, to=node%plan%address)
-         allocate(one(node%plan%n))
-         one(1:m) = node%plan%bytes(1:m)
+         call move_alloc(from=one, to=part%plan%address)
+         allocate(one(part%plan%n))
+         one(1:m) = part%plan%bytes(1:m)
          one(m+1:) = 0_I8P
-         call move_alloc(from=one, to=node%plan%bytes)
-         allocate(one(node%plan%n))
-         one(1:m) = node%plan%mask(1:m)
+         call move_alloc(from=one, to=part%plan%bytes)
+         allocate(one(part%plan%n))
+         one(1:m) = part%plan%mask(1:m)
          one(m+1:) = 0_I8P
-         call move_alloc(from=one, to=node%plan%mask)
+         call move_alloc(from=one, to=part%plan%mask)
       endif
    endassociate
    if (self%nodes(i)%owner == SHARED_OWNER) then ! the new chunks of a shared dataset are placed now
       call place_chunks(self, i, m + 1_I8P)
-   elseif (self%nodes(i)%plan%n > m) then
-      associate(node => self%nodes(i))
-         allocate(held(node%plan%n))
+   elseif (self%chunks(self%nodes(i)%chunked)%plan%n > m) then
+      associate(node => self%nodes(i), part => self%chunks(self%nodes(i)%chunked))
+         allocate(held(part%plan%n))
          do c = 1_I8P, m ! the chunks kept move, they are not copied
-            call move_alloc(from=node%held(c)%b, to=held(c)%b)
-            call move_alloc(from=node%held(c)%raw, to=held(c)%raw)
-            call move_alloc(from=node%held(c)%got, to=held(c)%got)
-            held(c)%filled = node%held(c)%filled
-            held(c)%need = node%held(c)%need
-            held(c)%is_final = node%held(c)%is_final
-            held(c)%is_dirty = node%held(c)%is_dirty
+            call move_alloc(from=part%held(c)%b, to=held(c)%b)
+            call move_alloc(from=part%held(c)%raw, to=held(c)%raw)
+            call move_alloc(from=part%held(c)%got, to=held(c)%got)
+            held(c)%filled = part%held(c)%filled
+            held(c)%need = part%held(c)%need
+            held(c)%is_final = part%held(c)%is_final
+            held(c)%is_dirty = part%held(c)%is_dirty
          enddo
-         call move_alloc(from=held, to=node%held)
+         call move_alloc(from=held, to=part%held)
       endassociate
    endif
    call record%put(3_I8P, 1)
@@ -1503,37 +1510,37 @@ contains
    integer(I8P)                      :: c       !< Counter.
    integer(I4P)                      :: r       !< Rank.
 
-   associate(node => self%nodes(i))
+   associate(node => self%nodes(i), part => self%chunks(self%nodes(i)%chunked))
       r = node%shape%rank
       old = node%shape%dims
       node%shape%dims(r) = n
       node%shape%n = product(node%shape%dims(1:r))
-      call count_chunks(node%plan, node%shape)
-      one = node%plan%address(1:node%plan%n)
-      call move_alloc(from=one, to=node%plan%address)
-      one = node%plan%bytes(1:node%plan%n)
-      call move_alloc(from=one, to=node%plan%bytes)
-      one = node%plan%mask(1:node%plan%n)
-      call move_alloc(from=one, to=node%plan%mask)
-      if (allocated(node%held)) then
-         allocate(held(node%plan%n))
-         do c = 1_I8P, node%plan%n ! the chunks kept move, they are not copied
-            call move_alloc(from=node%held(c)%b, to=held(c)%b)
-            call move_alloc(from=node%held(c)%raw, to=held(c)%raw)
-            call move_alloc(from=node%held(c)%got, to=held(c)%got)
-            held(c)%filled = node%held(c)%filled
-            held(c)%need = node%held(c)%need
-            held(c)%is_final = node%held(c)%is_final
-            held(c)%is_dirty = node%held(c)%is_dirty
+      call count_chunks(part%plan, node%shape)
+      one = part%plan%address(1:part%plan%n)
+      call move_alloc(from=one, to=part%plan%address)
+      one = part%plan%bytes(1:part%plan%n)
+      call move_alloc(from=one, to=part%plan%bytes)
+      one = part%plan%mask(1:part%plan%n)
+      call move_alloc(from=one, to=part%plan%mask)
+      if (allocated(part%held)) then
+         allocate(held(part%plan%n))
+         do c = 1_I8P, part%plan%n ! the chunks kept move, they are not copied
+            call move_alloc(from=part%held(c)%b, to=held(c)%b)
+            call move_alloc(from=part%held(c)%raw, to=held(c)%raw)
+            call move_alloc(from=part%held(c)%got, to=held(c)%got)
+            held(c)%filled = part%held(c)%filled
+            held(c)%need = part%held(c)%need
+            held(c)%is_final = part%held(c)%is_final
+            held(c)%is_dirty = part%held(c)%is_dirty
          enddo
-         call move_alloc(from=held, to=node%held)
+         call move_alloc(from=held, to=part%held)
       endif
    endassociate
-   if (self%nodes(i)%owner == SHARED_OWNER .or. .not.allocated(self%nodes(i)%held)) return
+   if (self%nodes(i)%owner == SHARED_OWNER .or. .not.holds(self, i)) return
    if (self%nodes(i)%owner /= self%store%rank()) return ! its chunks are its owner's
-   do c = 1_I8P, self%nodes(i)%plan%n
-      call chunk_place(self%nodes(i)%plan, old(1:r), c, first, had)
-      call chunk_place(self%nodes(i)%plan, self%nodes(i)%shape%dims(1:r), c, first, has_)
+   do c = 1_I8P, self%chunks(self%nodes(i)%chunked)%plan%n
+      call chunk_place(self%chunks(self%nodes(i)%chunked)%plan, old(1:r), c, first, had)
+      call chunk_place(self%chunks(self%nodes(i)%chunked)%plan, self%nodes(i)%shape%dims(1:r), c, first, has_)
       if (has_ >= had) cycle
       call cut_chunk(c, has_)
       if (error%failed()) return
@@ -1551,20 +1558,20 @@ contains
       integer(I8P)                           :: m        !< Bytes of the chunk.
       integer(I8P)                           :: width    !< Bytes of an element.
 
-      associate(node => self%nodes(i))
+      associate(node => self%nodes(i), part => self%chunks(self%nodes(i)%chunked))
          width = node%element%n
-         if (allocated(node%held(c)%raw)) then ! filling: the elements past the end are not written
-            node%held(c)%raw(kept*width+1_I8P:) = 0_I1P
-            node%held(c)%got(kept+1_I8P:) = 0_I1P
-            node%held(c)%filled = count(node%held(c)%got == 1_I1P, kind=I8P)
-            node%held(c)%is_dirty = .true.
+         if (allocated(part%held(c)%raw)) then ! filling: the elements past the end are not written
+            part%held(c)%raw(kept*width+1_I8P:) = 0_I1P
+            part%held(c)%got(kept+1_I8P:) = 0_I1P
+            part%held(c)%filled = count(part%held(c)%got == 1_I1P, kind=I8P)
+            part%held(c)%is_dirty = .true.
             return
          endif
-         if (allocated(node%held(c)%b)) then ! complete, waiting to be placed
-            call move_alloc(from=node%held(c)%b, to=bytes)
-         elseif (node%plan%address(c) /= UNDEFINED_ADDRESS) then ! complete, in the file
-            allocate(bytes(node%plan%bytes(c)))
-            call self%store%read_I1P(node%plan%address(c), bytes, node%plan%bytes(c), error)
+         if (allocated(part%held(c)%b)) then ! complete, waiting to be placed
+            call move_alloc(from=part%held(c)%b, to=bytes)
+         elseif (part%plan%address(c) /= UNDEFINED_ADDRESS) then ! complete, in the file
+            allocate(bytes(part%plan%bytes(c)))
+            call self%store%read_I1P(part%plan%address(c), bytes, part%plan%bytes(c), error)
          else
             return ! never written: nothing to cut
          endif
@@ -1579,14 +1586,14 @@ contains
             cursor%b => message
             cursor%n = size(message, kind=I8P)
             call decode_filters(cursor, filters, error)
-            if (.not.error%failed()) call undo_filters(filters, node%plan%mask(c), bytes, m, node%plan%elements * width, &
-                                                       node%plan%address(c), error)
+            if (.not.error%failed()) call undo_filters(filters, part%plan%mask(c), bytes, m, part%plan%elements * width, &
+                                                       part%plan%address(c), error)
          endif
          if (error%failed()) return
          bytes(kept*width+1_I8P:) = 0_I1P
       endassociate
       call self%open_chunk(i, c, bytes)
-      self%nodes(i)%held(c)%is_dirty = .true. ! it goes to the file again, elsewhere
+      self%chunks(self%nodes(i)%chunked)%held(c)%is_dirty = .true. ! it goes to the file again, elsewhere
       endsubroutine cut_chunk
    endsubroutine shrink
 
@@ -1607,7 +1614,7 @@ contains
       largest(r) = self%nodes(i)%shape%most(r)
       if (largest(r) == UNDEFINED_ADDRESS) largest(r) = ishft(huge(1_I8P), -1)
    endif
-   call chunk_place(self%nodes(i)%plan, largest(1:r), c, first, need)
+   call chunk_place(self%chunks(self%nodes(i)%chunked)%plan, largest(1:r), c, first, need)
    endsubroutine chunk_need
 
    subroutine check_declared(self, i, path, element, shape_, error, compression)
@@ -1651,37 +1658,72 @@ contains
    integer(I1P), target, contiguous, intent(inout) :: packed(:) !< Room for the chunk compressed.
    type(hdf5_error)                                :: error     !< The error of a write, kept in the dataset.
 
-   call pack_chunk(self%nodes(i), c, bytes, packed)
-   self%nodes(i)%held(c)%is_final = .true.
-   self%nodes(i)%held(c)%is_dirty = .false.
+   call pack_chunk(self%nodes(i), self%chunks(self%nodes(i)%chunked), c, bytes, packed)
+   self%chunks(self%nodes(i)%chunked)%held(c)%is_final = .true.
+   self%chunks(self%nodes(i)%chunked)%held(c)%is_dirty = .false.
    if (self%store%ranks() == 1_I4P) then
-      self%n = self%store%place(self%n, self%nodes(i)%plan%bytes(c))
-      self%nodes(i)%plan%address(c) = self%n
-      call self%store%write_I1P(self%n, self%nodes(i)%held(c)%b, self%nodes(i)%plan%bytes(c), error)
-      self%n = self%n + self%nodes(i)%plan%bytes(c)
-      deallocate(self%nodes(i)%held(c)%b)
+      self%n = self%store%place(self%n, self%chunks(self%nodes(i)%chunked)%plan%bytes(c))
+      self%chunks(self%nodes(i)%chunked)%plan%address(c) = self%n
+      call self%store%write_I1P(self%n, self%chunks(self%nodes(i)%chunked)%held(c)%b, &
+                                self%chunks(self%nodes(i)%chunked)%plan%bytes(c), error)
+      self%n = self%n + self%chunks(self%nodes(i)%chunked)%plan%bytes(c)
+      deallocate(self%chunks(self%nodes(i)%chunked)%held(c)%b)
       if (error%failed()) self%is_broken = .true. ! failed while writing: the file is not finished
    endif
    endsubroutine hold_chunk
 
-   subroutine pack_chunk(node, c, bytes, packed)
+   subroutine pack_chunk(node, part, c, bytes, packed)
    !< Take a chunk through the filters of its dataset, if it has, and keep it as it goes to the file.
-   type(writer_node),                intent(inout) :: node      !< The dataset.
+   type(writer_node),                intent(in)    :: node      !< The dataset.
+   type(chunk_part),                 intent(inout) :: part      !< Its chunks.
    integer(I8P),                     intent(in)    :: c         !< The chunk, from 1.
    integer(I1P),                     intent(in)    :: bytes(:)  !< Its data.
    integer(I1P), target, contiguous, intent(inout) :: packed(:) !< Room for the chunk compressed.
    integer(I8P)                                    :: m         !< Bytes of the chunk as it goes to the file.
 
    if (node%level > 0_I4P) then
-      call apply_filters(bytes, size(bytes, kind=I8P), node%element%n, node%level, packed, m, node%plan%mask(c))
-      node%held(c)%b = packed(1:m)
+      call apply_filters(bytes, size(bytes, kind=I8P), node%element%n, node%level, packed, m, part%plan%mask(c))
+      part%held(c)%b = packed(1:m)
    else
       m = size(bytes, kind=I8P)
-      node%plan%mask(c) = 0_I8P
-      node%held(c)%b = bytes
+      part%plan%mask(c) = 0_I8P
+      part%held(c)%b = bytes
    endif
-   node%plan%bytes(c) = m
+   part%plan%bytes(c) = m
    endsubroutine pack_chunk
+
+   subroutine add_chunks(self, i)
+   !< Give an object a part of its own for its chunks, if it has none: it goes in chunks.
+   class(hdf5_writer), intent(inout) :: self     !< The file.
+   integer(I4P),       intent(in)    :: i        !< The object.
+   type(chunk_part), allocatable     :: grown(:) !< More room for the parts.
+   type(held_chunk), allocatable     :: keep(:)  !< The chunks of a part, while it moves.
+   integer(I4P)                      :: k        !< Counter.
+
+   if (self%nodes(i)%chunked > 0_I4P) return
+   if (.not.allocated(self%chunks)) allocate(self%chunks(8))
+   if (self%chunks_number == size(self%chunks)) then
+      allocate(grown(2*size(self%chunks)))
+      do k = 1_I4P, self%chunks_number
+         if (allocated(self%chunks(k)%held)) call move_alloc(from=self%chunks(k)%held, to=keep) ! moved, not copied
+         grown(k) = self%chunks(k)
+         if (allocated(keep)) call move_alloc(from=keep, to=grown(k)%held)
+      enddo
+      call move_alloc(from=grown, to=self%chunks)
+   endif
+   self%chunks_number = self%chunks_number + 1_I4P
+   self%nodes(i)%chunked = self%chunks_number
+   endsubroutine add_chunks
+
+   pure function holds(self, i) result(is_)
+   !< Return true if an object holds chunks until they are placed: one in chunks, of one rank or compressed.
+   class(hdf5_writer), intent(in) :: self !< The file.
+   integer(I4P),       intent(in) :: i    !< The object.
+   logical                        :: is_  !< It does.
+
+   is_ = .false.
+   if (self%nodes(i)%chunked > 0_I4P) is_ = allocated(self%chunks(self%nodes(i)%chunked)%held)
+   endfunction holds
    subroutine check_box(self, i, path, name, width, error)
    !< Check a write of a box into a declared dataset: its rank, its kind, before its data are written whole or placed.
    class(hdf5_writer), intent(in)    :: self  !< The file.
@@ -1760,7 +1802,7 @@ contains
    integer(I8P),       intent(in)    :: first !< The first chunk placed.
    integer(I8P)                      :: c     !< Counter.
 
-   associate(plan => self%nodes(i)%plan)
+   associate(plan => self%chunks(self%nodes(i)%chunked)%plan)
       do c = first, plan%n
          plan%bytes(c) = plan%elements * self%nodes(i)%element%n
          self%n = self%store%place((self%n + 7_I8P) / 8_I8P * 8_I8P, plan%bytes(c))
@@ -1781,9 +1823,10 @@ contains
    do i = 1_I4P, self%nodes_number
       if (error%failed()) return
       if (.not.self%is_shared(i)) cycle ! compressed: `settle` writes its index
-      if (.not.allocated(self%nodes(i)%plan%address)) cycle
+      if (self%nodes(i)%chunked == 0_I4P) cycle ! in one piece
+      if (.not.allocated(self%chunks(self%nodes(i)%chunked)%plan%address)) cycle
       self%nodes(i)%layout%n = 0_I8P
-      plan = self%nodes(i)%plan
+      plan = self%chunks(self%nodes(i)%chunked)%plan
       call self%end_chunks(i, plan, error)
    enddo
    endsubroutine index_shared
@@ -1842,27 +1885,27 @@ contains
    me = int(self%store%rank(), I8P)
    do i = 1_I4P, self%nodes_number
       if (error%failed()) return
-      if (.not.self%nodes(i)%is_declared .or. self%nodes(i)%owner /= SHARED_OWNER .or. .not.allocated(self%nodes(i)%held)) cycle
-      associate(node => self%nodes(i))
-         n = node%plan%n
+      if (.not.self%nodes(i)%is_declared .or. self%nodes(i)%owner /= SHARED_OWNER .or. .not.holds(self, i)) cycle
+      associate(node => self%nodes(i), part => self%chunks(self%nodes(i)%chunked))
+         n = part%plan%n
          width = node%element%n
-         elements = node%plan%elements
+         elements = part%plan%elements
          message = 8_I8P + elements + elements * width
          allocate(state(2_I8P*n), least(2_I8P*n), counts(0:self%store%ranks()-1), first(0:self%store%ranks()-1))
          state = 0_I8P
          do c = 1_I8P, n
-            if (allocated(node%held(c)%raw)) state(c) = 1_I8P
-            if (allocated(node%held(c)%b)) state(n+c) = 1_I8P
+            if (allocated(part%held(c)%raw)) state(c) = 1_I8P
+            if (allocated(part%held(c)%b)) state(n+c) = 1_I8P
          enddo
          least = self%store%least_I8P(merge(me, NONE, state > 0_I8P))
          state = self%store%total_I8P(state)
          counts = 0_I8P
          do c = 1_I8P, n
             if (state(n+c) > 0_I8P) then ! whole on a rank: the first of them keeps it, and it is complete on every rank
-               if (allocated(node%held(c)%b) .and. least(n+c) /= me) deallocate(node%held(c)%b)
+               if (allocated(part%held(c)%b) .and. least(n+c) /= me) deallocate(part%held(c)%b)
                call drop_part(c)
-               node%held(c)%is_final = .true.
-            elseif (state(c) > 1_I8P .and. allocated(node%held(c)%raw) .and. least(c) /= me) then
+               part%held(c)%is_final = .true.
+            elseif (state(c) > 1_I8P .and. allocated(part%held(c)%raw) .and. least(c) /= me) then
                counts(least(c)) = counts(least(c)) + message
             endif
          enddo
@@ -1872,11 +1915,11 @@ contains
          enddo
          allocate(out(sum(counts)))
          do c = 1_I8P, n ! each part to the first rank that holds one, in the order of the chunks
-            if (state(n+c) > 0_I8P .or. state(c) < 2_I8P .or. .not.allocated(node%held(c)%raw) .or. least(c) == me) cycle
+            if (state(n+c) > 0_I8P .or. state(c) < 2_I8P .or. .not.allocated(part%held(c)%raw) .or. least(c) == me) cycle
             t = least(c)
             out(first(t)+1:first(t)+8) = transfer(c, [0_I1P], 8)
-            out(first(t)+9:first(t)+8+elements) = node%held(c)%got
-            out(first(t)+9+elements:first(t)+message) = node%held(c)%raw
+            out(first(t)+9:first(t)+8+elements) = part%held(c)%got
+            out(first(t)+9+elements:first(t)+message) = part%held(c)%raw
             first(t) = first(t) + message
             call drop_part(c)
          enddo
@@ -1887,29 +1930,29 @@ contains
                c = transfer(in(at+1:at+8), c)
                do p = 1_I8P, elements
                   if (in(at+8+p) == 0_I1P) cycle
-                  node%held(c)%raw((p-1_I8P)*width+1:p*width) = in(at+8+elements+(p-1_I8P)*width+1:at+8+elements+p*width)
-                  if (node%held(c)%got(p) == 0_I1P) then
-                     node%held(c)%got(p) = 1_I1P
-                     node%held(c)%filled = node%held(c)%filled + 1_I8P
+                  part%held(c)%raw((p-1_I8P)*width+1:p*width) = in(at+8+elements+(p-1_I8P)*width+1:at+8+elements+p*width)
+                  if (part%held(c)%got(p) == 0_I1P) then
+                     part%held(c)%got(p) = 1_I1P
+                     part%held(c)%filled = part%held(c)%filled + 1_I8P
                   endif
                enddo
-               node%held(c)%is_dirty = .true.
+               part%held(c)%is_dirty = .true.
                at = at + message
             enddo
          endif
          state(1:n) = 0_I8P
          do c = 1_I8P, n ! complete now: compressed, and final on every rank
-            if (.not.allocated(node%held(c)%raw)) cycle
-            if (node%held(c)%filled /= node%held(c)%need) cycle
+            if (.not.allocated(part%held(c)%raw)) cycle
+            if (part%held(c)%filled /= part%held(c)%need) cycle
             if (.not.allocated(packed)) allocate(packed(elements * width + 4_I8P))
-            call move_alloc(from=node%held(c)%raw, to=raw)
-            deallocate(node%held(c)%got)
+            call move_alloc(from=part%held(c)%raw, to=raw)
+            deallocate(part%held(c)%got)
             call self%hold_chunk(i, c, raw, packed)
             state(c) = 1_I8P
          enddo
          state(1:n) = self%store%total_I8P(state(1:n))
          do c = 1_I8P, n
-            if (state(c) > 0_I8P) node%held(c)%is_final = .true.
+            if (state(c) > 0_I8P) part%held(c)%is_final = .true.
          enddo
          deallocate(state, least, counts, first, out)
          if (allocated(in)) deallocate(in)
@@ -1921,10 +1964,10 @@ contains
       !< Drop the part of a chunk this rank holds: sent, or overwritten by a whole chunk.
       integer(I8P), intent(in) :: c !< The chunk.
 
-      if (allocated(self%nodes(i)%held(c)%raw)) deallocate(self%nodes(i)%held(c)%raw)
-      if (allocated(self%nodes(i)%held(c)%got)) deallocate(self%nodes(i)%held(c)%got)
-      self%nodes(i)%held(c)%filled = 0_I8P
-      self%nodes(i)%held(c)%is_dirty = .false.
+      if (allocated(self%chunks(self%nodes(i)%chunked)%held(c)%raw)) deallocate(self%chunks(self%nodes(i)%chunked)%held(c)%raw)
+      if (allocated(self%chunks(self%nodes(i)%chunked)%held(c)%got)) deallocate(self%chunks(self%nodes(i)%chunked)%held(c)%got)
+      self%chunks(self%nodes(i)%chunked)%held(c)%filled = 0_I8P
+      self%chunks(self%nodes(i)%chunked)%held(c)%is_dirty = .false.
       endsubroutine drop_part
    endsubroutine gather_shared
 
@@ -1954,7 +1997,7 @@ contains
    datasets = 0_I4P
    do i = 1_I4P, self%nodes_number
       if (.not.waits(i)) cycle
-      total = total + self%nodes(i)%plan%n
+      total = total + self%chunks(self%nodes(i)%chunked)%plan%n
       datasets = datasets + 1_I4P
    enddo
    if (datasets == 0_I4P) return
@@ -1964,24 +2007,24 @@ contains
    d = 0_I4P
    do i = 1_I4P, self%nodes_number
       if (.not.waits(i)) cycle
-      associate(node => self%nodes(i))
+      associate(node => self%nodes(i), part => self%chunks(self%nodes(i)%chunked))
          if (node%owner == self%store%rank() .or. node%owner == SHARED_OWNER) then ! shared: each rank its chunks
-            do c = 1_I8P, node%plan%n
-               if (allocated(node%held(c)%raw) .and. node%held(c)%is_dirty .and. .not.allocated(node%held(c)%b)) then
-                  if (.not.allocated(packed)) allocate(packed(node%plan%elements * node%element%n + 4_I8P))
-                  call move_alloc(from=node%held(c)%raw, to=raw) ! out of the dataset, which pack_chunk changes
-                  call pack_chunk(node, c, raw, packed)          ! a copy of a chunk filled in part
-                  call move_alloc(from=raw, to=node%held(c)%raw)
+            do c = 1_I8P, part%plan%n
+               if (allocated(part%held(c)%raw) .and. part%held(c)%is_dirty .and. .not.allocated(part%held(c)%b)) then
+                  if (.not.allocated(packed)) allocate(packed(part%plan%elements * node%element%n + 4_I8P))
+                  call move_alloc(from=part%held(c)%raw, to=raw) ! out of the dataset, which pack_chunk changes
+                  call pack_chunk(node, part, c, raw, packed) ! a copy of a chunk filled in part
+                  call move_alloc(from=raw, to=part%held(c)%raw)
                endif
-               if (allocated(node%held(c)%b)) then
-                  sizes(k+c) = node%plan%bytes(c)
-                  sizes(total+k+c) = node%plan%mask(c)
+               if (allocated(part%held(c)%b)) then
+                  sizes(k+c) = part%plan%bytes(c)
+                  sizes(total+k+c) = part%plan%mask(c)
                endif
             enddo
             if (allocated(packed)) deallocate(packed)
             if (node%is_written .or. node%is_boxed) sizes(2_I8P*total+d+1_I8P) = 1_I8P
          endif
-         k = k + node%plan%n
+         k = k + part%plan%n
          d = d + 1_I4P
       endassociate
    enddo
@@ -1990,25 +2033,25 @@ contains
    d = 0_I4P
    do i = 1_I4P, self%nodes_number
       if (.not.waits(i)) cycle
-      associate(node => self%nodes(i))
+      associate(node => self%nodes(i), part => self%chunks(self%nodes(i)%chunked))
          if (.not.node%grows .and. sizes(2_I8P*total+d+1_I8P) == 0_I8P .and. .not.is_image()) then
             call error%set(HDF5_ERROR_STATE, 'the data of '//node%name//', declared compressed, are not written: '// &
                            'they must be before the file is flushed or closed')
             return
          endif
-         if (any(sizes(k+1:k+node%plan%n) > 0_I8P)) then
+         if (any(sizes(k+1:k+part%plan%n) > 0_I8P)) then
             if (node%owner == self%store%rank() .or. node%owner == SHARED_OWNER) &
                call self%store%select_writer(self%store%rank())
-            do c = 1_I8P, node%plan%n
+            do c = 1_I8P, part%plan%n
                if (sizes(k+c) == 0_I8P) cycle
                self%n = self%store%place(self%n, sizes(k+c))
-               node%plan%address(c) = self%n
-               node%plan%bytes(c) = sizes(k+c)
-               node%plan%mask(c) = sizes(total+k+c)
-               if (allocated(node%held(c)%b)) then ! the rank that holds it: its owner, or one of the ranks if shared
-                  call self%store%write_I1P(self%n, node%held(c)%b, sizes(k+c), error)
-                  deallocate(node%held(c)%b)
-                  node%held(c)%is_dirty = .false.
+               part%plan%address(c) = self%n
+               part%plan%bytes(c) = sizes(k+c)
+               part%plan%mask(c) = sizes(total+k+c)
+               if (allocated(part%held(c)%b)) then ! the rank that holds it: its owner, or one of the ranks if shared
+                  call self%store%write_I1P(self%n, part%held(c)%b, sizes(k+c), error)
+                  deallocate(part%held(c)%b)
+                  part%held(c)%is_dirty = .false.
                endif
                self%n = self%n + sizes(k+c)
                if (error%failed()) exit
@@ -2017,10 +2060,10 @@ contains
          endif
          if (error%failed()) return
          node%layout%n = 0_I8P ! the index is written again, with the chunks in the file now
-         plan = node%plan
+         plan = part%plan
          call self%end_chunks(i, plan, error)
          if (error%failed()) return
-         k = k + node%plan%n
+         k = k + part%plan%n
          d = d + 1_I4P
       endassociate
    enddo
@@ -2030,7 +2073,7 @@ contains
       integer(I4P), intent(in) :: j     !< The dataset.
       logical                  :: waits !< It is.
 
-      waits = self%nodes(j)%is_declared .and. allocated(self%nodes(j)%held)
+      waits = self%nodes(j)%is_declared .and. holds(self, j)
       endfunction waits
 
       pure function is_image()
@@ -2959,12 +3002,12 @@ contains
    call self%extend(i, [first + size(x, kind=I8P)], error)
    if (error%failed()) return
    self%nodes(i)%is_boxed = .true.
-   long = self%nodes(i)%plan%dims(1)
+   long = self%chunks(self%nodes(i)%chunked)%plan%dims(1)
    do e = 1_I8P, size(x, kind=I8P)
       at = first + e - 1_I8P
       c = at / long + 1_I8P
       p = at - (c - 1_I8P) * long
-      associate(held => self%nodes(i)%held(c))
+      associate(held => self%chunks(self%nodes(i)%chunked)%held(c))
          if (held%is_final) then
             call error%set(HDF5_ERROR_EXISTS, 'texts of '//self%nodes(i)%name//' reach a chunk that is complete already')
             self%is_broken = .true.

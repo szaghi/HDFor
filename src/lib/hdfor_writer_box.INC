@@ -31,11 +31,14 @@
    integer(I8P)                      :: elements  !< Elements of a chunk.
    integer(I8P)                      :: done      !< Elements written so far.
    integer(I8P)                      :: e         !< Counter.
+   integer(I4P)                      :: ck        !< The part of its chunks in the file, 0 if it is in one piece.
    integer(I4P)                      :: r         !< Rank.
    integer(I4P)                      :: k         !< Counter.
 
    width = storage_size(x, kind=I8P) / 8_I8P
    call self%check_box(i, path, KIND_NAME, width, error)
+   ck = 0_I4P
+   if (i >= 1_I4P .and. i <= self%nodes_number) ck = self%nodes(i)%chunked
    if (self%is_shared(i)) then ! every rank together, each its box
       if (error%failed()) then
          call self%shared_idle(error)
@@ -53,15 +56,15 @@
       step(k) = step(k-1) * self%nodes(i)%shape%dims(k-1)
    enddo
    m = box%count(1)
-   if (.not.allocated(self%nodes(i)%held)) then ! in one piece
+   if (.not.holds(self, i)) then ! in one piece
       allocate(row(m))
       call self%store%select_writer(self%store%rank())
    else
-      row_ = self%nodes(i)%plan%row
-      along = self%nodes(i)%shape%dims(self%nodes(i)%plan%split)
-      long = self%nodes(i)%plan%dims(self%nodes(i)%plan%split)
-      parts = self%nodes(i)%plan%parts
-      elements = self%nodes(i)%plan%elements
+      row_ = self%chunks(ck)%plan%row
+      along = self%nodes(i)%shape%dims(self%chunks(ck)%plan%split)
+      long = self%chunks(ck)%plan%dims(self%chunks(ck)%plan%split)
+      parts = self%chunks(ck)%plan%parts
+      elements = self%chunks(ck)%plan%elements
    endif
    j = 0_I8P
    to = 0_I8P
@@ -71,7 +74,7 @@
       do k = 2_I4P, r
          from = from + (box%start(k) + j(k) * box%stride(k)) * step(k)
       enddo
-      if (.not.allocated(self%nodes(i)%held)) then ! in one piece: a row at once, or an element at once with a stride
+      if (.not.holds(self, i)) then ! in one piece: a row at once, or an element at once with a stride
          row = x(to+1:to+m)
          if (.not.is_host_little()) call swap_bytes(row, m)
          if (box%stride(1) == 1_I8P) then
@@ -93,31 +96,31 @@
             part = s / long
             c = (q / along) * parts + part + 1_I8P
             p = (s - part * long) * row_ + mod(at, row_)
-            if (self%nodes(i)%held(c)%is_final) then
+            if (self%chunks(ck)%held(c)%is_final) then
                call error%set(HDF5_ERROR_EXISTS, 'a box of '//trim(path)//' reaches a chunk that is complete and '// &
                               'compressed already')
                exit rows
             endif
-            if (.not.allocated(self%nodes(i)%held(c)%raw)) then
-               allocate(self%nodes(i)%held(c)%raw(elements * width), self%nodes(i)%held(c)%got(elements))
-               self%nodes(i)%held(c)%raw = 0_I1P
-               self%nodes(i)%held(c)%got = 0_I1P
-               self%nodes(i)%held(c)%filled = 0_I8P
-               call self%chunk_need(i, c, self%nodes(i)%held(c)%need)
+            if (.not.allocated(self%chunks(ck)%held(c)%raw)) then
+               allocate(self%chunks(ck)%held(c)%raw(elements * width), self%chunks(ck)%held(c)%got(elements))
+               self%chunks(ck)%held(c)%raw = 0_I1P
+               self%chunks(ck)%held(c)%got = 0_I1P
+               self%chunks(ck)%held(c)%filled = 0_I8P
+               call self%chunk_need(i, c, self%chunks(ck)%held(c)%need)
             endif
             y(1) = x(to+e)
             if (.not.is_host_little()) call swap_bytes(y, 1_I8P)
-            self%nodes(i)%held(c)%raw(p*width+1:(p+1)*width) = transfer(y, self%nodes(i)%held(c)%raw(1:0), int(width, I4P))
+            self%chunks(ck)%held(c)%raw(p*width+1:(p+1)*width) = transfer(y, self%chunks(ck)%held(c)%raw(1:0), int(width, I4P))
             done = done + 1_I8P
-            self%nodes(i)%held(c)%is_dirty = .true.
-            if (self%nodes(i)%held(c)%got(p+1) == 0_I1P) then
-               self%nodes(i)%held(c)%got(p+1) = 1_I1P
-               self%nodes(i)%held(c)%filled = self%nodes(i)%held(c)%filled + 1_I8P
+            self%chunks(ck)%held(c)%is_dirty = .true.
+            if (self%chunks(ck)%held(c)%got(p+1) == 0_I1P) then
+               self%chunks(ck)%held(c)%got(p+1) = 1_I1P
+               self%chunks(ck)%held(c)%filled = self%chunks(ck)%held(c)%filled + 1_I8P
             endif
-            if (self%nodes(i)%held(c)%filled == self%nodes(i)%held(c)%need) then ! complete: compressed now, then final
+            if (self%chunks(ck)%held(c)%filled == self%chunks(ck)%held(c)%need) then ! complete: compressed now, then final
                if (.not.allocated(packed)) allocate(packed(elements * width + 4_I8P))
-               call move_alloc(from=self%nodes(i)%held(c)%raw, to=raw)
-               deallocate(self%nodes(i)%held(c)%got)
+               call move_alloc(from=self%chunks(ck)%held(c)%raw, to=raw)
+               deallocate(self%chunks(ck)%held(c)%got)
                call self%hold_chunk(i, c, raw, packed)
             endif
          enddo
@@ -132,7 +135,7 @@
          k = k + 1_I4P
       enddo
    enddo rows
-   if (.not.allocated(self%nodes(i)%held)) call self%store%select_writer(0_I4P)
+   if (.not.holds(self, i)) call self%store%select_writer(0_I4P)
    if (error%failed() .and. (done > 0_I8P .or. error%code == HDF5_ERROR_IO)) self%is_broken = .true. ! written in part
    contains
       subroutine write_shared()
@@ -144,8 +147,11 @@
       integer(I8P)              :: runs        !< Runs.
       integer(I8P)              :: place       !< Byte of the file of an element.
       VARTYPE                   :: z(1)        !< An element, little-endian.
+      logical                   :: in_chunks   !< The dataset is in chunks.
 
       self%nodes(i)%is_boxed = .true.
+      in_chunks = .false.
+      if (self%nodes(i)%chunked > 0_I4P) in_chunks = allocated(self%chunks(ck)%plan%address)
       allocate(position(max(1_I8P, box%n)), length(max(1_I8P, box%n)), bytes(box%n * width))
       runs = 0_I8P
       r = box%rank
@@ -164,14 +170,14 @@
             enddo
             do e = 1_I8P, m
                at = from + (e - 1_I8P) * box%stride(1)
-               if (allocated(self%nodes(i)%plan%address)) then ! in chunks: to its chunk
-                  q = at / self%nodes(i)%plan%row
-                  s = mod(q, self%nodes(i)%shape%dims(self%nodes(i)%plan%split))
-                  part = s / self%nodes(i)%plan%dims(self%nodes(i)%plan%split)
-                  c = (q / self%nodes(i)%shape%dims(self%nodes(i)%plan%split)) * self%nodes(i)%plan%parts + part + 1_I8P
-                  p = (s - part * self%nodes(i)%plan%dims(self%nodes(i)%plan%split)) * self%nodes(i)%plan%row + &
-                      mod(at, self%nodes(i)%plan%row)
-                  place = self%nodes(i)%plan%address(c) + p * width
+               if (in_chunks) then ! to its chunk
+                  q = at / self%chunks(ck)%plan%row
+                  s = mod(q, self%nodes(i)%shape%dims(self%chunks(ck)%plan%split))
+                  part = s / self%chunks(ck)%plan%dims(self%chunks(ck)%plan%split)
+                  c = (q / self%nodes(i)%shape%dims(self%chunks(ck)%plan%split)) * self%chunks(ck)%plan%parts + part + 1_I8P
+                  p = (s - part * self%chunks(ck)%plan%dims(self%chunks(ck)%plan%split)) * self%chunks(ck)%plan%row + &
+                      mod(at, self%chunks(ck)%plan%row)
+                  place = self%chunks(ck)%plan%address(c) + p * width
                else
                   place = self%nodes(i)%data + at * width
                endif

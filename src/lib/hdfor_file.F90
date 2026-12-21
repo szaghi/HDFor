@@ -1297,8 +1297,9 @@ contains
    if (.not.error%failed() .and. edge > 0_I8P .and. self%writer%nodes(i)%owner /= SHARED_OWNER) then
       ! its last chunk, filled in part, is read again to be filled (a shared one is written where it is, by every rank)
       do j = 1_I8P, list%n
-         if (list%address(j) /= self%writer%nodes(i)%plan%address(edge)) cycle
-         call read_chunk(self%context, source%chunks, list, j, self%writer%nodes(i)%plan%elements * source%element%n, &
+         if (list%address(j) /= self%writer%chunks(self%writer%nodes(i)%chunked)%plan%address(edge)) cycle
+         call read_chunk(self%context, source%chunks, list, j, &
+                         self%writer%chunks(self%writer%nodes(i)%chunked)%plan%elements * source%element%n, &
                          bytes, error)
          if (.not.error%failed()) call self%writer%open_chunk(i, edge, bytes)
          exit

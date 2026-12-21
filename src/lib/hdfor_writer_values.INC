@@ -65,8 +65,8 @@
          endif
          call self%check_declared(node, path, element, shape_, error, compression)
          if (error%failed()) return ! refused before any byte: the file stays sound, the caller has the error
-         if (allocated(self%nodes(node)%held)) then
-            plan = self%nodes(node)%plan
+         if (holds(self, node)) then
+            plan = self%chunks(self%nodes(node)%chunked)%plan
             allocate(y(plan%elements), bytes(plan%elements*element%n), packed(plan%elements*element%n+4))
             do c = 1_I8P, plan%n
                call chunk_place(plan, shape_%dims, c, first, held)
