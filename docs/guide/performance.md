@@ -176,6 +176,24 @@ the other ranks' take 0.0001 s. At 256 ranks it hit 3 runs of 5: the medians the
 writer's. With data, `close` is what NFS takes to receive it: at 256 ranks and 419 MB in 102,400 pieces of 4 kB, 1.3 s at
 the least, 30 s and more at the median.
 
+On Lustre the same: ESA SpaceHPC, 4 nodes, 32 ranks (8 a node) and 256 (64 a node), 400 datasets a rank (`CELLS=8`), Open
+MPI 5.0.11 over TCP, `close` of the slowest rank, medians of 11 (PBS jobs 200649, 200659, 200663, 2026-12-20):
+
+| | 32 ranks | 256 ranks | 256 against 32 |
+|---|---|---|---|
+| close, the size set before it | 0.075 to 0.088 s | 1.21 to 1.55 s | x15 to x18 |
+| close, without it (`size_at_close=.false.`) | 0.044 s | 0.90 s | x20 |
+| close, 32 ranks a node at both (1 node, 8 nodes) | 0.096 s | 1.06 s | x11 |
+| declare | 0.069 s | 1.92 s (1.22 at 32 a node) | x28 (x18) |
+
+The gate is not met there either, and not because of NFS: the system's `close()` takes 0.01 s at most on every rank
+(the system calls traced, job 200660), and setting the size adds 0.3 to 0.8 s. Nor is HDFor's work superlinear: one rank
+on one machine runs 7.7 times the instructions for 8 times the datasets (callgrind), and its `close` and `declare` take
+10.6 times as long. What grows is the cost of the same work on many ranks a node, and of the messages over TCP. Parallel
+HDF5 2.3 in the same job (built there: ADAM's copy needs a newer glibc) wrote the 102,400 datasets in 76.3 s against
+HDFor's 6.3 s, its collective creates in its writes, but closed in 0.36 s against HDFor's 1.59 s; at 32 ranks HDFor took
+1.06 s, the library 1.85 s.
+
 ## Do it again
 
 ```bash
