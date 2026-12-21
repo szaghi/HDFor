@@ -55,6 +55,11 @@ HDFor       = https://github.com/szaghi/HDFor :: branch=main
 zip-fortran/docs/`) to the mode's `exclude_dirs`, and `HDFor/src/mpi/` too in a mode without MPI.
 A program whose ranks [write one file together](./parallel) builds with `mpi = True` and keeps `HDFor/src/mpi/`.
 
+A `fobos` written for HDFor 0.8 or earlier needs the `zip-fortran` line: until then HDFor carried a copy of the modules,
+now it fetches them ([szaghi/HDFor#2](https://github.com/szaghi/HDFor/issues/2)). Without it the build stops at
+`hdfor_zlib.F90`, its `zip_*` modules unreachable. The tag must be HDFor's: the bytes of compressed files depend on it.
+fpm, the installer and the release tarball need nothing: they bring zip-fortran by themselves.
+
 ## fpm
 
 ```toml
