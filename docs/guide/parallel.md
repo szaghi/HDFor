@@ -208,7 +208,8 @@ are refused.
 datasets in chunks, uncompressed, as the last data of the file, one whose last chunks reach past its end, one with rows no
 rank writes; rank 0 reads every chunk raw: the bytes of no element written are zeros, and every rank reads the rows never
 written as zeros. Before [#7](https://github.com/szaghi/HDFor/issues/7) was fixed it failed in 5 runs of 5 at 7 ranks
-with `OMPI_MCA_fcoll=vulcan`: the elements no rank wrote read back as bytes of Open MPI's buffer.
+with `OMPI_MCA_fcoll=vulcan`: the elements no rank wrote read back as uninitialised memory, written by Open MPI's data
+sieving ([open-mpi/ompi#15039](https://github.com/open-mpi/ompi/issues/15039)).
 
 `src/tests_mpi/hdfor_test_mpi_nodes.F90`, on the same ranks and compilers, and on the nodes of a cluster: every rank
 writes MOTIOn's checkpoint (blocks of 6 fields of 24³ reals, each with its origin and spacing, owned by their rank) to one

@@ -11,9 +11,10 @@ program hdfor_test_mpi_holes
 !< - `/gaps`, 8 x 4 ranks x 2, chunks of 8 x 4 x 1: each rank writes the first 2 of its 4 rows, the other 2 are never written.
 !<
 !< Rank 0 then reads every chunk of each, raw, from the file: every byte past the end of the dataset, and every byte of an
-!< element never written, must be zero, and every element written its value. Open MPI's collective write (`fcoll=vulcan`)
-!< filled such bytes past the end of the file with bytes of its buffer: the values read through HDFor were right, the file
-!< was not the same from run to run. Every rank reads its box back, and the elements never written read as zeros.
+!< element never written, must be zero, and every element written its value. Open MPI's data sieving on writes (under
+!< `fcoll=vulcan`) filled such bytes past the end of the file with uninitialised memory (open-mpi/ompi#15039): the file was
+!< not the same from run to run, and the elements never written read back wrong. Every rank reads its box back, and the
+!< elements never written read as zeros.
 !<
 !< With HDFOR_TEST_OUTPUT the file goes to that directory and stays there.
 use hdfor

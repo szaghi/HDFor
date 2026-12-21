@@ -406,8 +406,9 @@ contains
    !< whole file again. A run, and all the runs of a rank, have fewer than 2**31 bytes.
    !< The bytes between the runs that no rank writes (the padding of the edge chunks of a shared dataset, the elements no rank
    !< wrote) must stay zeros: if the runs leave such gaps and end past the end of the file, the file is first extended to their
-   !< end (`MPI_File_set_size`), so that every gap is inside it. Open MPI's collective write (`fcoll=vulcan`) fills a gap past
-   !< the end of the file with bytes of its own buffer, while it reads back one inside the file (szaghi/HDFor#7).
+   !< end (`MPI_File_set_size`), so that every gap is inside it. Open MPI's data sieving on writes (`fbtl_posix`, under
+   !< `fcoll=vulcan`) fills a gap past the end of the file with uninitialised memory, while it reads back one inside the file
+   !< (szaghi/HDFor#7, open-mpi/ompi#15039).
    class(mpi_store), intent(inout) :: self        !< The store.
    integer(I8P),     intent(in)    :: position(:) !< Byte of the file where each run goes, from 0, in increasing order.
    integer(I8P),     intent(in)    :: length(:)   !< Bytes of each run.

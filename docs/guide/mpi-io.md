@@ -24,6 +24,12 @@ Answer two questions: do the ranks of the file run on **one node or several**, a
 
 On several nodes always `export OMPI_MCA_sharedfp=individual` ([Open MPI's settings](#open-mpi-s-settings)).
 
+With Open MPI, on any file system and any number of nodes, `export OMPI_MCA_fbtl_posix_write_datasieving=0`. Open MPI's
+data sieving on writes is wrong: it can fill the bytes between the runs of a collective write with other bytes
+([open-mpi/ompi#15039](https://github.com/open-mpi/ompi/issues/15039)). HDFor works around the case it meets
+([#7](https://github.com/szaghi/HDFor/issues/7)), but not the case of a write over more than 64 MB. With the setting the
+suite passes and writes the same bytes; what it costs in time was not measured.
+
 What is behind each row:
 
 - **One node.** Every file of the tests and benchmarks written by the ranks of one node was right, with any setting, on
@@ -96,7 +102,8 @@ Open MPI's MPI-IO (OMPIO) is set through environment variables. Those that matte
 |---|---|---|
 | `OMPI_MCA_fs_ufs_lock_algorithm` | `0` (default), `1`, `2`, `3` | how OMPIO locks a file on a file system that is not parallel (NFS): `0` decides by the file system, and on NFS locks as `2`; `1` never locks; `2` locks the whole file for each write; `3` locks the bytes written. [Locks on NFS](#locks-on-nfs) |
 | `OMPI_MCA_sharedfp` | `individual` | OMPIO opens a shared file pointer at every `MPI_File_open`, which HDFor never uses. On ranks of several nodes it takes `lockedfile`, whose locks on NFS once waited 13 minutes (job 1374335); `individual` takes no lock. |
-| `OMPI_MCA_fcoll` | `vulcan`, `individual`, `dynamic`, `dynamic_gen2` | how a collective write is split among the ranks; unless told, OMPIO picks one by the write. `vulcan` fills the gaps between the ranks' runs that lie past the end of the file with bytes of its own buffer: the padding of the edge chunks of a shared dataset, and its elements no rank writes. HDFor extends the file over such a write before it, so the gaps are zeros with every component ([#7](https://github.com/szaghi/HDFor/issues/7)). |
+| `OMPI_MCA_fcoll` | `vulcan`, `individual`, `dynamic`, `dynamic_gen2` | how a collective write is split among the ranks; unless told, OMPIO picks one by the write: `vulcan` from 4 ranks on, on a local disk. `vulcan` writes through the data sieving below, `individual` does not. |
+| `OMPI_MCA_fbtl_posix_write_datasieving` | `1` (default), `0` | a collective write whose runs are separated by small gaps (4096 bytes on average at most) is done as one read and one write of the whole range. The read stops at the end of the file, and the rest of the buffer is written uninitialised: the gaps past the end of the file get process memory, such as the padding of the edge chunks of a shared dataset and its elements no rank writes. HDFor extends the file over such a write before it, so those gaps are zeros with this setting either way ([#7](https://github.com/szaghi/HDFor/issues/7)). A range of more than `fbtl_posix_max_tmpbuf_size` (64 MB) is done in pieces, and every piece after the first skips its read: its gaps get the previous piece's bytes, **over data already in the file**. HDFor does not cover that case. It was reproduced with the limit lowered to 8 KiB, not at 64 MB. `0` turns data sieving off: the suite passes and writes the same files. Reported, with a patch: [open-mpi/ompi#15039](https://github.com/open-mpi/ompi/issues/15039). |
 | `OMPI_MCA_io` | `ompio` (default), `romio341` | ROMIO instead of OMPIO. On NFS ROMIO locks around its writes: 140 MB did not finish in 20 minutes. |
 
 The jobs on medooza also set `OMPI_MCA_coll_hcoll_enable=0` (the cluster's template); what it does to the files was not
@@ -213,7 +220,10 @@ The tools of the diagnosis, in `scripts/`:
 
 ## Known issues
 
-- Fixed: [#7](https://github.com/szaghi/HDFor/issues/7), with Open MPI's `vulcan` the padding of the edge chunks of a
-  shared dataset, and its elements no rank wrote, held bytes of Open MPI's buffer: such elements read back wrong, and the
-  file differed from run to run. HDFor now extends the file before a collective write that leaves gaps past its end
-  (`hdfor_test_mpi_holes`).
+- Fixed: [#7](https://github.com/szaghi/HDFor/issues/7). Open MPI's data sieving on writes (under `fcoll=vulcan`) left
+  uninitialised memory in the padding of the edge chunks of a shared dataset, and in its elements no rank wrote. Such
+  elements read back wrong, and the file differed from run to run. HDFor now extends the file before a collective write
+  that leaves gaps past its end (`hdfor_test_mpi_holes`).
+- Open, in Open MPI: [open-mpi/ompi#15039](https://github.com/open-mpi/ompi/issues/15039). The same data sieving, over a
+  range of more than 64 MB, writes stale bytes into the gaps inside the file. Set
+  `OMPI_MCA_fbtl_posix_write_datasieving=0` ([Open MPI's settings](#open-mpi-s-settings)).
