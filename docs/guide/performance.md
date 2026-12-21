@@ -232,6 +232,23 @@ about 20 MB to rank 0 over TCP costs what the encoding cost it. Written each by 
 headers took longer still (0.672 s at 256 ranks): 102,400 small pieces from 256 ranks. Rank 0 is left with the index of
 the links of the group, 0.08 s for 102,400 links, and every rank with the records of all the datasets to free.
 
+Each of those records was 1,064 bytes, 360 of them for the chunks, which a dataset in one piece does not have: they are now
+held apart, in an array of the file, and the record of a dataset in one piece is about 700 bytes. One rank writing 102,400
+datasets of one cell needs 215 MB at most instead of 273. On one node of the same cluster, the same 102,400 datasets
+(`size_at_close=.false.`, medians of 11, both versions in PBS job 201100):
+
+| | before | records lighter |
+|---|---|---|
+| 1 rank, `declare` | 0.554 s | 0.477 s |
+| 1 rank, `close` | 0.233 s | 0.210 s |
+| 32 ranks, `declare` | 1.003 s | 0.748 s |
+| 32 ranks, `close` | 0.372 s | 0.306 s |
+
+The 32 ranks of a node still take longer than one rank alone, 1.57 times for `declare` and 1.46 for `close` (1.81 and
+1.60 before): each still keeps, and frees, a record of every dataset of the file. On 8 nodes, 32 ranks a node (PBS job
+201030, both versions): 256 ranks `declare` 1.292 -> 0.986 s and `close` 0.600 -> 0.496 s, one rank 0.543 -> 0.462 s and
+0.230 -> 0.207 s; 256 ranks take 2.13 and 2.40 times one rank (2.38 and 2.61 before).
+
 ## Do it again
 
 ```bash
