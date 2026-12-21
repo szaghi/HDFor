@@ -225,6 +225,13 @@ Without the size set, `close` at 256 ranks takes 0.05 s more than 32 ranks holdi
 count, the datasets do. That is where 5.7 starts: the layout made in parts, and each rank holding the full records of its
 own datasets only.
 
+The headers of the datasets are now encoded by their owners, and sent to rank 0, which copies them where they go and writes
+the metadata in one block: the file is the same, byte for byte. Measured the same way (PBS jobs 201010 and 201017),
+`close` with `size_at_close=.false.` takes 0.038 s at 32 ranks (0.042 before) and 0.595 s at 256 (0.588): the gather of
+about 20 MB to rank 0 over TCP costs what the encoding cost it. Written each by its owner, in one collective write, the
+headers took longer still (0.672 s at 256 ranks): 102,400 small pieces from 256 ranks. Rank 0 is left with the index of
+the links of the group, 0.08 s for 102,400 links, and every rank with the records of all the datasets to free.
+
 ## Do it again
 
 ```bash
