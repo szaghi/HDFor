@@ -230,6 +230,73 @@ takes 0.07 to 0.09 s on one machine, where the writes at once took 0.01 to 0.1 s
 whose `MPI_File_iwrite_at` returns before the write is done: Open MPI's (OMPIO) returns in 0.1 ms; Intel MPI 2021.19's,
 on one machine, returns when the write is done, so nothing is hidden (ratio 2.0, the writes and then the computation).
 
+## Data on the GPU
+
+HDFor reads and writes memory of the host. A field on the GPU is copied to the host first, `!$acc update self` with
+OpenACC: the codes HDFor serves keep that copy anyway (ADAM keeps its field on the host for its mesh refinement, and turns
+it on the GPU into the layout of the file before copying it). The copy is small against the write: what a checkpoint
+costs a GPU code is the time the GPU waits for the write, and with non-blocking writes it need not wait. The program
+`docs/examples/mpi/hdfor_example_mpi_gpu.F90`, built and run by the MPI tests at every commit (on the GPU with nvfortran,
+`-acc=gpu,host`, on the host otherwise), writes a checkpoint so. Its field has a ghost cell around each block, and is on
+the GPU with its copy here:
+
+<<< @/examples/snippets/hdfor_example_mpi_gpu-field.F90{fortran}
+
+The steps change the field on the GPU, queued (`async`): the host goes on at once.
+
+<<< @/examples/snippets/hdfor_example_mpi_gpu-relax.F90{fortran}
+
+At the checkpoint the field is copied to the host, the next steps are queued, and only then the writes of the blocks are
+started; `wait` for the writes, and for the GPU:
+
+<<< @/examples/snippets/hdfor_example_mpi_gpu-checkpoint.F90{fortran}
+
+The order matters. The interior of a block, without its ghost cells, is not contiguous: HDFor copies it when the write
+starts (and nvfortran 26.9 copies every array, see above), and the copy is work of the host. Queued first, the steps run
+while the host copies and MPI writes; started first, the GPU waits for the copies. This needs the steps to change the
+field on the GPU only, not its copy on the host: so it is with OpenACC on a GPU of its own memory. On the host (no GPU, or
+a compiler that reads the directives as comments) there is one field, and the steps come after the writes start, which
+copied the blocks; so too with memory shared by the host and the GPU (nvfortran's `-gpu=mem:managed` or `mem:unified`),
+where the steps would change the array that MPI reads. An array that is contiguous and not copied (with gfortran or ifx,
+`nonblocking=.true.` reads it in place) is the program's again only after `wait`, as in [Writing while
+computing](#writing-while-computing).
+
+What it gains is measured by `hdfor_test_mpi_gpu` (`scripts/bench_gpu.sh`, `scripts/bench_gpu.slurm` on a cluster): each
+rank owns 4 blocks; it writes them at once, then the steps are as many as last as long as those writes, timed alone; then
+the checkpoint with the steps, both ways. The ratio is the time of the checkpoint with the steps over the steps alone, 1
+when the checkpoint is hidden entirely.
+
+| Where | Ranks | Writes at once | Writes started, then steps queued: ratio | Steps queued, then writes started: ratio |
+|---|---|---|---|---|
+| medooza, an A30 a rank, NFS 4, HPC-X Open MPI 5 (Slurm 1377424) | 1 | 0.150 s | 1.56 | 0.975 |
+| medooza, an A30 a rank, NFS 4, HPC-X Open MPI 5 (Slurm 1377426) | 2 | 0.193 s | 1.39 | 1.09 |
+| one machine, an RTX 4070 a rank, WSL (the page cache) | 1 | 0.056 s | 2.03 | 1.19 |
+| one machine, an RTX 4070 a rank, WSL (the page cache) | 2 | 0.072 s | 1.90 | 1.20 |
+
+Medians of 21 runs, nvfortran 26.9; on medooza 4 blocks of 192³ reals a rank (227 MB), on one machine of 160³ (131 MB).
+Queued first, the checkpoint is hidden on medooza (0.975 with one rank, where the file system takes the writes into the
+memory of the node: HDFor does not sync at `close`); on one machine the writes go to the page cache as fast as HDFor's
+copies of the blocks, and the 0.2 above 1 is the copy to the host and those copies. Started first, the GPU waits for both:
+1.4 to 2.0.
+
+An array on the GPU can also be handed to MPI as it is (`!$acc host_data use_device`), with an MPI built for the GPU, as
+NVIDIA's HPC-X is: Open MPI copies it to the host itself, by pieces. `src/bench_mpi/hdfor_bench_gpu_direct.F90` measures it
+against `update self` and a write from the host (D20 of the [plan](https://github.com/szaghi/HDFor/issues/4)):
+
+| Where | Ranks | From the host: `update self` and the write (of which `update self`) | From the GPU | GPU over host |
+|---|---|---|---|---|
+| medooza, an A30 a rank, NFS 4 (Slurm 1377424) | 1 | 0.113 s (0.029 s) | 0.071 s | 0.63 |
+| medooza, an A30 a rank, NFS 4 (Slurm 1377426) | 2 | 0.252 s (0.028 s) | 0.193 s | 0.77 |
+| one machine, an RTX 4070 a rank, WSL | 1 | 0.044 s (0.021 s) | 0.029 s | 0.66 |
+| one machine, an RTX 4070 a rank, WSL | 2 | 0.073 s (0.029 s) | 0.052 s | 0.71 |
+
+Medians of 21 writes of 256 MB a rank; every file read back right.
+
+From the GPU the write takes 23 to 37 % less: more than the copy to the host alone. HDFor does not take arrays on the GPU
+for now (D20): it would need to know the memory of the GPU, and to gather the interiors of the blocks there, for a gain
+that the overlap above already gives a checkpoint, the copy to the host included. A program that writes, without
+overlap, an array on the GPU that is contiguous, with MPI-IO of its own, gains it today.
+
 ## The file system: hints and alignment
 
 `mpi_store` takes what the HDF5 library's file access list gives for the file system:
@@ -326,6 +393,17 @@ written is also the regression test of a crash with ifx, which converted the byt
 `docs/examples/mpi/hdfor_example_mpi_overlap.F90`, the example of [Writing while computing](#writing-while-computing),
 built and run with the MPI tests: rank 0 reads back every block of every rank as it was when its write started.
 
+`src/tests_mpi/hdfor_test_mpi_gpu.F90`, on the same ranks and compilers, on the GPUs with nvfortran (`-acc=gpu,host`) and
+on the host otherwise and with no GPU: the checkpoint of a field with ghost cells, the writes of the interiors started
+while the steps go on (queued after them, and, on a GPU, before them), is byte for byte the file written at once from the
+same values, and every rank reads its blocks back as they were copied; with `HDFOR_TEST_GPU_TIMING=1` the better ratio
+must be below 1.3 (szaghi/HDFor#4 5.6). Its first runs with nvfortran and `-acc` found two bugs of nvfortran 26.9 (B17 and
+B18 of [szaghi/HDFor#3](https://github.com/szaghi/HDFor/issues/3)): one made every rank of a restart read the metadata
+again, built with `-acc`, which `hdfor_test_mpi_restart` now checks in that mode.
+
+`docs/examples/mpi/hdfor_example_mpi_gpu.F90`, the example of [Data on the GPU](#data-on-the-gpu), built and run with
+the MPI tests: each rank reads its blocks back as they were copied from the GPU.
+
 `src/tests_mpi/hdfor_test_mpi_nodes.F90`, on the same ranks and compilers, and on the nodes of a cluster: every rank
 writes MOTIOn's checkpoint (blocks of 6 fields of 24³ reals, each with its origin and spacing, owned by their rank) to one
 file, plain and compressed, without alignment and with `align=4096`; then each rank opens each file alone and reads its
@@ -343,13 +421,19 @@ that differed in two of the runs.
 
 ```bash
 fobis build --mode tests-gnu-mpi          # gfortran and its MPI (mpif90)
-fobis build --mode tests-nvf-mpi          # nvfortran and the MPI of the HPC SDK
+fobis build --mode tests-nvf-mpi          # nvfortran and the MPI of the HPC SDK, OpenACC (-acc=gpu,host)
 fobis build --mode tests-intel-mpi        # ifx and Intel MPI
 bash scripts/run_tests.sh --exe-dir exe-mpi --np 7
 ```
 
 `scripts/bench_mpi.sh` writes the same datasets with HDFor and with parallel HDF5, in the same program
 (`HDF5_ROOT=/path/to/parallel/hdf5 bash scripts/bench_mpi.sh`); the numbers are in [Performance](./performance#parallel-files).
+
+`scripts/bench_gpu.sh` times the checkpoint of [Data on the GPU](#data-on-the-gpu) with nvfortran
+(`NP=2 bash scripts/bench_gpu.sh`; on a Slurm cluster `sbatch scripts/bench_gpu.slurm`).
+
+The nvfortran mode builds the library and the programs with `-acc=gpu,host`: the library has no directive, but codes on
+the GPU, ADAM among them, compile HDFor so, and the tests check it so; with no GPU the programs run on the host.
 
 LFortran is left out of the MPI modes. With ifx the MPI mode compiles with `-assume nostd_mod_proc_name`: the
 `-standard-semantics` of the other modes names module procedures as Intel MPI's `mpi_f08` was not compiled.
