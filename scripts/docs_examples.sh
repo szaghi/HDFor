@@ -2,6 +2,8 @@
 # Build and run the documentation examples, regenerating everything the pages include from them (the scheme of the
 # family's projects).
 #
+#   docs/examples/mpi/*.F90    the example programs of several ranks: built and run by the MPI tests (modes tests-*-mpi),
+#                              not here; only their regions are extracted
 #   docs/examples/src/*.F90    the example programs (hand-written), with marker comments:
 #                                !run ID COMMAND        a run shown in the pages (!run -s: with its exit status)
 #                                !region NAME ... !endregion NAME   a part of the program included on its own
@@ -35,7 +37,7 @@ rm -f -- "$ex"/snippets/*.F90 "$ex"/output/*.txt
 markers='^ *!(run|region|endregion) '
 dedent() { awk '{l[NR]=$0; if ($0 ~ /[^ ]/) {match($0, /^ */); if (m == "" || RLENGTH < m) m = RLENGTH}}
                 END {for (i = 1; i <= NR; i++) print substr(l[i], m + 1)}' "$1"; }
-for src in "$ex"/src/*.F90; do
+for src in "$ex"/src/*.F90 "$ex"/mpi/*.F90; do
   name=$(basename "$src" .F90)
   grep -Ev "$markers" "$src" > "$ex/snippets/$name.F90" || true
   for region in $(sed -n 's/^ *!region \([A-Za-z0-9_-]*\).*/\1/p' "$src"); do

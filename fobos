@@ -236,7 +236,7 @@ template = template-tests-mpi template-intel-release template-intel
 cflags   = -c -O3 $STD_INT -assume nostd_mod_proc_name
 
 [template-tests-mpi]
-src       = src/lib/ src/mpi/ src/tests_mpi/ src/third_party/
+src       = src/lib/ src/mpi/ src/tests_mpi/ src/third_party/ docs/examples/mpi/
 build_dir = exe-mpi/
 mpi       = True
 preproc   = -DHDFOR_MPI
