@@ -225,8 +225,12 @@ help     = Tests of one file written by all the ranks, gfortran and its MPI, all
 template = template-tests-mpi template-gnu template-debug
 
 [tests-nvf-mpi]
-help     = Tests of one file written by all the ranks, nvfortran and its MPI (mpifort of HPC-X)
+help     = Tests of one file written by all the ranks, nvfortran and its MPI (mpifort of HPC-X); OpenACC on the GPU, or the host
 template = template-tests-mpi template-nvf template-release
+# OpenACC for the programs on the GPU (docs/examples/mpi/hdfor_example_mpi_gpu.F90, src/tests_mpi/hdfor_test_mpi_gpu.F90): the
+# library has no directive; with no GPU (CI) the same binaries run on the host
+cflags   = -c -acc=gpu,host
+lflags   = -acc=gpu,host
 
 [tests-intel-mpi]
 help     = Tests of one file written by all the ranks, ifx and Intel MPI (mpiifx)
