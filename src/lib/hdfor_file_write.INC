@@ -21,6 +21,7 @@
    logical,          intent(in),  optional :: copy      !< Ignored: a value is copied (D18 A).
    type(hdf5_error)                        :: failure   !< The error, local var.
 
+   if (present(copy)) continue ! a value is copied, asked or not: [x] is a temporary, gone at the return
    call check_writing(self, failure, path, attribute)
    call self%writer%WRITER_WRITE(path, shape_of([integer(I8P) ::]), [x], 1_I8P, failure, &
                                  attribute, compression, unsigned, nonblocking)
