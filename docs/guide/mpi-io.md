@@ -110,7 +110,10 @@ Open MPI's MPI-IO (OMPIO) is set through environment variables. Those that matte
 | `OMPI_MCA_io` | `ompio` (default), `romio341` | ROMIO instead of OMPIO. On NFS ROMIO locks around its writes: 140 MB did not finish in 20 minutes. |
 
 The jobs on medooza also set `OMPI_MCA_coll_hcoll_enable=0` (the cluster's template); what it does to the files was not
-measured. Intel MPI (ROMIO) is tested by the suite on one machine only; MPICH is not tested.
+measured. Intel MPI (ROMIO) is tested by the suite on one machine only; there its `MPI_File_iwrite_at` (2021.19) returns
+only when the write is done, so a non-blocking write overlaps nothing: the files are right, the time is that of the writes
+and then of the computation ([Writing while computing](/guide/parallel#writing-while-computing)). Open MPI's OMPIO returns
+at once; its ROMIO (`OMPI_MCA_io=romio341`) was not measured. MPICH is not tested.
 
 ### Locks on NFS
 

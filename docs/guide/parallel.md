@@ -138,31 +138,50 @@ closed right after): the sync costs as much as writing the file again, and `MPI_
 
 ## Writing while computing
 
-The write of a declared dataset of one rank, in one piece, can be started and left to go on while the rank computes:
+The write of a declared dataset of one rank, in one piece, can be started and left to go on while the rank computes. The
+program `docs/examples/mpi/hdfor_example_mpi_overlap.F90`, built and run by the MPI tests at every commit, writes a
+checkpoint so. Every rank declares the blocks of every rank:
 
-```fortran
-real(R8P), allocatable, asynchronous :: q(:,:,:,:)            ! MPI reads it while the program goes on
-...
-do b = 1, blocks_of_this_rank
-   call f%write(path_of(b), q(:,:,:,b), error, nonblocking=.true.) ! returns at once
-enddo
-call compute_fluxes(q, flux) ! q is read, not changed: the writes go on
-call f%wait(error)           ! the data of every write started are in the file
-call advance(q, flux)        ! now q may change
-call f%close(error)
-```
+<<< @/examples/snippets/hdfor_example_mpi_overlap-declare.F90{fortran}
+
+then starts the writes of its own blocks, computes from the field while MPI writes it, waits, and only then changes the
+field:
+
+<<< @/examples/snippets/hdfor_example_mpi_overlap-field.F90{fortran}
+
+<<< @/examples/snippets/hdfor_example_mpi_overlap-overlap.F90{fortran}
 
 By default HDFor does not copy the array (D18 of the [plan](https://github.com/szaghi/HDFor/issues/4)): MPI reads it
-where it is, so until `wait`, `flush` or `close` returns the rank must not change it, free it, or let it go out of
-scope, and the actual argument must be a variable (not an expression, whose value is a temporary gone when the call
-returns). Declare it `asynchronous`: the compiler then keeps its stores after `wait` (as MPI asks of its buffers). A
-change before `wait` is not detected: the file gets some of the old values and some of the new. With `copy=.true.` HDFor
-copies the array when the call starts the write: the rank may change or free it at once, and holds as much memory more
-as the bytes not yet written:
+where it is, and it is the program's again only when `wait`, `flush` or `close` returns. Until then the rank must not
+change it, free it, reallocate it or let it go out of scope. A change before `wait` is not detected: the file gets some of
+the old values and some of the new.
+
+Declare the array `asynchronous` and `target`:
+
+- `asynchronous`, as MPI asks of the buffers of its non-blocking calls: the compiler keeps the reads and the stores of the
+  array where the program puts them. A procedure that reads the array while the writes go on declares its dummy argument
+  `asynchronous` too: the Fortran standard asks it of every scoping unit that refers to a variable while an asynchronous
+  communication of it is pending.
+
+  <<< @/examples/snippets/hdfor_example_mpi_overlap-fluxes.F90{fortran}
+
+- `target`: HDFor keeps the address of the array after `write` returns, and the Fortran standard keeps it valid only for
+  an actual argument that is a target. The compiler then also knows that `wait` may read the array, and moves no store of
+  it before the wait.
+
+::: warning A variable, not an expression
+An expression given to `write` (`real(q, R4P)`, `2 * q(:,:,b)`, the result of a function) is a temporary of the compiler,
+freed when `write` returns while MPI still reads it: the file gets whatever that memory holds by then, and no error says
+so. HDFor cannot tell a temporary from a variable. Give an expression with `copy=.true.`, or put it in a variable first.
+nvfortran 26.9 copies every array (see below), so the mistake goes unseen with it, and shows with gfortran or ifx.
+:::
+
+With `copy=.true.` HDFor copies the array when the call starts the write: the rank may change or free it at once, and
+holds as much memory more as the bytes not yet written. The array then needs neither `asynchronous` nor `target`:
 
 ```fortran
-call f%write(path_of(b), q(:,:,:,b), error, nonblocking=.true., copy=.true.) ! q may change at once
-call advance(q)
+call f%write(path_of(me, b), q(:,:,b), error, nonblocking=.true., copy=.true.) ! q may change at once
+q = q + 0.1_R8P * flux
 call f%wait(error)
 ```
 
@@ -178,6 +197,16 @@ collective), and `flush` and `close` do it too, before anything else. A write th
 call returns, `nonblocking` or not: an attribute, a shared dataset (its writes are collective), a compressed dataset (its
 chunks wait until `flush` or `close` anyway), a dataset not declared. The file is the same, byte for byte, as when the
 writes are done at once.
+
+The data of a declared dataset are written once: a second write of a dataset whose write is started is refused with
+`HDF5_ERROR_EXISTS`, before any byte, as when its write is complete, and so is a box written through its handle. Two
+writes of the same bytes both pending would not be ordered by MPI. A read of the file being written (`read`, and the calls
+that look into what was written so far) completes first the writes this rank started, as `wait` does, and ends their
+overlap; `hdfor_test_mpi_rewrite` checks both.
+
+In a file of one process, written without `mpi_store`, `nonblocking=.true.` and `copy=.true.` are accepted and change
+nothing: the write is done before the call returns, and `wait` has nothing to complete. The same program runs with MPI
+and without it; only with `mpi_store` do the writes overlap the computation.
 
 What it gains is measured by `hdfor_test_mpi_overlap`: each rank writes 64 MB, then computes as long as the writes at once
 took, then waits; the ratio is that time over the computation alone, 1 when the writes are hidden entirely.
@@ -284,6 +313,18 @@ must be the first, byte for byte. It prints the times (the writes at once, the c
 the writes copied); with `HDFOR_TEST_OVERLAP_TIMING` the writes in place with the computation must take less than 1.3
 times the computation alone, a check left out of the suite: on a loaded machine a time is not a result. The strided
 section of 32 MB is the regression test of a crash with ifx, which packed it on its stack of 8 MB.
+
+`src/tests_mpi/hdfor_test_mpi_rewrite.F90`, on the same ranks and compilers: every rank starts the writes of its three
+datasets of 32 MB, then, before `wait`, writes each again from another array: at once over a write in place, started over
+a write copied, and by a box through the handle; each is refused with `HDF5_ERROR_EXISTS`. Then it reads its first dataset
+before `wait` (the values first written), waits and closes; rank 0 reads every dataset of every rank back, the values
+first written. It is the regression test of a crash of 5.5: a read of the file being written copied the writer with the
+requests of the writes started, and completed them through the copy; the `wait` that followed waited for requests freed
+already, and the program died in `MPI_Wait` (gfortran, 1, 2 and 7 ranks, every run). Its read of 32 MB from the file being
+written is also the regression test of a crash with ifx, which converted the bytes read on its stack of 8 MB.
+
+`docs/examples/mpi/hdfor_example_mpi_overlap.F90`, the example of [Writing while computing](#writing-while-computing),
+built and run with the MPI tests: rank 0 reads back every block of every rank as it was when its write started.
 
 `src/tests_mpi/hdfor_test_mpi_nodes.F90`, on the same ranks and compilers, and on the nodes of a cluster: every rank
 writes MOTIOn's checkpoint (blocks of 6 fields of 24³ reals, each with its origin and spacing, owned by their rank) to one
