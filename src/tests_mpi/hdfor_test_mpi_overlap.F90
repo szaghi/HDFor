@@ -6,6 +6,8 @@ program hdfor_test_mpi_overlap
 !< second with `nonblocking=.true.`, then computing as long as the first writes took, then `wait`. The second file must be the
 !< first, byte for byte, although each rank overwrites its array right after starting the writes (HDFor copied it, D18). A
 !< third file is written with `nonblocking=.true.` and no `wait`: `close` completes the writes, and it is the first file too.
+!< A fourth is written from a strided section of a larger array, overwritten at once: packed on the heap, not on the stack,
+!< whose 8 MB the 32 MB of a dataset would overflow (ifx).
 !<
 !< The time of the second writes with the computation, against the computation alone, is printed. With
 !< HDFOR_TEST_OVERLAP_TIMING it must be below 1.3 (5.5's gate): a timing in a suite run on a loaded machine is not a check.
@@ -29,10 +31,12 @@ integer(I4P)              :: failures = 0   !< Checks failed.
 integer(I4P)              :: all_failures   !< Checks failed, on every rank.
 logical                   :: halting(3)     !< The floating-point exceptions that stop the program (debug modes).
 real(R8P), allocatable    :: x(:,:)         !< The datasets of this rank.
+real(R8P), allocatable    :: z(:,:,:)       !< The same, every other element of a larger array.
 real(R8P)                 :: blocking       !< Time of the writes done at once, the slowest rank.
 real(R8P)                 :: alone          !< Time of the computation alone, the slowest rank.
 real(R8P)                 :: overlapped     !< Time of the writes started, the computation and the wait, the slowest rank.
-real(R8P)                 :: parts(2) = 0._R8P !< Of those, the time to start the writes (the copy) and the wait, the slowest rank.
+real(R8P)                 :: parts(2) = 0._R8P !< Of the last written, the time to start the writes and the wait, the slowest rank.
+real(R8P)                 :: parts_in(2)    !< Those of the second file: the copy, and the wait.
 integer(I8P)              :: iterations = 0 !< Iterations of the computation, as long as the writes at once.
 real(R8P)                 :: unused         !< A time not used.
 
@@ -48,26 +52,34 @@ output = ''
 if (is_kept) output = trim(argument)//'/'
 call get_environment_variable('HDFOR_TEST_OVERLAP_TIMING', argument)
 is_timed = argument /= ''
-allocate(x(N, OWNED))
+allocate(x(N, OWNED), z(2, N, OWNED))
 call fill(x)
 blocking = written(output//'hdfor_written_mpi_overlap_blocking.h5', .false., .true.)
 iterations = calibrated(blocking)
 alone = timed_work(iterations)
 overlapped = written(output//'hdfor_written_mpi_overlap.h5', .true., .true.)
+parts_in = parts
 call fill(x)
 unused = written(output//'hdfor_written_mpi_overlap_close.h5', .true., .false.) ! completed by close: its time says nothing
 call fill(x)
+z(1,:,:) = x
+z(2,:,:) = 0._R8P
+unused = written(output//'hdfor_written_mpi_overlap_strided.h5', .true., .true., strided=.true.)
 call compare(output//'hdfor_written_mpi_overlap_blocking.h5', output//'hdfor_written_mpi_overlap.h5', &
              'started, computed, waited')
 call compare(output//'hdfor_written_mpi_overlap_blocking.h5', output//'hdfor_written_mpi_overlap_close.h5', &
              'started, completed by close')
+call compare(output//'hdfor_written_mpi_overlap_blocking.h5', output//'hdfor_written_mpi_overlap_strided.h5', &
+             'started from a strided section, overwritten, computed, waited')
 if (me == 0) print '(A,F8.4,A,F8.4,A,F8.4,A,F8.4,A,F8.4,A,F6.3)', 'hdfor_test_mpi_overlap: writes at once ', blocking, &
-                   ' s; computation ', alone, ' s; writes started (the copy) ', parts(1), ' s + computation + wait ', parts(2), &
+                   ' s; computation ', alone, ' s; writes started (the copy) ', parts_in(1), &
+                   ' s + computation + wait ', parts_in(2), &
                    ' s = ', overlapped, ' s; ratio ', overlapped / max(alone, 1.e-9_R8P)
 if (is_timed) call check(overlapped < 1.3_R8P * alone, 'the writes overlap the computation (ratio below 1.3)')
 call delete(output//'hdfor_written_mpi_overlap_blocking.h5')
 call delete(output//'hdfor_written_mpi_overlap.h5')
 call delete(output//'hdfor_written_mpi_overlap_close.h5')
+call delete(output//'hdfor_written_mpi_overlap_strided.h5')
 call MPI_Allreduce(failures, all_failures, 1, MPI_INTEGER, MPI_SUM, MPI_COMM_WORLD)
 if (me == 0 .and. all_failures == 0) print '(A,I0,A,I0,A)', 'hdfor_test_mpi_overlap: ok (', checks, ' checks, ', ranks, ' ranks)'
 call MPI_Finalize
@@ -116,12 +128,13 @@ contains
    write(path, '(A,I4.4,A,I1)') '/rank', r, '/d', d
    endfunction path_of
 
-   function written(filename, nonblocking, waits) result(t)
+   function written(filename, nonblocking, waits, strided) result(t)
    !< Write the file: every rank declares every dataset, writes its own; return the time of the writes (and, if they are only
    !< started, of the computation and the wait), the slowest rank. Started writes are left to `close` unless `waits`.
    character(*), intent(in) :: filename    !< Name of the file.
    logical,      intent(in) :: nonblocking !< The writes are started only.
    logical,      intent(in) :: waits       !< Started writes are completed by `wait`, not by `close`.
+   logical,      intent(in), optional :: strided !< Written from z, a strided section.
    real(R8P)                :: t           !< The time.
    type(hdf5_file)          :: f           !< The file.
    type(hdf5_error)         :: error       !< The error.
@@ -142,12 +155,17 @@ contains
    call MPI_Barrier(MPI_COMM_WORLD)
    mine = MPI_Wtime()
    do d = 1, OWNED
-      call f%write(trim(path_of(me, d)), x(:,d), error, nonblocking=nonblocking)
+      if (present(strided)) then
+         call f%write(trim(path_of(me, d)), z(1,:,d), error, nonblocking=nonblocking)
+      else
+         call f%write(trim(path_of(me, d)), x(:,d), error, nonblocking=nonblocking)
+      endif
       call check(error%code == HDF5_OK, filename//': '//trim(path_of(me, d))//' written')
    enddo
    if (nonblocking) then
       started = MPI_Wtime() - mine
       x = -1._R8P ! HDFor copied the values: the file must not see this
+      if (present(strided)) z = -1._R8P
       if (waits) then
          dummy = work(iterations)
          t_wait = MPI_Wtime()

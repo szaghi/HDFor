@@ -21,6 +21,7 @@ use hdfor_signature, only : SIGNATURE
 use hdfor_selection, only : data_box, BOX_RANK_MAX
 use hdfor_store, only : byte_store
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
+use, intrinsic :: iso_c_binding, only : c_f_pointer, c_loc
 implicit none
 private
 public :: hdf5_writer

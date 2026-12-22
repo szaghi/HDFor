@@ -7,7 +7,7 @@
    character(*),       intent(in)           :: path      !< Path of the object.
    type(data_shape),   intent(in)           :: shape_    !< Shape of the array.
    integer(I8P),       intent(in)           :: n         !< Its elements.
-   VARTYPE,            intent(in)           :: x(n)      !< The array.
+   VARTYPE,            intent(in), target   :: x(n)      !< The array.
    type(hdf5_error),   intent(inout)        :: error     !< The error.
    character(*),       intent(in), optional :: attribute !< Name of the attribute.
    integer(I4P),       intent(in), optional :: compression !< Level of compression, 0 (none) to 9.
@@ -22,7 +22,8 @@
    integer(I4P)                             :: node      !< The dataset.
    type(element_type)                       :: element   !< What an element is.
    integer(I1P), allocatable                :: bytes(:)  !< The bytes of an attribute, or of a chunk.
-   VARTYPE, allocatable                     :: y(:)      !< The elements, little-endian.
+   VARTYPE, allocatable, target             :: y(:)      !< The elements, little-endian.
+   integer(I1P), pointer                    :: view(:)   !< The bytes of the elements, where they are.
    integer(I8P)                             :: address   !< Address of the data.
    integer(I8P)                             :: i         !< Counter.
 
@@ -83,14 +84,16 @@
          elseif (n > 0_I8P .and. is_nonblocking()) then ! its bytes copied (the caller may change x at once), the write started
             allocate(bytes(n*element%n))
             if (is_host_little()) then ! one copy, the caller's array as it is
-               bytes = transfer(x, bytes)
+               call c_f_pointer(c_loc(x), view, [n*element%n])
             else
                allocate(y(n))
                y = x
                call swap_bytes(y, n)
-               bytes = transfer(y, bytes)
-               deallocate(y)
+               call c_f_pointer(c_loc(y), view, [n*element%n])
             endif
+            do i = 1_I8P, n*element%n ! element by element: transfer() of the whole may be a temporary on the stack (ifx)
+               bytes(i) = view(i)
+            enddo
             call self%store%select_writer(self%store%rank())
             call self%store%start_write(self%nodes(node)%data, bytes, error)
             call self%store%select_writer(0_I4P)
