@@ -90,6 +90,7 @@ type :: hdf5_file
       procedure, pass(self) :: dims    !< Return the dimensions of a dataset or of an attribute.
       procedure, pass(self) :: chunk_dims !< Return the dimensions of a chunk of a dataset.
       procedure, pass(self) :: flush   !< Make what was written so far readable.
+      procedure, pass(self) :: wait    !< Complete the writes started (`nonblocking`), on this rank.
       procedure, pass(self) :: has     !< Return true if there is an object at a path.
       procedure, pass(self) :: kind_of !< Return what an object is.
       procedure, pass(self) :: enumeration !< Return the names and values of the members of an enumeration.
@@ -1145,6 +1146,22 @@ contains
    call self%writer%commit(failure)
    call conclude(failure, error)
    endsubroutine flush
+
+   subroutine wait(self, error)
+   !< Complete the writes this rank started with `nonblocking=.true.` (D17): when it returns their data are in the file, as
+   !< after a write that is not; their copies are freed. Not collective: each rank waits for its own. `flush` and `close` do
+   !< it too. A write that failed is an error here, and the file is not finished, as when a write fails at once.
+   class(hdf5_file), intent(inout)         :: self    !< The file.
+   type(hdf5_error), intent(out), optional :: error   !< The error.
+   type(hdf5_error)                        :: failure !< The error, local var.
+
+   call check_writing(self, failure)
+   if (.not.failure%failed()) then
+      call self%writer%store%wait(failure)
+      if (failure%failed()) self%writer%is_broken = .true.
+   endif
+   call conclude(failure, error)
+   endsubroutine wait
 
    function dataset(self, path, error) result(d)
    !< Return the handle of a dataset: its parts are then read, or written, through it. In a file being written, the dataset is one

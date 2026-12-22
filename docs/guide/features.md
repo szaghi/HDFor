@@ -49,6 +49,7 @@ the format, one by one.
 | Datasets shared by the ranks, each writing its part, by collective MPI-IO | done: [Parallel files](./parallel#shared-datasets) |
 | A file changed by the ranks together, its datasets there before shared as they grow | done: [Parallel files](./parallel#changing-a-file-together) |
 | Reading in parallel: every rank its own blocks, or its box of a shared dataset, the metadata read once by rank 0 | done: [Parallel files](./parallel#restarts-reading-together) |
+| Writing while computing: the write of a dataset of one rank started (`nonblocking=.true.`), completed by `wait` | done: [Parallel files](./parallel#writing-while-computing) |
 
 ## Outside its scope
 

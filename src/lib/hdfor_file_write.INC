@@ -3,7 +3,7 @@
    !
    ! The arrays are not declared contiguous: nvfortran 26.9 does not pack a section that a caller hands on to a contiguous
    ! argument (src/tests/hdfor_test_sections.F90). It does for the explicit-shape arguments of the kernels called below.
-   subroutine WRITE_0D(self, path, x, error, attribute, compression, unsigned)
+   subroutine WRITE_0D(self, path, x, error, attribute, compression, unsigned, nonblocking)
    !< Write a dataset, or an attribute, rank 0.
    class(hdf5_file), intent(inout)         :: self      !< The file.
    character(*),     intent(in)            :: path      !< Path of the object.
@@ -12,14 +12,16 @@
    character(*),     intent(in),  optional :: attribute !< Name of the attribute to write in its place.
    integer(I4P),     intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    logical,          intent(in),  optional :: unsigned  !< An integer written unsigned, its bits as they are (VTKHDF).
+   logical,          intent(in),  optional :: nonblocking !< Start the write, and return: `wait`, `flush` or `close` completes it.
    type(hdf5_error)                        :: failure   !< The error, local var.
 
    call check_writing(self, failure, path, attribute)
-   call self%writer%WRITER_WRITE(path, shape_of([integer(I8P) ::]), [x], 1_I8P, failure, attribute, compression, unsigned)
+   call self%writer%WRITER_WRITE(path, shape_of([integer(I8P) ::]), [x], 1_I8P, failure, &
+                                 attribute, compression, unsigned, nonblocking)
    call conclude(failure, error)
    endsubroutine WRITE_0D
 
-   subroutine WRITE_1D(self, path, x, error, attribute, compression, unsigned)
+   subroutine WRITE_1D(self, path, x, error, attribute, compression, unsigned, nonblocking)
    !< Write a dataset, or an attribute, rank 1.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -28,14 +30,16 @@
    character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    logical,          intent(in),  optional :: unsigned  !< An integer written unsigned, its bits as they are (VTKHDF).
+   logical,          intent(in),  optional :: nonblocking !< Start the write, and return: `wait`, `flush` or `close` completes it.
    type(hdf5_error)                           :: failure   !< The error, local var.
 
    call check_writing(self, failure, path, attribute)
-   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute, compression, unsigned)
+   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, &
+                                 attribute, compression, unsigned, nonblocking)
    call conclude(failure, error)
    endsubroutine WRITE_1D
 
-   subroutine WRITE_2D(self, path, x, error, attribute, compression, unsigned)
+   subroutine WRITE_2D(self, path, x, error, attribute, compression, unsigned, nonblocking)
    !< Write a dataset, or an attribute, rank 2.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -44,14 +48,16 @@
    character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    logical,          intent(in),  optional :: unsigned  !< An integer written unsigned, its bits as they are (VTKHDF).
+   logical,          intent(in),  optional :: nonblocking !< Start the write, and return: `wait`, `flush` or `close` completes it.
    type(hdf5_error)                           :: failure   !< The error, local var.
 
    call check_writing(self, failure, path, attribute)
-   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute, compression, unsigned)
+   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, &
+                                 attribute, compression, unsigned, nonblocking)
    call conclude(failure, error)
    endsubroutine WRITE_2D
 
-   subroutine WRITE_3D(self, path, x, error, attribute, compression, unsigned)
+   subroutine WRITE_3D(self, path, x, error, attribute, compression, unsigned, nonblocking)
    !< Write a dataset, or an attribute, rank 3.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -60,14 +66,16 @@
    character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    logical,          intent(in),  optional :: unsigned  !< An integer written unsigned, its bits as they are (VTKHDF).
+   logical,          intent(in),  optional :: nonblocking !< Start the write, and return: `wait`, `flush` or `close` completes it.
    type(hdf5_error)                           :: failure   !< The error, local var.
 
    call check_writing(self, failure, path, attribute)
-   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute, compression, unsigned)
+   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, &
+                                 attribute, compression, unsigned, nonblocking)
    call conclude(failure, error)
    endsubroutine WRITE_3D
 
-   subroutine WRITE_4D(self, path, x, error, attribute, compression, unsigned)
+   subroutine WRITE_4D(self, path, x, error, attribute, compression, unsigned, nonblocking)
    !< Write a dataset, or an attribute, rank 4.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -76,14 +84,16 @@
    character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    logical,          intent(in),  optional :: unsigned  !< An integer written unsigned, its bits as they are (VTKHDF).
+   logical,          intent(in),  optional :: nonblocking !< Start the write, and return: `wait`, `flush` or `close` completes it.
    type(hdf5_error)                           :: failure   !< The error, local var.
 
    call check_writing(self, failure, path, attribute)
-   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute, compression, unsigned)
+   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, &
+                                 attribute, compression, unsigned, nonblocking)
    call conclude(failure, error)
    endsubroutine WRITE_4D
 
-   subroutine WRITE_5D(self, path, x, error, attribute, compression, unsigned)
+   subroutine WRITE_5D(self, path, x, error, attribute, compression, unsigned, nonblocking)
    !< Write a dataset, or an attribute, rank 5.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -92,14 +102,16 @@
    character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    logical,          intent(in),  optional :: unsigned  !< An integer written unsigned, its bits as they are (VTKHDF).
+   logical,          intent(in),  optional :: nonblocking !< Start the write, and return: `wait`, `flush` or `close` completes it.
    type(hdf5_error)                           :: failure   !< The error, local var.
 
    call check_writing(self, failure, path, attribute)
-   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute, compression, unsigned)
+   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, &
+                                 attribute, compression, unsigned, nonblocking)
    call conclude(failure, error)
    endsubroutine WRITE_5D
 
-   subroutine WRITE_6D(self, path, x, error, attribute, compression, unsigned)
+   subroutine WRITE_6D(self, path, x, error, attribute, compression, unsigned, nonblocking)
    !< Write a dataset, or an attribute, rank 6.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -108,14 +120,16 @@
    character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    logical,          intent(in),  optional :: unsigned  !< An integer written unsigned, its bits as they are (VTKHDF).
+   logical,          intent(in),  optional :: nonblocking !< Start the write, and return: `wait`, `flush` or `close` completes it.
    type(hdf5_error)                           :: failure   !< The error, local var.
 
    call check_writing(self, failure, path, attribute)
-   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute, compression, unsigned)
+   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, &
+                                 attribute, compression, unsigned, nonblocking)
    call conclude(failure, error)
    endsubroutine WRITE_6D
 
-   subroutine WRITE_7D(self, path, x, error, attribute, compression, unsigned)
+   subroutine WRITE_7D(self, path, x, error, attribute, compression, unsigned, nonblocking)
    !< Write a dataset, or an attribute, rank 7.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -124,10 +138,12 @@
    character(*),        intent(in),  optional :: attribute !< Name of the attribute to write in its place.
    integer(I4P),        intent(in),  optional :: compression !< Level of compression, 0 (none) to 9.
    logical,          intent(in),  optional :: unsigned  !< An integer written unsigned, its bits as they are (VTKHDF).
+   logical,          intent(in),  optional :: nonblocking !< Start the write, and return: `wait`, `flush` or `close` completes it.
    type(hdf5_error)                           :: failure   !< The error, local var.
 
    call check_writing(self, failure, path, attribute)
-   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, attribute, compression, unsigned)
+   call self%writer%WRITER_WRITE(path, shape_of(shape(x, kind=I8P)), x, size(x, kind=I8P), failure, &
+                                 attribute, compression, unsigned, nonblocking)
    call conclude(failure, error)
    endsubroutine WRITE_7D
 #undef VARTYPE

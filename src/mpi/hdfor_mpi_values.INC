@@ -13,6 +13,7 @@
    integer(I8P)                    :: bytes  !< Bytes of the numbers.
    integer(I8P)                    :: k      !< A run kept that holds them.
 
+   call self%wait(error) ! what this rank started to write is read too
    call put_out(self, error) ! what this rank holds is read too
    if (error%failed()) return
    bytes = n * (storage_size(x, kind=I8P) / 8_I8P)

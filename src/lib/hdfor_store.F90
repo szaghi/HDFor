@@ -45,6 +45,8 @@ type, abstract :: byte_store
       procedure, pass(self) :: publish       => store_publish       !< Hand the bytes to the system, readable, not made durable.
       procedure, pass(self) :: change        => store_change        !< Open a store that exists, to read and change it.
       procedure, pass(self) :: write_runs    => store_write_runs    !< Write runs of bytes, every rank its own, together.
+      procedure, pass(self) :: start_write   => store_start_write   !< Start a write of bytes it takes, completed by `wait`.
+      procedure, pass(self) :: wait          => store_wait          !< Complete the writes started.
       procedure, pass(self) :: place         => store_place         !< Return where data go, the first free byte given.
       procedure, pass(self) :: note_reads    => store_note_reads    !< Start, or stop, noting the bytes this rank reads.
       procedure, pass(self) :: share_reads   => store_share_reads   !< Give every rank the bytes rank 0 noted, to read them so.
@@ -188,6 +190,28 @@ contains
    enddo
    self%writer = writer
    endsubroutine store_write_runs
+
+   subroutine store_start_write(self, position, bytes, error)
+   !< Start a write of bytes, by this rank alone, completed by `wait`: the store takes the bytes (`bytes` is left unallocated),
+   !< so the caller may change its own copy at once. One process, or a store that cannot write while the program goes on:
+   !< written here, before it returns.
+   class(byte_store),         intent(inout) :: self     !< The store.
+   integer(I8P),              intent(in)    :: position !< Byte of the file where they go, from 0.
+   integer(I1P), allocatable, intent(inout) :: bytes(:) !< The bytes; left unallocated.
+   type(hdf5_error),          intent(inout) :: error    !< The error.
+
+   if (size(bytes, kind=I8P) > 0_I8P) call self%write_I1P(position, bytes, size(bytes, kind=I8P), error)
+   deallocate(bytes)
+   endsubroutine store_start_write
+
+   subroutine store_wait(self, error)
+   !< Complete the writes started (`start_write`). Here they are complete already.
+   class(byte_store), intent(inout) :: self  !< The store.
+   type(hdf5_error),  intent(inout) :: error !< The error.
+
+   self%writer = self%writer ! nothing pending: it stays as it is
+   if (error%failed()) return
+   endsubroutine store_wait
 
    function store_least_I8P(self, x) result(least)
    !< Return the least of numbers over the ranks, each its own. Every rank calls it. One process: its own.

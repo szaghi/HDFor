@@ -136,6 +136,34 @@ disk with the next sync, so a crash of the machine leaves the file whole, as at 
 the same without the sync, as the MPI-IO driver of the HDF5 library (`H5FD__mpio_flush`: it does not sync a file that is
 closed right after): the sync costs as much as writing the file again, and `MPI_File_close` follows.
 
+## Writing while computing
+
+The write of a declared dataset of one rank, in one piece, can be started and left to go on while the rank computes:
+
+```fortran
+do b = 1, blocks_of_this_rank
+   call f%write(path_of(b), q(:,:,:,b), error, nonblocking=.true.) ! returns at once
+enddo
+call advance(q)          ! the next step: q changes, the writes go on
+call f%wait(error)       ! the data of every write started are in the file
+call f%close(error)
+```
+
+HDFor copies the array when the call starts the write (D18 of the [plan](https://github.com/szaghi/HDFor/issues/4)): the
+rank may change or free it at once, and holds as much memory more as the bytes not yet written. The write goes by
+`MPI_File_iwrite_at`; `wait` completes the writes of this rank (each rank its own: it is not collective), and `flush` and
+`close` do it too, before anything else. A write that failed is an error at `wait`, or at `flush` and `close`, and the file
+is not finished, as when a write fails at once. Every other write is done before the call returns, `nonblocking` or not: an
+attribute, a shared dataset (its writes are collective), a compressed dataset (its chunks wait until `flush` or `close`
+anyway), a dataset not declared. The file is the same, byte for byte, as when the writes are done at once.
+
+What it gains depends on where the bytes go. On one machine (WSL, 7 ranks writing 64 MB each to its disk, the page cache,
+`hdfor_test_mpi_overlap`), `MPI_File_iwrite_at` returns in 0.1 ms and the writes are done before the computation ends: the
+wait takes 1 to 9 ms. But the copy costs more than the write saves: copying 64 MB into memory never used before (each page
+taken from the system) takes 0.07 to 0.09 s, where the whole write at once took 0.02 to 0.10 s. There, writing at once is
+faster. The copy pays where the write is slower than copying memory: a file system that takes the bytes slower than the
+memory of the node does.
+
 ## The file system: hints and alignment
 
 `mpi_store` takes what the HDF5 library's file access list gives for the file system:
@@ -211,6 +239,13 @@ written as zeros. Before [#7](https://github.com/szaghi/HDFor/issues/7) was fixe
 with `OMPI_MCA_fcoll=vulcan`: the elements no rank wrote read back as uninitialised memory, written by Open MPI's data
 sieving ([open-mpi/ompi#15039](https://github.com/open-mpi/ompi/issues/15039)).
 
+`src/tests_mpi/hdfor_test_mpi_overlap.F90`, on the same ranks and compilers: every rank writes its two datasets of 32 MB at
+once, then with `nonblocking=.true.` while it computes as long, then `wait`; then once more, completed by `close` alone.
+Each rank overwrites its array right after starting the writes: both files must be the first, byte for byte. It prints the
+times (the writes at once, the computation, starting the writes, the wait); with `HDFOR_TEST_OVERLAP_TIMING` the writes
+with the computation must take less than 1.3 times the computation alone, a check left out of the suite: on a loaded
+machine a time is not a result.
+
 `src/tests_mpi/hdfor_test_mpi_nodes.F90`, on the same ranks and compilers, and on the nodes of a cluster: every rank
 writes MOTIOn's checkpoint (blocks of 6 fields of 24³ reals, each with its origin and spacing, owned by their rank) to one
 file, plain and compressed, without alignment and with `align=4096`; then each rank opens each file alone and reads its
@@ -284,5 +319,5 @@ call f%close(error)
 
 ## Not yet
 
-Compressed shared datasets that grow, and writing while computing, come in the next steps of the
-[plan](https://github.com/szaghi/HDFor/issues/4).
+Compressed shared datasets that grow come in the next steps of the [plan](https://github.com/szaghi/HDFor/issues/4); so does
+writing while computing for shared datasets (their writes are collective).

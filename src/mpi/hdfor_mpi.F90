@@ -64,6 +64,12 @@ integer(I8P), parameter :: PIECE = 1073741824_I8P !< Most bytes of one MPI read 
 integer(I8P), parameter :: KEPT_MAX = 1073741824_I8P !< Most bytes of the metadata shared by rank 0 (`share_reads`).
 integer(I8P), parameter :: GAP = 4096_I8P !< Runs noted at most so far apart are shared as one.
 
+type :: pending_write
+   !< A write started and not yet complete (`start_write`): its bytes stay here, untouched, until `wait`.
+   integer(I1P), allocatable :: b(:)    !< The bytes.
+   type(MPI_Request)         :: request !< Its request.
+endtype pending_write
+
 type, extends(byte_store) :: mpi_store
    !< A file written, or read, by every rank of a communicator.
    private
@@ -91,6 +97,8 @@ type, extends(byte_store) :: mpi_store
    integer(I8P), allocatable :: kept_n(:)          !< Bytes of each.
    integer(I8P), allocatable :: kept_from(:)       !< Bytes of `kept` before each.
    integer(I1P), allocatable :: kept(:)            !< Their bytes, one after the other.
+   type(pending_write), allocatable :: pending(:)  !< The writes started, not yet complete.
+   integer(I4P)              :: pending_n = 0_I4P  !< Their number.
    contains
       procedure, pass(self) :: close     => mpi_close     !< Close the file, every rank.
       procedure, pass(self) :: flush     => mpi_flush     !< Hand every byte written to the file system, every rank.
@@ -105,6 +113,8 @@ type, extends(byte_store) :: mpi_store
       procedure, pass(self) :: agree     => mpi_agree     !< Fail on every rank if one has failed.
       procedure, pass(self) :: total_I8P => mpi_total_I8P !< Return the sums of numbers over the ranks.
       procedure, pass(self) :: write_runs => mpi_write_runs !< Write runs of bytes, every rank its own, by collective MPI-IO.
+      procedure, pass(self) :: start_write => mpi_start_write !< Start a write of bytes it takes (`MPI_File_iwrite_at`).
+      procedure, pass(self) :: wait      => mpi_wait_writes !< Complete the writes started.
       procedure, pass(self) :: place     => mpi_place     !< Return where data go: aligned, if asked.
       procedure, pass(self) :: note_reads  => mpi_note_reads  !< Start, or stop, noting the runs this rank reads.
       procedure, pass(self) :: share_reads => mpi_share_reads !< Give every rank the runs rank 0 noted, read from memory after.
@@ -351,6 +361,7 @@ contains
    integer(I8P)                    :: last   !< The end of the file, over the ranks.
 
    if (.not.self%is_open) return
+   call self%wait(error) ! no write is left pending when the file is closed
    call put_out(self, error)
    if (self%is_written .and. self%size_at_close) then
       ! the size set to the end, as the library does before it closes (H5FD__mpio_truncate): on NFS a change of size makes
@@ -374,6 +385,7 @@ contains
    integer                         :: ierror !< Status of an MPI call.
 
    if (.not.self%is_open) return
+   call self%wait(error) ! the writes started complete before the sync
    call put_out(self, error)
    call MPI_File_sync(self%handle, ierror)
    if (ierror /= MPI_SUCCESS .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot write '//self%filename)
@@ -387,6 +399,7 @@ contains
    type(hdf5_error), intent(inout) :: error !< The error.
 
    if (.not.self%is_open .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'the file is not open')
+   call self%wait(error)
    call put_out(self, error)
    endsubroutine mpi_flush_at_close
 
@@ -397,6 +410,7 @@ contains
    type(hdf5_error), intent(inout) :: error !< The error.
 
    if (.not.self%is_open .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'the file is not open')
+   call self%wait(error)
    call put_out(self, error)
    endsubroutine mpi_publish
 
@@ -426,6 +440,7 @@ contains
    integer(MPI_OFFSET_KIND)        :: size_       !< Size of the file, as MPI gives it.
    integer                         :: n           !< Runs.
 
+   call self%wait(error) ! the writes started complete before a collective one
    call put_out(self, error) ! the independent writes held go before the collective one
    n = size(position)
    total = sum(length)
@@ -482,6 +497,75 @@ contains
    self%held_n = 0_I8P
    if (ierror /= MPI_SUCCESS .and. .not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot write '//self%filename)
    endsubroutine put_out
+
+   subroutine mpi_start_write(self, position, bytes, error)
+   !< Start a write of bytes by this rank alone (`MPI_File_iwrite_at`), completed by `wait`, `flush` or `close`: the store takes
+   !< the bytes (`bytes` is left unallocated) and keeps them untouched until then. If this rank is not the one chosen to write
+   !< (`select_writer`), nothing is written. Bytes of 2**31 or more are written at once.
+   class(mpi_store),          intent(inout) :: self     !< The store.
+   integer(I8P),              intent(in)    :: position !< Byte of the file where they go, from 0.
+   integer(I1P), allocatable, intent(inout) :: bytes(:) !< The bytes; left unallocated.
+   type(hdf5_error),          intent(inout) :: error    !< The error.
+   type(pending_write), allocatable :: grown(:) !< More room for the writes pending.
+   integer(I8P)                     :: n        !< Bytes.
+   integer                          :: ierror   !< Status of an MPI call.
+   integer(I4P)                     :: k        !< Counter.
+
+   n = size(bytes, kind=I8P)
+   if (self%me /= self%writer .or. n == 0_I8P) then
+      deallocate(bytes)
+      return
+   endif
+   if (n >= 2147483647_I8P) then ! the count of MPI is a default integer
+      call self%write_I1P(position, bytes, n, error)
+      deallocate(bytes)
+      return
+   endif
+   call put_out(self, error) ! what is held goes first
+   if (error%failed()) then
+      deallocate(bytes)
+      return
+   endif
+   if (.not.allocated(self%pending)) allocate(self%pending(8))
+   if (self%pending_n == size(self%pending)) then ! the bytes are moved, never copied: MPI reads them where they are
+      allocate(grown(2 * size(self%pending)))
+      do k = 1_I4P, self%pending_n
+         call move_alloc(from=self%pending(k)%b, to=grown(k)%b)
+         grown(k)%request = self%pending(k)%request
+      enddo
+      call move_alloc(from=grown, to=self%pending)
+   endif
+   k = self%pending_n + 1_I4P
+   call move_alloc(from=bytes, to=self%pending(k)%b)
+   call MPI_File_iwrite_at(self%handle, int(position, MPI_OFFSET_KIND), self%pending(k)%b, int(n), MPI_BYTE, &
+                           self%pending(k)%request, ierror)
+   if (ierror /= MPI_SUCCESS) then
+      deallocate(self%pending(k)%b)
+      if (.not.error%failed()) call error%set(HDF5_ERROR_IO, 'cannot write '//self%filename)
+      return
+   endif
+   self%pending_n = k
+   self%n = max(self%n, position + n)
+   endsubroutine mpi_start_write
+
+   subroutine mpi_wait_writes(self, error)
+   !< Complete the writes started by this rank (`start_write`), and free their bytes. A write that failed is an error here.
+   class(mpi_store), intent(inout) :: self   !< The store.
+   type(hdf5_error), intent(inout) :: error  !< The error.
+   type(MPI_Status)                :: status !< Status of a write.
+   integer                         :: ierror !< Status of an MPI call.
+   integer                         :: count_ !< Bytes a write wrote.
+   integer(I4P)                    :: k      !< Counter.
+
+   do k = 1_I4P, self%pending_n
+      call MPI_Wait(self%pending(k)%request, status, ierror)
+      if (ierror == MPI_SUCCESS) call MPI_Get_count(status, MPI_BYTE, count_, ierror)
+      if ((ierror /= MPI_SUCCESS .or. count_ /= size(self%pending(k)%b)) .and. .not.error%failed()) &
+         call error%set(HDF5_ERROR_IO, 'cannot write '//self%filename)
+      deallocate(self%pending(k)%b)
+   enddo
+   self%pending_n = 0_I4P
+   endsubroutine mpi_wait_writes
 
    subroutine mpi_note_reads(self, is_noting)
    !< Start, or stop, noting the runs of bytes this rank reads, for `share_reads`.
