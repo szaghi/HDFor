@@ -9,6 +9,7 @@ module hdfor_store
 !< The numbers are read and written as they are in memory: the order of the bytes is the caller's business.
 use hdfor_error, only : hdf5_error, HDF5_ERROR_IO, HDF5_ERROR_OPEN, HDF5_ERROR_UNSUPPORTED
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
+use, intrinsic :: iso_c_binding, only : c_f_pointer, c_ptr
 implicit none
 private
 public :: byte_store
@@ -46,6 +47,7 @@ type, abstract :: byte_store
       procedure, pass(self) :: change        => store_change        !< Open a store that exists, to read and change it.
       procedure, pass(self) :: write_runs    => store_write_runs    !< Write runs of bytes, every rank its own, together.
       procedure, pass(self) :: start_write   => store_start_write   !< Start a write of bytes it takes, completed by `wait`.
+      procedure, pass(self) :: start_write_from => store_start_write_from !< Start a write of the caller's bytes, in place.
       procedure, pass(self) :: wait          => store_wait          !< Complete the writes started.
       procedure, pass(self) :: place         => store_place         !< Return where data go, the first free byte given.
       procedure, pass(self) :: note_reads    => store_note_reads    !< Start, or stop, noting the bytes this rank reads.
@@ -203,6 +205,22 @@ contains
    if (size(bytes, kind=I8P) > 0_I8P) call self%write_I1P(position, bytes, size(bytes, kind=I8P), error)
    deallocate(bytes)
    endsubroutine store_start_write
+
+   subroutine store_start_write_from(self, position, origin, n, error)
+   !< Start a write of n bytes, by this rank alone, completed by `wait`, read in place from `origin`: the caller leaves them as
+   !< they are, and where they are, until then. One process, or a store that cannot write while the program goes on: written
+   !< here, before it returns.
+   class(byte_store), intent(inout) :: self     !< The store.
+   integer(I8P),      intent(in)    :: position !< Byte of the file where they go, from 0.
+   type(c_ptr),       intent(in)    :: origin   !< Where the bytes are, in memory.
+   integer(I8P),      intent(in)    :: n        !< Bytes.
+   type(hdf5_error),  intent(inout) :: error    !< The error.
+   integer(I1P), pointer            :: bytes(:) !< The bytes.
+
+   if (n <= 0_I8P) return
+   call c_f_pointer(origin, bytes, [n])
+   call self%write_I1P(position, bytes, n, error)
+   endsubroutine store_start_write_from
 
    subroutine store_wait(self, error)
    !< Complete the writes started (`start_write`). Here they are complete already.

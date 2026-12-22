@@ -24,6 +24,7 @@ call test_kinds(output//'hdfor_written_declared_compressed.h5', 6_I4P)
 call test_flush(output//'hdfor_written_declared_flush.h5')
 call test_errors(output//'hdfor_written_declared_errors.h5')
 call test_text(output//'hdfor_written_declared_text.h5')
+call test_nonblocking(output//'hdfor_written_declared_nonblocking.h5')
 if (failures > 0) error stop 'hdfor_test_declare: failed'
 print '(A,I0,A)', 'hdfor_test_declare: ok (', checks, ' checks)'
 contains
@@ -146,6 +147,59 @@ contains
    call f%close
    call delete(filename)
    endsubroutine test_flush
+
+   subroutine test_nonblocking(filename)
+   !< Writes started (`nonblocking=.true.`) by one process: written before the call returns, in place, copied, from a strided
+   !< section and of integers, then `wait` (nothing left to wait for); read back. The copied array and the section are
+   !< overwritten right after the call.
+   character(*), intent(in)               :: filename !< Name of the file.
+   type(hdf5_file)                        :: f        !< The file.
+   type(hdf5_error)                       :: error    !< The error.
+   real(R8P),    allocatable, asynchronous :: a(:,:), b(:,:), z(:,:) !< The data.
+   integer(I4P), allocatable, asynchronous :: k(:)                   !< Integers.
+   real(R8P),    allocatable              :: a_(:,:), b_(:,:), z_(:), expected(:) !< The data read back, and expected.
+   integer(I4P), allocatable              :: k_(:)    !< The integers, read back.
+   integer(I4P)                           :: i        !< Counter.
+
+   allocate(a(30,20), z(2,30))
+   a = reshape([(real(i, R8P) * 0.5_R8P, i=1, size(a))], shape(a))
+   b = a + 1._R8P
+   z(1,:) = a(:,1) * 3._R8P
+   z(2,:) = -1._R8P
+   expected = z(1,:)
+   k = [(i * 7_I4P, i=1, 17)]
+   call f%create(filename, error)
+   call f%declare('/in_place', 0._R8P, shape(a, kind=I8P), error)
+   call f%declare('/copied', 0._R8P, shape(b, kind=I8P), error)
+   call f%declare('/strided', 0._R8P, [30_I8P], error)
+   call f%declare('/integers', 0_I4P, [17_I8P], error)
+   call check(error%code == HDF5_OK, filename//': declared')
+   call f%write('/in_place', a, error, nonblocking=.true.)
+   call check(error%code == HDF5_OK, filename//': started in place')
+   call f%write('/copied', b, error, nonblocking=.true., copy=.true.)
+   b = -1._R8P
+   call check(error%code == HDF5_OK, filename//': started copied')
+   call f%write('/strided', z(1,:), error, nonblocking=.true.)
+   z = -2._R8P
+   call check(error%code == HDF5_OK, filename//': started from a strided section')
+   call f%write('/integers', k, error, nonblocking=.true.)
+   call check(error%code == HDF5_OK, filename//': integers started')
+   call f%wait(error)
+   call check(error%code == HDF5_OK, filename//': waited')
+   call f%close(error)
+   call check(error%code == HDF5_OK, filename//': closed')
+   call f%open(filename, error)
+   call f%read_allocatable('/in_place', a_, error)
+   call check(error%code == HDF5_OK .and. all(a_ == a), filename//': in place, read back')
+   call f%read_allocatable('/copied', b_, error)
+   call check(error%code == HDF5_OK .and. all(b_ == a + 1._R8P), filename//': copied, read back')
+   call f%read_allocatable('/strided', z_, error)
+   call check(error%code == HDF5_OK .and. all(z_ == expected), filename//': the strided section, read back')
+   call f%read_allocatable('/integers', k_, error)
+   call check(error%code == HDF5_OK .and. all(k_ == k), filename//': integers, read back')
+   call f%close
+   call delete(filename)
+   endsubroutine test_nonblocking
 
    subroutine test_errors(filename)
    !< What a declared dataset refuses.

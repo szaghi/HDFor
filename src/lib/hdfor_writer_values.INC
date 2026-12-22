@@ -1,8 +1,9 @@
 
    ! HDFor, the writes of a file, for one kind (VARTYPE, KIND_NAME)
-   subroutine WRITER_WRITE(self, path, shape_, x, n, error, attribute, compression, unsigned, nonblocking)
-   !< Write a dataset, or an attribute, little-endian. With `nonblocking`, the data of a declared dataset of one rank in one piece
-   !< are copied and their write is started, completed by `wait`, `flush` or `close` (D17, D18); any other write is done here.
+   subroutine WRITER_WRITE(self, path, shape_, x, n, error, attribute, compression, unsigned, nonblocking, origin)
+   !< Write a dataset, or an attribute, little-endian. With `nonblocking`, the write of the data of a declared dataset of one rank
+   !< in one piece is started, completed by `wait`, `flush` or `close` (D17, D18): read in place from `origin`, the caller's
+   !< array, if it is given on a little-endian host; else from a copy. Any other write is done here.
    class(hdf5_writer), intent(inout)        :: self      !< The file.
    character(*),       intent(in)           :: path      !< Path of the object.
    type(data_shape),   intent(in)           :: shape_    !< Shape of the array.
@@ -13,6 +14,7 @@
    integer(I4P),       intent(in), optional :: compression !< Level of compression, 0 (none) to 9.
    logical,            intent(in), optional :: unsigned  !< An integer written unsigned, its bits as they are.
    logical,            intent(in), optional :: nonblocking !< Start the write, and return.
+   type(c_ptr),        intent(in), optional :: origin    !< Where the caller's array is: written in place, not copied.
    type(chunk_plan)                         :: plan      !< How the dataset is divided.
    type(data_box)                           :: whole     !< The whole of a dataset that grows, as a box.
    integer(I1P), allocatable                :: packed(:) !< A chunk as it goes to the file.
@@ -81,21 +83,25 @@
                enddo
                call self%hold_chunk(node, c, bytes, packed)
             enddo
-         elseif (n > 0_I8P .and. is_nonblocking()) then ! its bytes copied (the caller may change x at once), the write started
-            allocate(bytes(n*element%n))
-            if (is_host_little()) then ! one copy, the caller's array as it is
-               call c_f_pointer(c_loc(x), view, [n*element%n])
-            else
-               allocate(y(n))
-               y = x
-               call swap_bytes(y, n)
-               call c_f_pointer(c_loc(y), view, [n*element%n])
-            endif
-            do i = 1_I8P, n*element%n ! element by element: transfer() of the whole may be a temporary on the stack (ifx)
-               bytes(i) = view(i)
-            enddo
+         elseif (n > 0_I8P .and. is_nonblocking()) then ! the write started
             call self%store%select_writer(self%store%rank())
-            call self%store%start_write(self%nodes(node)%data, bytes, error)
+            if (is_in_place()) then ! the caller's array, read where it is until `wait`
+               call self%store%start_write_from(self%nodes(node)%data, origin, n*element%n, error)
+            else ! its bytes copied: the caller may change x at once
+               allocate(bytes(n*element%n))
+               if (is_host_little()) then ! one copy, the caller's array as it is
+                  call c_f_pointer(c_loc(x), view, [n*element%n])
+               else
+                  allocate(y(n))
+                  y = x
+                  call swap_bytes(y, n)
+                  call c_f_pointer(c_loc(y), view, [n*element%n])
+               endif
+               do i = 1_I8P, n*element%n ! element by element: transfer() of the whole may be a temporary on the stack (ifx)
+                  bytes(i) = view(i)
+               enddo
+               call self%store%start_write(self%nodes(node)%data, bytes, error)
+            endif
             call self%store%select_writer(0_I4P)
          elseif (n > 0_I8P) then
             call self%store%select_writer(self%store%rank())
@@ -157,6 +163,14 @@
       is_nonblocking = .false.
       if (present(nonblocking)) is_nonblocking = nonblocking
       endfunction is_nonblocking
+
+      function is_in_place()
+      !< Return true if the caller's array is written where it is: given, and its bytes those of the file (little-endian).
+      logical :: is_in_place !< It is.
+
+      is_in_place = .false.
+      if (present(origin)) is_in_place = c_associated(origin) .and. is_host_little()
+      endfunction is_in_place
    endsubroutine WRITER_WRITE
 #undef KIND_NAME
 #undef VARTYPE

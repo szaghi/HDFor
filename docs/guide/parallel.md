@@ -141,28 +141,65 @@ closed right after): the sync costs as much as writing the file again, and `MPI_
 The write of a declared dataset of one rank, in one piece, can be started and left to go on while the rank computes:
 
 ```fortran
+real(R8P), allocatable, asynchronous :: q(:,:,:,:)            ! MPI reads it while the program goes on
+...
 do b = 1, blocks_of_this_rank
    call f%write(path_of(b), q(:,:,:,b), error, nonblocking=.true.) ! returns at once
 enddo
-call advance(q)          ! the next step: q changes, the writes go on
-call f%wait(error)       ! the data of every write started are in the file
+call compute_fluxes(q, flux) ! q is read, not changed: the writes go on
+call f%wait(error)           ! the data of every write started are in the file
+call advance(q, flux)        ! now q may change
 call f%close(error)
 ```
 
-HDFor copies the array when the call starts the write (D18 of the [plan](https://github.com/szaghi/HDFor/issues/4)): the
-rank may change or free it at once, and holds as much memory more as the bytes not yet written. The write goes by
-`MPI_File_iwrite_at`; `wait` completes the writes of this rank (each rank its own: it is not collective), and `flush` and
-`close` do it too, before anything else. A write that failed is an error at `wait`, or at `flush` and `close`, and the file
-is not finished, as when a write fails at once. Every other write is done before the call returns, `nonblocking` or not: an
-attribute, a shared dataset (its writes are collective), a compressed dataset (its chunks wait until `flush` or `close`
-anyway), a dataset not declared. The file is the same, byte for byte, as when the writes are done at once.
+By default HDFor does not copy the array (D18 of the [plan](https://github.com/szaghi/HDFor/issues/4)): MPI reads it
+where it is, so until `wait`, `flush` or `close` returns the rank must not change it, free it, or let it go out of
+scope, and the actual argument must be a variable (not an expression, whose value is a temporary gone when the call
+returns). Declare it `asynchronous`: the compiler then keeps its stores after `wait` (as MPI asks of its buffers). A
+change before `wait` is not detected: the file gets some of the old values and some of the new. With `copy=.true.` HDFor
+copies the array when the call starts the write: the rank may change or free it at once, and holds as much memory more
+as the bytes not yet written:
 
-What it gains depends on where the bytes go. On one machine (WSL, 7 ranks writing 64 MB each to its disk, the page cache,
-`hdfor_test_mpi_overlap`), `MPI_File_iwrite_at` returns in 0.1 ms and the writes are done before the computation ends: the
-wait takes 1 to 9 ms. But the copy costs more than the write saves: copying 64 MB into memory never used before (each page
-taken from the system) takes 0.07 to 0.09 s, where the whole write at once took 0.02 to 0.10 s. There, writing at once is
-faster. The copy pays where the write is slower than copying memory: a file system that takes the bytes slower than the
-memory of the node does.
+```fortran
+call f%write(path_of(b), q(:,:,:,b), error, nonblocking=.true., copy=.true.) ! q may change at once
+call advance(q)
+call f%wait(error)
+```
+
+A section that is not contiguous (`q(1,:,:,b)`), and every array on a big-endian machine, is copied whatever is asked:
+its bytes are not those of the file as they lie in memory. Built with nvfortran 26.9, every array is copied, as with
+`copy=.true.`: nvfortran hands on a section that is not contiguous as a temporary of its own, which looks contiguous and
+is gone when the call returns, and the one declaration that would stop it breaks the arrays given as expressions (bugs B15
+and B16 of [szaghi/HDFor#3](https://github.com/szaghi/HDFor/issues/3)). gfortran and ifx read the array in place.
+
+The write goes by `MPI_File_iwrite_at`; `wait` completes the writes of this rank (each rank its own: it is not
+collective), and `flush` and `close` do it too, before anything else. A write that failed is an error at `wait`, or at
+`flush` and `close`, and the file is not finished, as when a write fails at once. Every other write is done before the
+call returns, `nonblocking` or not: an attribute, a shared dataset (its writes are collective), a compressed dataset (its
+chunks wait until `flush` or `close` anyway), a dataset not declared. The file is the same, byte for byte, as when the
+writes are done at once.
+
+What it gains is measured by `hdfor_test_mpi_overlap`: each rank writes 64 MB, then computes as long as the writes at once
+took, then waits; the ratio is that time over the computation alone, 1 when the writes are hidden entirely.
+
+| Where | Ranks | Writes at once | In place (default): ratio | Copied (`copy=.true.`): ratio |
+|---|---|---|---|---|
+| one machine (WSL, the page cache), Open MPI 5.0.11 | 1 / 2 / 7 | 0.01 / 0.03 / 0.1 s | 1.02 / 1.04 / 1.06 (median of 10; 0.89 to 1.33, one run of 2.8) | 4.4 to 4.7 / 3.7 to 3.8 / 1.5 to 2.1 |
+| SpaceHPC, Lustre, Open MPI 5.0.11 (PBS 201430) | 32 (1 node) | 1.8 to 2.6 s | 0.995, 1.004, 0.998 | 1.12, 1.19, 1.11 |
+| SpaceHPC, Lustre, Open MPI 5.0.11 (PBS 201430) | 64 (2 nodes) | 2.0 to 2.6 s | 0.996, 1.007, 1.004 | 1.23, 1.14, 1.87 |
+
+Two earlier runs of the same test (PBS 201428 and 201429) gave 0.998 to 1.079 in place, but for one run of 1.295, where
+Lustre took 0.7 s more than the computation, and one whose computation alone was slowed (7.5 s for 2.8 s of writes): a
+ratio is one measurement against another, on a machine shared with others.
+
+In place, starting the writes takes 0.1 to 2 ms and the wait 0 to 24 ms: the writes are hidden. On one machine the runs
+are short (10 to 100 ms) and the machine is shared: one run in ten is off.
+
+The copy is the cost of `copy=.true.`: copying 64 MB into memory never used before (each page taken from the system)
+takes 0.07 to 0.09 s on one machine, where the writes at once took 0.01 to 0.1 s; on SpaceHPC the copied writes took 0.3 to
+1.8 s more than the computation (0.8 to 1.0 s in an earlier run, PBS 201260, on other nodes). The overlap needs an MPI library
+whose `MPI_File_iwrite_at` returns before the write is done: Open MPI's (OMPIO) returns in 0.1 ms; Intel MPI 2021.19's,
+on one machine, returns when the write is done, so nothing is hidden (ratio 2.0, the writes and then the computation).
 
 ## The file system: hints and alignment
 
@@ -240,11 +277,13 @@ with `OMPI_MCA_fcoll=vulcan`: the elements no rank wrote read back as uninitiali
 sieving ([open-mpi/ompi#15039](https://github.com/open-mpi/ompi/issues/15039)).
 
 `src/tests_mpi/hdfor_test_mpi_overlap.F90`, on the same ranks and compilers: every rank writes its two datasets of 32 MB at
-once, then with `nonblocking=.true.` while it computes as long, then `wait`; then once more, completed by `close` alone.
-Each rank overwrites its array right after starting the writes: both files must be the first, byte for byte. It prints the
-times (the writes at once, the computation, starting the writes, the wait); with `HDFOR_TEST_OVERLAP_TIMING` the writes
-with the computation must take less than 1.3 times the computation alone, a check left out of the suite: on a loaded
-machine a time is not a result.
+once, then with `nonblocking=.true.` while it computes as long, then `wait`, the array read in place and left as it is
+until then; then with `copy=.true.` too, the array overwritten right after the writes start; then from a strided section
+of a larger array, copied whatever is asked and overwritten at once; then in place, completed by `close` alone. Each file
+must be the first, byte for byte. It prints the times (the writes at once, the computation, starting the writes, the wait,
+the writes copied); with `HDFOR_TEST_OVERLAP_TIMING` the writes in place with the computation must take less than 1.3
+times the computation alone, a check left out of the suite: on a loaded machine a time is not a result. The strided
+section of 32 MB is the regression test of a crash with ifx, which packed it on its stack of 8 MB.
 
 `src/tests_mpi/hdfor_test_mpi_nodes.F90`, on the same ranks and compilers, and on the nodes of a cluster: every rank
 writes MOTIOn's checkpoint (blocks of 6 fields of 24³ reals, each with its origin and spacing, owned by their rank) to one

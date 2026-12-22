@@ -34,6 +34,7 @@ use hdfor_superblock, only : read_superblock
 use hdfor_walk, only : walk_metadata
 use hdfor_writer, only : hdf5_writer, SHARED_OWNER
 use penf, only : I1P, I2P, I4P, I8P, R4P, R8P, R16P
+use, intrinsic :: iso_c_binding, only : c_loc, c_null_ptr, c_ptr
 implicit none
 private
 public :: hdf5_dataset
@@ -1149,8 +1150,9 @@ contains
 
    subroutine wait(self, error)
    !< Complete the writes this rank started with `nonblocking=.true.` (D17): when it returns their data are in the file, as
-   !< after a write that is not; their copies are freed. Not collective: each rank waits for its own. `flush` and `close` do
-   !< it too. A write that failed is an error here, and the file is not finished, as when a write fails at once.
+   !< after a write that is not; the arrays read in place are the caller's again, the copies (`copy=.true.`) are freed. Not
+   !< collective: each rank waits for its own. `flush` and `close` do it too. A write that failed is an error here, and the
+   !< file is not finished, as when a write fails at once.
    class(hdf5_file), intent(inout)         :: self    !< The file.
    type(hdf5_error), intent(out), optional :: error   !< The error.
    type(hdf5_error)                        :: failure !< The error, local var.
@@ -1279,6 +1281,22 @@ contains
       if (present(attribute)) call take_attributes(self, self%writer%find(path), error)
    endif
    endsubroutine check_writing
+
+   pure function is_in_place(nonblocking, copy)
+   !< Return true if a write is started on the caller's array, read in place until `wait` (D18 B): `nonblocking`, not `copy`.
+   !< Never with nvfortran 26.9: the array it hands on may be a temporary of its own (szaghi/HDFor#3, B15, B16).
+   logical, intent(in), optional :: nonblocking !< The write is started only.
+   logical, intent(in), optional :: copy        !< The array is copied.
+   logical                       :: is_in_place !< It is.
+
+   is_in_place = .false.
+#ifndef __NVCOMPILER
+   if (present(nonblocking)) is_in_place = nonblocking
+   if (present(copy)) is_in_place = is_in_place .and. .not.copy
+#else
+   if (present(nonblocking) .or. present(copy)) is_in_place = .false. ! copied: its address may be that of a temporary
+#endif
+   endfunction is_in_place
 
    subroutine prepare_growth(self, i, error)
    !< Make a dataset there before one that grows, so that its handle extends it and writes its parts: it must be in chunks, with
