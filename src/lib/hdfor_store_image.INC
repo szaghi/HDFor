@@ -1,4 +1,5 @@
-   ! HDFor, the reads and writes of an image store, for one kind (VARTYPE): through its bytes
+   ! HDFor, the reads and writes of an image store, for one kind (VARTYPE): through their bytes, converted in pieces of PIECE
+   ! numbers at most (transfer() of the whole may be a temporary on the stack, which ifx keeps at 8 MB)
    subroutine IMAGE_READ(self, position, x, n, error)
    !< Read `n` numbers from a position.
    class(image_store), intent(inout) :: self     !< The image.
@@ -7,11 +8,18 @@
    VARTYPE,            intent(inout) :: x(n)     !< The numbers.
    type(hdf5_error),   intent(inout) :: error    !< The error.
    integer(I1P), allocatable         :: b(:)     !< Their bytes.
+   integer(I8P)                      :: w        !< Bytes of a number.
+   integer(I8P)                      :: i, m     !< The first number of a piece, from 0, and its numbers.
 
    if (n <= 0_I8P .or. error%failed()) return
-   allocate(b(n * storage_size(x, kind=I8P) / 8_I8P))
+   w = storage_size(x, kind=I8P) / 8_I8P
+   allocate(b(n * w))
    call self%read_I1P(position, b, size(b, kind=I8P), error)
-   if (.not.error%failed()) x = transfer(b, x, n)
+   if (error%failed()) return
+   do i = 0_I8P, n - 1_I8P, PIECE
+      m = min(PIECE, n - i)
+      x(i+1:i+m) = transfer(b(i*w+1:(i+m)*w), x, m)
+   enddo
    endsubroutine IMAGE_READ
 
    subroutine IMAGE_WRITE(self, position, x, n, error)
@@ -22,9 +30,16 @@
    VARTYPE,            intent(in)    :: x(n)     !< The numbers.
    type(hdf5_error),   intent(inout) :: error    !< The error.
    integer(I1P), allocatable         :: b(:)     !< Their bytes.
+   integer(I8P)                      :: w        !< Bytes of a number.
+   integer(I8P)                      :: i, m     !< The first number of a piece, from 0, and its numbers.
 
    if (n <= 0_I8P .or. error%failed()) return
-   b = transfer(x, [0_I1P])
+   w = storage_size(x, kind=I8P) / 8_I8P
+   allocate(b(n * w))
+   do i = 0_I8P, n - 1_I8P, PIECE
+      m = min(PIECE, n - i)
+      b(i*w+1:(i+m)*w) = transfer(x(i+1:i+m), b, m * w)
+   enddo
    call self%write_I1P(position, b, size(b, kind=I8P), error)
    endsubroutine IMAGE_WRITE
 #undef VARTYPE

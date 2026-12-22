@@ -12,6 +12,8 @@ implicit none
 private
 public :: image_store
 
+integer(I8P), parameter :: PIECE = 65536_I8P !< Most numbers converted at once: 512 KB of 8-byte numbers, on the stack if there.
+
 type :: image_piece
    !< Bytes written to the image.
    integer(I8P)              :: position = 0_I8P !< Byte of the first one, from 0.

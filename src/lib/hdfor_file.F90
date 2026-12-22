@@ -2137,14 +2137,17 @@ contains
 
    subroutine make_image(self, error)
    !< Make the image of a file being written, and read it in place of the file: what a flush would write, written in memory over
-   !< the file, from a copy of the writer. Nothing reaches the file, and the writer does not change. The image is dropped by the
-   !< next call that writes.
+   !< the file, from a copy of the writer. Nothing reaches the file, and the writer does not change, but for the writes this rank
+   !< started (`nonblocking`): they complete first, as before any read, so that the copy does not take their requests (a request
+   !< completed through the copy would be waited for again by the writer). The image is dropped by the next call that writes.
    class(hdf5_file), intent(inout) :: self  !< The file.
    type(hdf5_error), intent(inout) :: error !< The error.
    type(hdf5_writer)               :: copy  !< A copy of the writer, which writes the image.
    type(image_store), allocatable  :: image !< The image.
 
    call drop_image(self)
+   call self%writer%store%wait(error) ! the writes started complete first, as before any read: the copy must not take them
+   if (error%failed()) return
    call self%context%forget  ! its blocks in memory are pointers: the context is kept without them
    self%saved = self%context ! a file changed: where its root is; it comes back when the image is dropped
    copy = self%writer
