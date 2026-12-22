@@ -748,8 +748,8 @@ contains
    endif
    total = sum(self%kept_n(1:self%kept_runs))
    allocate(self%kept_from(self%kept_runs), self%kept(total))
-   self%kept_at = self%kept_at(1:self%kept_runs)
-   self%kept_n = self%kept_n(1:self%kept_runs)
+   call shrink(self%kept_at, self%kept_runs)
+   call shrink(self%kept_n, self%kept_runs)
    self%kept_from(1) = 0_I8P
    do k = 2_I8P, self%kept_runs
       self%kept_from(k) = self%kept_from(k-1) + self%kept_n(k-1)
@@ -836,6 +836,18 @@ contains
    enddo
    if (position + bytes <= self%kept_at(low) + self%kept_n(low)) k = low
    endfunction kept_run
+
+   subroutine shrink(a, n)
+   !< Keep the first n numbers of an array. Not `a = a(1:n)` on the component: nvfortran 26.9 leaves its size (without -acc)
+   !< or loses its values (with -acc), and rank 0 then shares no metadata (szaghi/HDFor#3).
+   integer(I8P), allocatable, intent(inout) :: a(:) !< The array.
+   integer(I8P),              intent(in)    :: n    !< Numbers kept.
+   integer(I8P), allocatable                :: b(:) !< Them.
+
+   allocate(b(n))
+   b = a(1:n)
+   call move_alloc(from=b, to=a)
+   endsubroutine shrink
 
    subroutine forget_kept(self)
    !< Forget the runs kept, and those noted.
