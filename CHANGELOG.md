@@ -4,6 +4,91 @@ All notable changes to this project are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.9.0] — 2026-12-22
+### Added
+- **mpi**: Hints and alignment for the file system
+
+- **mpi**: Gather a rank's writes that follow one another
+
+- **mpi**: Read in parallel
+
+- **mpi**: Compressed shared datasets
+
+- **mpi**: Non-blocking writes
+
+- **mpi**: Non-blocking writes read the array in place, copy optional
+
+- **examples**: A GPU code's checkpoint written while the GPU computes
+
+
+### Documentation
+- **performance**: The file system's options on a cluster's NFS
+
+- **mpi**: Keep OMPIO's locks across nodes on NFS
+
+- **mpi**: Alignment does not make an unlocked NFS file safe across nodes
+
+- **parallel**: Where one file from several nodes is safe
+
+- **parallel**: Why OMPIO's default lock is slow on NFS
+
+- **parallel**: MPI-IO and the file systems, with best practice
+
+- Every mode, variable, script and store option documented
+
+- **parallel**: What MOTIOn's G4 aligned case measured
+
+- **parallel**: One file aligned from 4 nodes x 64 of NFS, measured
+
+- **parallel**: One file against a file for each rank, 4 nodes of NFS
+
+- **performance**: The metadata of 10^5 datasets on Lustre
+
+- **installation**: The dependencies of HDFor
+
+- **mpi-io**: Turn off Open MPI's write data sieving
+
+- **performance**: Where the time of close goes, on Lustre
+
+- **performance**: The headers in parts, measured
+
+- **performance**: The records lighter, measured
+
+- **examples**: Non-blocking writes in a program the MPI tests build
+
+- **parallel**: The in-place contract, one process, a dataset written twice
+
+- **parallel**: Data on the GPU, the checkpoint hidden behind the steps
+
+
+### Fixed
+- **mpi**: Set the size of a file before closing it, as the library does
+
+- **mpi**: Aligned files of several nodes safe on NFS without the lock
+
+- **mpi**: The bytes no rank writes in a shared dataset are zeros
+
+- **writer**: No array temporary on the stack for large writes
+
+- **file**: Reads of a file being written complete the writes started first
+
+- **file**: No unused-argument warning for the copy of a value
+
+- **mpi**: Rank 0 shares the metadata again when built with nvfortran -acc
+
+
+### Performance
+- **mpi**: The file system's options, measured against parallel HDF5
+
+- **mpi**: Rank 0 alone lays out the metadata of a file of all the ranks
+
+- **mpi**: The owners encode the headers of their datasets
+
+- **mpi**: The owners' headers gathered by rank 0, written in one block
+
+- **writer**: The chunks of a dataset held apart from its record
+
+
 ## [0.8.0] — 2026-12-18
 ### Added
 - Unsigned integers read, into the next wider kind
