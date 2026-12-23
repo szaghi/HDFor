@@ -383,7 +383,7 @@
    integer(I8P)                              :: held(0) !< Shape of the array.
    integer(I8P)                              :: dims(7) !< The dimensions of the dataset.
    integer(I8P),       intent(in),  optional :: start(:) !< Of a shared dataset: where the box of this rank goes, the
-                                                       !< dimensions that do not grow (more are not looked at).
+                                                       !< dimensions that do not grow, as many.
    integer(I8P)                              :: first(7) !< Where the array goes.
    type(data_box)                            :: box     !< The box.
    type(hdf5_error)                          :: failure !< The error, local var.
@@ -398,8 +398,15 @@
          call failure%set(HDF5_ERROR_RANK, 'an array of rank 0 appended to '//d%path//', of rank '//text_of(int(r, I8P)))
       else
          first(1:r) = 1_I8P
-         if (present(start) .and. self%writer%is_shared(d%node)) then
-            first(1:min(size(start), r-1)) = start(1:min(size(start), r-1))
+         if (present(start)) then ! where the box of this rank goes: of a shared dataset, the dimensions that do not grow
+            if (.not.self%writer%is_shared(d%node)) then
+               call failure%set(HDF5_ERROR_ARGUMENT, 'start given to append to '//d%path//', not shared: it has no boxes')
+            elseif (size(start, kind=I8P) /= int(r - 1, I8P)) then
+               call failure%set(HDF5_ERROR_ARGUMENT, 'start has '//text_of(size(start, kind=I8P))//' entries to append to '// &
+                                d%path//', of '//text_of(int(r - 1, I8P))//' dimensions that do not grow')
+            else
+               first(1:r-1) = start
+            endif
          endif
          first(r) = dims(r) + 1_I8P
          if (0 == r) then
@@ -407,7 +414,7 @@
          else
             dims(r) = dims(r) + 1_I8P
          endif
-         call self%writer%extend(d%node, dims(1:r), failure)
+         if (.not.failure%failed()) call self%writer%extend(d%node, dims(1:r), failure)
       endif
    endif
    if (self%state == WRITING .and. d%serial == self%serial .and. self%writer%is_shared(d%node)) then ! every rank its box
@@ -435,7 +442,7 @@
    integer(I8P)                              :: held(1) !< Shape of the array.
    integer(I8P)                              :: dims(7) !< The dimensions of the dataset.
    integer(I8P),       intent(in),  optional :: start(:) !< Of a shared dataset: where the box of this rank goes, the
-                                                       !< dimensions that do not grow (more are not looked at).
+                                                       !< dimensions that do not grow, as many.
    integer(I8P)                              :: first(7) !< Where the array goes.
    type(data_box)                            :: box     !< The box.
    type(hdf5_error)                          :: failure !< The error, local var.
@@ -450,8 +457,15 @@
          call failure%set(HDF5_ERROR_RANK, 'an array of rank 1 appended to '//d%path//', of rank '//text_of(int(r, I8P)))
       else
          first(1:r) = 1_I8P
-         if (present(start) .and. self%writer%is_shared(d%node)) then
-            first(1:min(size(start), r-1)) = start(1:min(size(start), r-1))
+         if (present(start)) then ! where the box of this rank goes: of a shared dataset, the dimensions that do not grow
+            if (.not.self%writer%is_shared(d%node)) then
+               call failure%set(HDF5_ERROR_ARGUMENT, 'start given to append to '//d%path//', not shared: it has no boxes')
+            elseif (size(start, kind=I8P) /= int(r - 1, I8P)) then
+               call failure%set(HDF5_ERROR_ARGUMENT, 'start has '//text_of(size(start, kind=I8P))//' entries to append to '// &
+                                d%path//', of '//text_of(int(r - 1, I8P))//' dimensions that do not grow')
+            else
+               first(1:r-1) = start
+            endif
          endif
          first(r) = dims(r) + 1_I8P
          if (1 == r) then
@@ -459,7 +473,7 @@
          else
             dims(r) = dims(r) + 1_I8P
          endif
-         call self%writer%extend(d%node, dims(1:r), failure)
+         if (.not.failure%failed()) call self%writer%extend(d%node, dims(1:r), failure)
       endif
    endif
    if (self%state == WRITING .and. d%serial == self%serial .and. self%writer%is_shared(d%node)) then ! every rank its box
@@ -487,7 +501,7 @@
    integer(I8P)                              :: held(2) !< Shape of the array.
    integer(I8P)                              :: dims(7) !< The dimensions of the dataset.
    integer(I8P),       intent(in),  optional :: start(:) !< Of a shared dataset: where the box of this rank goes, the
-                                                       !< dimensions that do not grow (more are not looked at).
+                                                       !< dimensions that do not grow, as many.
    integer(I8P)                              :: first(7) !< Where the array goes.
    type(data_box)                            :: box     !< The box.
    type(hdf5_error)                          :: failure !< The error, local var.
@@ -502,8 +516,15 @@
          call failure%set(HDF5_ERROR_RANK, 'an array of rank 2 appended to '//d%path//', of rank '//text_of(int(r, I8P)))
       else
          first(1:r) = 1_I8P
-         if (present(start) .and. self%writer%is_shared(d%node)) then
-            first(1:min(size(start), r-1)) = start(1:min(size(start), r-1))
+         if (present(start)) then ! where the box of this rank goes: of a shared dataset, the dimensions that do not grow
+            if (.not.self%writer%is_shared(d%node)) then
+               call failure%set(HDF5_ERROR_ARGUMENT, 'start given to append to '//d%path//', not shared: it has no boxes')
+            elseif (size(start, kind=I8P) /= int(r - 1, I8P)) then
+               call failure%set(HDF5_ERROR_ARGUMENT, 'start has '//text_of(size(start, kind=I8P))//' entries to append to '// &
+                                d%path//', of '//text_of(int(r - 1, I8P))//' dimensions that do not grow')
+            else
+               first(1:r-1) = start
+            endif
          endif
          first(r) = dims(r) + 1_I8P
          if (2 == r) then
@@ -511,7 +532,7 @@
          else
             dims(r) = dims(r) + 1_I8P
          endif
-         call self%writer%extend(d%node, dims(1:r), failure)
+         if (.not.failure%failed()) call self%writer%extend(d%node, dims(1:r), failure)
       endif
    endif
    if (self%state == WRITING .and. d%serial == self%serial .and. self%writer%is_shared(d%node)) then ! every rank its box
@@ -539,7 +560,7 @@
    integer(I8P)                              :: held(3) !< Shape of the array.
    integer(I8P)                              :: dims(7) !< The dimensions of the dataset.
    integer(I8P),       intent(in),  optional :: start(:) !< Of a shared dataset: where the box of this rank goes, the
-                                                       !< dimensions that do not grow (more are not looked at).
+                                                       !< dimensions that do not grow, as many.
    integer(I8P)                              :: first(7) !< Where the array goes.
    type(data_box)                            :: box     !< The box.
    type(hdf5_error)                          :: failure !< The error, local var.
@@ -554,8 +575,15 @@
          call failure%set(HDF5_ERROR_RANK, 'an array of rank 3 appended to '//d%path//', of rank '//text_of(int(r, I8P)))
       else
          first(1:r) = 1_I8P
-         if (present(start) .and. self%writer%is_shared(d%node)) then
-            first(1:min(size(start), r-1)) = start(1:min(size(start), r-1))
+         if (present(start)) then ! where the box of this rank goes: of a shared dataset, the dimensions that do not grow
+            if (.not.self%writer%is_shared(d%node)) then
+               call failure%set(HDF5_ERROR_ARGUMENT, 'start given to append to '//d%path//', not shared: it has no boxes')
+            elseif (size(start, kind=I8P) /= int(r - 1, I8P)) then
+               call failure%set(HDF5_ERROR_ARGUMENT, 'start has '//text_of(size(start, kind=I8P))//' entries to append to '// &
+                                d%path//', of '//text_of(int(r - 1, I8P))//' dimensions that do not grow')
+            else
+               first(1:r-1) = start
+            endif
          endif
          first(r) = dims(r) + 1_I8P
          if (3 == r) then
@@ -563,7 +591,7 @@
          else
             dims(r) = dims(r) + 1_I8P
          endif
-         call self%writer%extend(d%node, dims(1:r), failure)
+         if (.not.failure%failed()) call self%writer%extend(d%node, dims(1:r), failure)
       endif
    endif
    if (self%state == WRITING .and. d%serial == self%serial .and. self%writer%is_shared(d%node)) then ! every rank its box
@@ -591,7 +619,7 @@
    integer(I8P)                              :: held(4) !< Shape of the array.
    integer(I8P)                              :: dims(7) !< The dimensions of the dataset.
    integer(I8P),       intent(in),  optional :: start(:) !< Of a shared dataset: where the box of this rank goes, the
-                                                       !< dimensions that do not grow (more are not looked at).
+                                                       !< dimensions that do not grow, as many.
    integer(I8P)                              :: first(7) !< Where the array goes.
    type(data_box)                            :: box     !< The box.
    type(hdf5_error)                          :: failure !< The error, local var.
@@ -606,8 +634,15 @@
          call failure%set(HDF5_ERROR_RANK, 'an array of rank 4 appended to '//d%path//', of rank '//text_of(int(r, I8P)))
       else
          first(1:r) = 1_I8P
-         if (present(start) .and. self%writer%is_shared(d%node)) then
-            first(1:min(size(start), r-1)) = start(1:min(size(start), r-1))
+         if (present(start)) then ! where the box of this rank goes: of a shared dataset, the dimensions that do not grow
+            if (.not.self%writer%is_shared(d%node)) then
+               call failure%set(HDF5_ERROR_ARGUMENT, 'start given to append to '//d%path//', not shared: it has no boxes')
+            elseif (size(start, kind=I8P) /= int(r - 1, I8P)) then
+               call failure%set(HDF5_ERROR_ARGUMENT, 'start has '//text_of(size(start, kind=I8P))//' entries to append to '// &
+                                d%path//', of '//text_of(int(r - 1, I8P))//' dimensions that do not grow')
+            else
+               first(1:r-1) = start
+            endif
          endif
          first(r) = dims(r) + 1_I8P
          if (4 == r) then
@@ -615,7 +650,7 @@
          else
             dims(r) = dims(r) + 1_I8P
          endif
-         call self%writer%extend(d%node, dims(1:r), failure)
+         if (.not.failure%failed()) call self%writer%extend(d%node, dims(1:r), failure)
       endif
    endif
    if (self%state == WRITING .and. d%serial == self%serial .and. self%writer%is_shared(d%node)) then ! every rank its box
@@ -643,7 +678,7 @@
    integer(I8P)                              :: held(5) !< Shape of the array.
    integer(I8P)                              :: dims(7) !< The dimensions of the dataset.
    integer(I8P),       intent(in),  optional :: start(:) !< Of a shared dataset: where the box of this rank goes, the
-                                                       !< dimensions that do not grow (more are not looked at).
+                                                       !< dimensions that do not grow, as many.
    integer(I8P)                              :: first(7) !< Where the array goes.
    type(data_box)                            :: box     !< The box.
    type(hdf5_error)                          :: failure !< The error, local var.
@@ -658,8 +693,15 @@
          call failure%set(HDF5_ERROR_RANK, 'an array of rank 5 appended to '//d%path//', of rank '//text_of(int(r, I8P)))
       else
          first(1:r) = 1_I8P
-         if (present(start) .and. self%writer%is_shared(d%node)) then
-            first(1:min(size(start), r-1)) = start(1:min(size(start), r-1))
+         if (present(start)) then ! where the box of this rank goes: of a shared dataset, the dimensions that do not grow
+            if (.not.self%writer%is_shared(d%node)) then
+               call failure%set(HDF5_ERROR_ARGUMENT, 'start given to append to '//d%path//', not shared: it has no boxes')
+            elseif (size(start, kind=I8P) /= int(r - 1, I8P)) then
+               call failure%set(HDF5_ERROR_ARGUMENT, 'start has '//text_of(size(start, kind=I8P))//' entries to append to '// &
+                                d%path//', of '//text_of(int(r - 1, I8P))//' dimensions that do not grow')
+            else
+               first(1:r-1) = start
+            endif
          endif
          first(r) = dims(r) + 1_I8P
          if (5 == r) then
@@ -667,7 +709,7 @@
          else
             dims(r) = dims(r) + 1_I8P
          endif
-         call self%writer%extend(d%node, dims(1:r), failure)
+         if (.not.failure%failed()) call self%writer%extend(d%node, dims(1:r), failure)
       endif
    endif
    if (self%state == WRITING .and. d%serial == self%serial .and. self%writer%is_shared(d%node)) then ! every rank its box
@@ -695,7 +737,7 @@
    integer(I8P)                              :: held(6) !< Shape of the array.
    integer(I8P)                              :: dims(7) !< The dimensions of the dataset.
    integer(I8P),       intent(in),  optional :: start(:) !< Of a shared dataset: where the box of this rank goes, the
-                                                       !< dimensions that do not grow (more are not looked at).
+                                                       !< dimensions that do not grow, as many.
    integer(I8P)                              :: first(7) !< Where the array goes.
    type(data_box)                            :: box     !< The box.
    type(hdf5_error)                          :: failure !< The error, local var.
@@ -710,8 +752,15 @@
          call failure%set(HDF5_ERROR_RANK, 'an array of rank 6 appended to '//d%path//', of rank '//text_of(int(r, I8P)))
       else
          first(1:r) = 1_I8P
-         if (present(start) .and. self%writer%is_shared(d%node)) then
-            first(1:min(size(start), r-1)) = start(1:min(size(start), r-1))
+         if (present(start)) then ! where the box of this rank goes: of a shared dataset, the dimensions that do not grow
+            if (.not.self%writer%is_shared(d%node)) then
+               call failure%set(HDF5_ERROR_ARGUMENT, 'start given to append to '//d%path//', not shared: it has no boxes')
+            elseif (size(start, kind=I8P) /= int(r - 1, I8P)) then
+               call failure%set(HDF5_ERROR_ARGUMENT, 'start has '//text_of(size(start, kind=I8P))//' entries to append to '// &
+                                d%path//', of '//text_of(int(r - 1, I8P))//' dimensions that do not grow')
+            else
+               first(1:r-1) = start
+            endif
          endif
          first(r) = dims(r) + 1_I8P
          if (6 == r) then
@@ -719,7 +768,7 @@
          else
             dims(r) = dims(r) + 1_I8P
          endif
-         call self%writer%extend(d%node, dims(1:r), failure)
+         if (.not.failure%failed()) call self%writer%extend(d%node, dims(1:r), failure)
       endif
    endif
    if (self%state == WRITING .and. d%serial == self%serial .and. self%writer%is_shared(d%node)) then ! every rank its box
@@ -747,7 +796,7 @@
    integer(I8P)                              :: held(7) !< Shape of the array.
    integer(I8P)                              :: dims(7) !< The dimensions of the dataset.
    integer(I8P),       intent(in),  optional :: start(:) !< Of a shared dataset: where the box of this rank goes, the
-                                                       !< dimensions that do not grow (more are not looked at).
+                                                       !< dimensions that do not grow, as many.
    integer(I8P)                              :: first(7) !< Where the array goes.
    type(data_box)                            :: box     !< The box.
    type(hdf5_error)                          :: failure !< The error, local var.
@@ -762,8 +811,15 @@
          call failure%set(HDF5_ERROR_RANK, 'an array of rank 7 appended to '//d%path//', of rank '//text_of(int(r, I8P)))
       else
          first(1:r) = 1_I8P
-         if (present(start) .and. self%writer%is_shared(d%node)) then
-            first(1:min(size(start), r-1)) = start(1:min(size(start), r-1))
+         if (present(start)) then ! where the box of this rank goes: of a shared dataset, the dimensions that do not grow
+            if (.not.self%writer%is_shared(d%node)) then
+               call failure%set(HDF5_ERROR_ARGUMENT, 'start given to append to '//d%path//', not shared: it has no boxes')
+            elseif (size(start, kind=I8P) /= int(r - 1, I8P)) then
+               call failure%set(HDF5_ERROR_ARGUMENT, 'start has '//text_of(size(start, kind=I8P))//' entries to append to '// &
+                                d%path//', of '//text_of(int(r - 1, I8P))//' dimensions that do not grow')
+            else
+               first(1:r-1) = start
+            endif
          endif
          first(r) = dims(r) + 1_I8P
          if (7 == r) then
@@ -771,7 +827,7 @@
          else
             dims(r) = dims(r) + 1_I8P
          endif
-         call self%writer%extend(d%node, dims(1:r), failure)
+         if (.not.failure%failed()) call self%writer%extend(d%node, dims(1:r), failure)
       endif
    endif
    if (self%state == WRITING .and. d%serial == self%serial .and. self%writer%is_shared(d%node)) then ! every rank its box

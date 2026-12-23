@@ -16,7 +16,7 @@ use hdfor_dataset, only : attribute_messages, attribute_names, attribute_source,
                           converted_box_R8P, converted_values_I1P, converted_values_I2P, converted_values_I4P, &
                           converted_values_I8P, converted_values_R4P, converted_values_R8P, is_number, is_widening
 use hdfor_datatype, only : data_shape, element_type, encode_type
-use hdfor_compound, only : hdf5_table
+use hdfor_compound, only : encode_table, hdf5_table
 use hdfor_reference, only : decode_selection, encode_selection, hdf5_region
 use hdfor_types, only : element_members, enumeration_of, reference_kind, sequence_base
 use hdfor_error, only : conclude, hdf5_error, text_of, HDF5_ERROR_ARGUMENT, HDF5_ERROR_KIND, HDF5_ERROR_MEMORY, &
@@ -80,6 +80,7 @@ type :: hdf5_file
    type(hdf5_writer)  :: writer         !< The file being written.
    character(:), allocatable :: filename !< Its name, as given: other files that it names (external data, sources of
                                          !< virtual datasets) are looked for in its directory too.
+   integer(I4P)       :: hops = 0_I4P   !< External links followed to reach this file, opened by another to answer for it.
    contains
       procedure, pass(self) :: abandon !< Give up a file being written: it is not finished, and close fails on every rank.
       procedure, pass(self) :: attribute_names => file_attribute_names !< Return the names of the attributes of an object.
@@ -2378,8 +2379,9 @@ contains
    if (is_number(from) .and. is_number(to)) hint = ': convert=.true. reads it, a value that does not fit an error'
    endfunction kind_hint
 
-   function has(self, path, error, attribute)
-   !< Return true if there is an object at a path, or an attribute of it. A path that leads nowhere is not an error.
+   recursive function has(self, path, error, attribute)
+   !< Return true if there is an object at a path, or an attribute of it. A path that leads nowhere is not an error; through an
+   !< external link, the object of the other file.
    class(hdf5_file), intent(inout)         :: self      !< The file.
    character(*),     intent(in)            :: path      !< The path.
    type(hdf5_error), intent(out), optional :: error     !< The error.
@@ -2389,6 +2391,8 @@ contains
    type(data_source)                       :: source    !< Data of the attribute.
    type(hdf5_error)                        :: failure   !< The error, local var.
    integer(I4P)                            :: i         !< The object, if the writer knows it.
+   type(hdf5_file)                         :: other     !< The file an external link leads to.
+   character(:), allocatable               :: outside_file, outside_path !< Where an external link leads.
 
    if (self%state == WRITING .and. present(attribute)) then ! the attributes the writer knows, without the image of the file
       i = known(self, path)
@@ -2407,14 +2411,23 @@ contains
          return
       endif
    endif
-   call self%locate(path, header, failure)
+   call self%locate(path, header, failure, outside_file, outside_path)
+   if (allocated(outside_file) .and. .not.failure%failed()) then ! through an external link: is it there, in the other file
+      call open_outside(self, outside_file, other, failure)
+      has = .false.
+      if (.not.failure%failed()) has = other%has(outside_path, failure, attribute)
+      call other%close
+      if (failure%code == HDF5_ERROR_NOT_FOUND .or. failure%code == HDF5_ERROR_OPEN) failure = hdf5_error() ! leads nowhere
+      call conclude(failure, error)
+      return
+   endif
    if (present(attribute)) call attribute_source(self%context, header, attribute, source, failure)
    has = .not.failure%failed()
    if (failure%code == HDF5_ERROR_NOT_FOUND) failure = hdf5_error()
    call conclude(failure, error)
    endfunction has
 
-   function kind_of(self, path, error, attribute, member) result(kind_)
+   recursive function kind_of(self, path, error, attribute, member) result(kind_)
    !< Return what an object or an attribute is.
    !<
    !< `group`; for data the kind, `R8P`, `R4P`, `I8P`, `I4P`, `I2P`, `I1P` or `text`, unsigned integers `U1P` to `U8P` (read
@@ -2429,6 +2442,8 @@ contains
    type(data_source)                       :: source    !< The data.
    type(hdf5_error)                        :: failure   !< The error, local var.
    integer(I4P)                            :: i         !< The object, if the writer knows it.
+   type(hdf5_file)                         :: other     !< The file an external link leads to.
+   character(:), allocatable               :: outside_file, outside_path !< Where an external link leads.
 
    kind_ = ''
    if (self%state == WRITING .and. .not.present(attribute) .and. .not.present(member)) then ! what the writer knows
@@ -2449,7 +2464,15 @@ contains
       endif
    endif
    if (.not.present(attribute)) then
-      call self%locate(path, header, failure)
+      call self%locate(path, header, failure, outside_file, outside_path)
+      if (allocated(outside_file) .and. .not.failure%failed()) then ! through an external link: what it is in the other file
+         call open_outside(self, outside_file, other, failure)
+         if (.not.failure%failed()) kind_ = other%kind_of(outside_path, failure, member=member)
+         call other%close
+         if (failure%code == HDF5_ERROR_NOT_FOUND .or. failure%code == HDF5_ERROR_OPEN) failure = hdf5_error() ! nothing there
+         call conclude(failure, error)
+         return
+      endif
       if (failure%code == HDF5_OK) then
          if (is_group(header)) kind_ = 'group'
          if (kind_ == '' .and. header%find(MESSAGE_LAYOUT) == 0_I4P) kind_ = 'other'
@@ -2481,18 +2504,18 @@ contains
    integer(I1P), allocatable               :: bytes(:)    !< Their bytes.
 
    call check_writing(self, failure, path, attribute)
-   if (.not.failure%failed()) call t%encode(element, rows, bytes, failure)
+   if (.not.failure%failed()) call encode_table(t, element, rows, bytes, failure)
    if (.not.failure%failed()) call self%writer%write_elements(path, element, shape_of([rows]), bytes, failure, attribute, &
                                                               compression)
    call conclude(failure, error)
    endsubroutine write_table
 
-   subroutine members(self, path, names, error, attribute)
+   subroutine members(self, path, list, error, attribute)
    !< Return the paths of the members of a compound, in the order of the file: those of a compound in it as `a/b`; a
    !< complex number is one member. Each is read with `member=`.
    class(hdf5_file),          intent(inout)         :: self      !< The file.
    character(*),              intent(in)            :: path      !< Path of the object.
-   character(:), allocatable, intent(out)           :: names(:)  !< Paths of the members.
+   character(:), allocatable, intent(out)           :: list(:)   !< Paths of the members.
    type(hdf5_error),          intent(out), optional :: error     !< The error.
    character(*),              intent(in),  optional :: attribute !< Name of the attribute.
    type(data_source)                                :: source    !< The data.
@@ -2503,9 +2526,9 @@ contains
    if (.not.failure%failed()) then
       call element_members(source%element, local, failure)
       if (failure%failed()) failure%message = trim(path)//' is '//trim(failure%message)
-      call move_alloc(from=local, to=names)
+      call move_alloc(from=local, to=list)
    else
-      allocate(character(0) :: names(0))
+      allocate(character(0) :: list(0))
    endif
    call conclude(failure, error)
    endsubroutine members
@@ -2620,23 +2643,32 @@ contains
    call conclude(failure, error)
    endsubroutine chunk_dims
 
-   subroutine file_attribute_names(self, path, list, error)
-   !< Return the names of the attributes of an object, sorted.
+   recursive subroutine file_attribute_names(self, path, list, error)
+   !< Return the names of the attributes of an object, sorted; through an external link, of the object of the other file.
    class(hdf5_file),          intent(inout)         :: self    !< The file.
    character(*),              intent(in)            :: path    !< Path of the object.
    character(:), allocatable, intent(out)           :: list(:) !< The names.
    type(hdf5_error),          intent(out), optional :: error   !< The error.
    type(object_header), target                      :: header  !< Header of the object.
    type(hdf5_error)                                 :: failure !< The error, local var.
+   type(hdf5_file)                                  :: other   !< The file an external link leads to.
+   character(:), allocatable                        :: outside_file, outside_path !< Where an external link leads.
 
-   call self%locate(path, header, failure)
-   if (.not.failure%failed()) call attribute_names(self%context, header, list, failure)
+   call self%locate(path, header, failure, outside_file, outside_path)
+   if (allocated(outside_file) .and. .not.failure%failed()) then
+      call open_outside(self, outside_file, other, failure)
+      if (.not.failure%failed()) call other%attribute_names(outside_path, list, failure)
+      call other%close
+   elseif (.not.failure%failed()) then
+      call attribute_names(self%context, header, list, failure)
+   endif
    if (.not.allocated(list)) allocate(character(1) :: list(0))
    call conclude(failure, error)
    endsubroutine file_attribute_names
 
-   subroutine names(self, path, list, error, order)
+   recursive subroutine names(self, path, list, error, order)
    !< Return the names of what a group holds, sorted; with `order='creation'`, in the order they were made, if the group keeps it.
+   !< Through an external link, of the group of the other file.
    class(hdf5_file),          intent(inout)         :: self    !< The file.
    character(*),              intent(in)            :: path    !< Path of the group.
    character(:), allocatable, intent(out)           :: list(:) !< The names.
@@ -2645,6 +2677,8 @@ contains
    type(object_header), target                      :: header  !< Header of the group.
    type(hdf5_error)                                 :: failure !< The error, local var.
    logical                                          :: by_creation !< In the order of creation.
+   type(hdf5_file)                                  :: other   !< The file an external link leads to.
+   character(:), allocatable                        :: outside_file, outside_path !< Where an external link leads.
 
    by_creation = .false.
    if (present(order)) then
@@ -2656,8 +2690,12 @@ contains
          call failure%set(HDF5_ERROR_ARGUMENT, "an order is 'name' or 'creation', not '"//trim(order)//"'")
       endselect
    endif
-   if (.not.failure%failed()) call self%locate(path, header, failure)
-   if (.not.failure%failed()) then
+   if (.not.failure%failed()) call self%locate(path, header, failure, outside_file, outside_path)
+   if (allocated(outside_file) .and. .not.failure%failed()) then
+      call open_outside(self, outside_file, other, failure)
+      if (.not.failure%failed()) call other%names(outside_path, list, failure, order)
+      call other%close
+   elseif (.not.failure%failed()) then
       if (is_group(header) .and. by_creation) then
          call names_by_creation(self%context, header, list, failure)
       elseif (is_group(header)) then

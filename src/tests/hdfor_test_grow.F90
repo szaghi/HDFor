@@ -265,6 +265,8 @@ contains
    d = f%dataset('/boxes', error)
    call f%extend(limited, [4_I8P, 6_I8P], error)
    call check(error%code == HDF5_ERROR_SHAPE, 'beyond its limit: '//trim(error%message))
+   call f%append(d, [1_I4P, 2_I4P, 3_I4P, 4_I4P], error, start=[1_I8P]) ! not shared: no boxes to place
+   call check(error%code == HDF5_ERROR_ARGUMENT, 'start given to a dataset not shared: '//trim(error%message))
    call f%close(error)
    call f%create(filename, error)
    call f%declare('/boxes', 0_I4P, [4_I8P, 3_I8P], error, max_dims=[4_I8P, HDF5_UNLIMITED])

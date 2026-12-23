@@ -13,6 +13,7 @@ use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
 implicit none
 private
 public :: hdf5_table
+public :: encode_table ! for hdfor_file only: hdfor does not export it
 
 type :: table_column
    !< A member of a table.
@@ -44,7 +45,7 @@ type :: hdf5_table
       procedure, pass(self), private :: add_R8P_2D !< Add a member.
       procedure, pass(self), private :: add_text_1D !< Add a member.
       procedure, pass(self), private :: add_column !< Add a member, its bytes made.
-      procedure, pass(self) :: encode !< Return the element of the table and the bytes of its rows.
+      procedure, pass(self), private :: encode !< Return the element of the table and the bytes of its rows.
       generic :: add => &
                  add_I1P_1D, &
                  add_I1P_2D, &
@@ -102,6 +103,18 @@ contains
    self%columns(self%n)%per_row = per_row
    self%columns(self%n)%bytes = bytes
    endsubroutine add_column
+
+   subroutine encode_table(table, element, rows, bytes, error)
+   !< Return the element of a table and the bytes of its rows (for `hdfor_file`: its arguments are of types of the library's
+   !< insides, not exported).
+   type(hdf5_table),          intent(in)    :: table    !< The table.
+   type(element_type),        intent(out)   :: element  !< What a row is.
+   integer(I8P),              intent(out)   :: rows     !< Its rows.
+   integer(I1P), allocatable, intent(out)   :: bytes(:) !< The rows.
+   type(hdf5_error),          intent(inout) :: error    !< The error.
+
+   call table%encode(element, rows, bytes, error)
+   endsubroutine encode_table
 
    subroutine encode(self, element, rows, bytes, error)
    !< Return the element of the table (a compound of version 3, its members packed) and the bytes of its rows.

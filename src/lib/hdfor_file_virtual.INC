@@ -285,6 +285,28 @@
    list = pack([(i, i=0_I8P, n - 1_I8P)], chosen)
    endsubroutine places
 
+   subroutine open_outside(self, file, other, error)
+   !< Open, to read it, the file an external link leads to, found as the other files of a file are: to answer there for a path
+   !< through the link (`has`, `kind_of`, `names`, `attribute_names`). 8 external links at most on the way.
+   class(hdf5_file), intent(in)    :: self  !< The file of the link.
+   character(*),     intent(in)    :: file  !< The file it leads to.
+   type(hdf5_file),  intent(inout) :: other !< That file, open.
+   type(hdf5_error), intent(inout) :: error !< The error.
+   character(:), allocatable       :: where !< Where it is.
+
+   if (self%hops >= 8_I4P) then
+      call error%set(HDF5_ERROR_NOT_FOUND, 'more than 8 external links on the way to '//file)
+      return
+   endif
+   where = located(self, file)
+   if (len(where) == 0) then
+      call error%set(HDF5_ERROR_OPEN, 'an external link to a file not found: '//file)
+      return
+   endif
+   call other%open(where, error)
+   other%hops = self%hops + 1_I4P
+   endsubroutine open_outside
+
    subroutine outside_source(self, file, path, source, error, attribute)
    !< Read whole, into memory, a dataset or an attribute that an external link leads to: in another file, found as the other
    !< files of a file are, through other external links on the way (8 at most).

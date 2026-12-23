@@ -2,15 +2,15 @@
    ! HDF5 1.12 (an address; a region in the global heap) and that from 1.12 on (a blob in the global heap); written in the
    ! encoding before 1.12, which every version of the library and h5py read. An address is told as the path of the object,
    ! found by one walk of the file from its root, along hard links.
-   subroutine read_references(self, path, targets, error, attribute, names)
-   !< Read references, of any kind: the path of the object each points to, blank for a null reference; with `names`, the name
+   subroutine read_references(self, path, targets, error, attribute, attributes)
+   !< Read references, of any kind: the path of the object each points to, blank for a null reference; with `attributes`, the name
    !< of the attribute a reference to an attribute points to, blank for the others.
    class(hdf5_file),          intent(inout)                   :: self       !< The file.
    character(*),              intent(in)                      :: path       !< Path of the references.
    character(:), allocatable, intent(out)                     :: targets(:) !< Paths of the objects.
    type(hdf5_error),          intent(out),   optional         :: error      !< The error.
    character(*),              intent(in),    optional         :: attribute  !< Name of the attribute to read in its place.
-   character(:), allocatable, intent(out),   optional         :: names(:)   !< Names of the attributes pointed to.
+   character(:), allocatable, intent(out),   optional         :: attributes(:) !< Names of the attributes pointed to.
    type(hdf5_error)                                           :: failure    !< The error, local var.
    type(hdf5_region), allocatable                             :: regions(:) !< What each points to.
    character(:), allocatable                                  :: attrs(:)   !< Names of the attributes.
@@ -33,7 +33,7 @@
    do k = 1_I4P, size(regions)
       targets(k) = regions(k)%path
    enddo
-   if (present(names)) call move_alloc(from=attrs, to=names)
+   if (present(attributes)) call move_alloc(from=attrs, to=attributes)
    call conclude(failure, error)
    endsubroutine read_references
 

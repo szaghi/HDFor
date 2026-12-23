@@ -836,7 +836,7 @@ contains
 
    call f%open(REFERENCE//'references_revised.h5', error)
    call check(.not.error%failed(), 'references_revised.h5 opened '//trim(error%message))
-   call f%read_references('/objects', targets, error, names=names)
+   call f%read_references('/objects', targets, error, attributes=names)
    call check(.not.error%failed() .and. size(targets) == 4, 'revised: four references '//trim(error%message))
    if (size(targets) == 4) call check(targets(1) == '/group' .and. targets(2) == '/group/grid' .and. &
                                       targets(3) == '/line' .and. targets(4) == '/line', 'revised: their paths')

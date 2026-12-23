@@ -562,7 +562,7 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5rget_name_f` | `f%read_references(path, targets)` | today | a reference is read as the path of its object |
 | `h5rget_obj_type_f` | `f%kind_of(target)` after `f%read_references(path, targets)` | today | a reference is read as the path of its object |
 | `h5ropen_object_f` | `f%read_references(path, targets)` | today | a reference is read as the path of its object |
-| `h5ropen_attr_f` | `f%read_references(path, targets, names=names)` | today | the path of the object and the name of the attribute |
+| `h5ropen_attr_f` | `f%read_references(path, targets, attributes=names)` | today | the path of the object and the name of the attribute |
 | `h5ropen_region_f` | `f%read_regions(path, regions)` | today | each region a path and its boxes |
 | `h5rcopy_f` | — | none | a reference is a value: assignment copies it, Fortran frees it |
 | `h5requal_f` | — | none | references are read as paths (and boxes): compare those |
@@ -570,9 +570,9 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5rdestroy_f` | — | none | a reference is a value: assignment copies it, Fortran frees it |
 | `h5rcreate_object_f` | `f%write_references(path, targets)` | today | written in the encoding before HDF5 1.12, which every reader knows |
 | `h5rcreate_region_f` | `f%write_regions(path, regions)` | today | boxes, a hyperslab; written in the encoding before HDF5 1.12 |
-| `h5rcreate_attr_f` | `f%read_references(path, targets, names=names)` | none | references to attributes are read, not written: the encoding before 1.12 has none |
+| `h5rcreate_attr_f` | `f%read_references(path, targets, attributes=names)` | none | references to attributes are read, not written: the encoding before 1.12 has none |
 | `h5rget_obj_name_f` | `f%read_references(path, targets)` | today | a reference is read as the path of its object |
-| `h5rget_attr_name_f` | `f%read_references(path, targets, names=names)` | today | the name of the attribute |
+| `h5rget_attr_name_f` | `f%read_references(path, targets, attributes=names)` | today | the name of the attribute |
 | `h5rget_file_name_f` | — | none | a reference to another file is refused with an error |
 
 ### H5S: Dataspaces and selections

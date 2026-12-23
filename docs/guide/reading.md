@@ -152,7 +152,7 @@ call f%read_sequences('/cells/nodes', nodes, starts, error)     ! cell i: nodes(
 ## References
 
 A dataset (or an attribute) of references is read as the paths of the objects they point to, blank for a null reference:
-`read_references`, with `names=` the names of the attributes that references to attributes point to. References to regions
+`read_references`, with `attributes=` the names of the attributes that references to attributes point to. References to regions
 are read by `read_regions` into `type(hdf5_region)`: the path of the dataset and its boxes, `start(:,k)` and `count(:,k)`,
 the fastest dimension first and from 1, as Fortran indexes it; a hyperslab is its blocks, points boxes of one element, all of
 the dataset one box of its shape (`is_all`). Both encodings are read, that of h5py and of HDF5 before 1.12, and that of
@@ -191,7 +191,8 @@ call f%link_target('/latest/pressure', target, error)   ! '/steps/step_200/press
 What other files hold is read as if this file held it:
 
 - an **external link** leads to an object of another file: a path through it is followed, and the dataset or attribute read
-  whole from that file; `link_target(path, target, error, file)` tells where it leads;
+  whole from that file; `has`, `kind_of`, `names` and `attribute_names` answer for the object of that file;
+  `link_target(path, target, error, file)` tells where it leads;
 - the data of a dataset may be in **other files**, raw, one after the other (`external=` of h5py, `H5Pset_external`): they
   are read from there;
 - a **virtual dataset** is made of parts of other datasets, of this file or of others: its mappings are done in memory, and

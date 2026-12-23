@@ -16,6 +16,7 @@ integer(I8P), parameter :: PIECE = 65536_I8P !< Most numbers converted at once: 
 
 type, extends(byte_store) :: memory_store
    !< A file in memory.
+   private
    integer(I1P), allocatable :: b(:)          !< Its bytes, and room after them.
    integer(I8P)              :: n = 0_I8P     !< Bytes of the file.
    logical                   :: is_open = .false. !< Created or opened.
