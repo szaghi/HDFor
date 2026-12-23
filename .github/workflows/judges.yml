@@ -74,7 +74,7 @@ jobs:
           docker run --rm -v "$PWD:/w" -w /w ghcr.io/szaghi/fortran-toolchains:gnu-16.2 bash -ec '
             fobis fetch
             fobis build --mode tools-gnu
-            python3 -m venv /tmp/h5py && /tmp/h5py/bin/pip install -q h5py==3.16.0 numpy
+            python3 -m venv /tmp/h5py && /tmp/h5py/bin/pip install -q h5py==3.16.0 hdf5plugin==7.1.0 numpy
             /tmp/h5py/bin/python scripts/compare_h5py.py --tool exe-tools/hdfor_tool_dump build/corpus'
 
   # damaged files, read by a program with every check of the compiler

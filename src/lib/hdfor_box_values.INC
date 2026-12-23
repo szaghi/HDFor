@@ -79,8 +79,12 @@
       enddo rows
    endif
    if (source%element%is_big .eqv. is_host_little()) call swap_bytes(x, box%n)
+#ifdef NARROWED
+   if (source%element%used > 0_I8P) call narrow(x, box%n, source%element)
+#endif
    endsubroutine BOX_VALUES
 #undef VARTYPE
+#undef NARROWED
 #undef BOX_VALUES
 #undef STORE_READ
 #undef CHUNK_BOX

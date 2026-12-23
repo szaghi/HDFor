@@ -56,6 +56,11 @@ type :: data_source
    type(chunk_layout)        :: chunks                      !< How they are divided, if they are in chunks.
    integer(I1P), allocatable :: fill(:)                     !< The bytes of an element never written, zeros if not here.
 endtype data_source
+
+interface narrow
+   !< Keep of each integer the bits in use, the sign extended (an integer type of a precision below its width).
+   module procedure narrow_I1P, narrow_I2P, narrow_I4P, narrow_I8P
+endinterface narrow
 contains
    ! datasets
    subroutine dataset_source(context, header, source, error)
@@ -760,21 +765,25 @@ contains
    endif
    endsubroutine source_bytes
 #define VARTYPE integer(I1P)
+#define NARROWED
 #define SOURCE_VALUES source_values_I1P
 #define CHUNK_VALUES chunk_values_I1P
 #define STORE_READ read_I1P
 #include "hdfor_source_values.INC"
 #define VARTYPE integer(I2P)
+#define NARROWED
 #define SOURCE_VALUES source_values_I2P
 #define CHUNK_VALUES chunk_values_I2P
 #define STORE_READ read_I2P
 #include "hdfor_source_values.INC"
 #define VARTYPE integer(I4P)
+#define NARROWED
 #define SOURCE_VALUES source_values_I4P
 #define CHUNK_VALUES chunk_values_I4P
 #define STORE_READ read_I4P
 #include "hdfor_source_values.INC"
 #define VARTYPE integer(I8P)
+#define NARROWED
 #define SOURCE_VALUES source_values_I8P
 #define CHUNK_VALUES chunk_values_I8P
 #define STORE_READ read_I8P
@@ -790,21 +799,25 @@ contains
 #define STORE_READ read_R8P
 #include "hdfor_source_values.INC"
 #define VARTYPE integer(I1P)
+#define NARROWED
 #define BOX_VALUES box_values_I1P
 #define CHUNK_BOX chunk_box_I1P
 #define STORE_READ read_I1P
 #include "hdfor_box_values.INC"
 #define VARTYPE integer(I2P)
+#define NARROWED
 #define BOX_VALUES box_values_I2P
 #define CHUNK_BOX chunk_box_I2P
 #define STORE_READ read_I2P
 #include "hdfor_box_values.INC"
 #define VARTYPE integer(I4P)
+#define NARROWED
 #define BOX_VALUES box_values_I4P
 #define CHUNK_BOX chunk_box_I4P
 #define STORE_READ read_I4P
 #include "hdfor_box_values.INC"
 #define VARTYPE integer(I8P)
+#define NARROWED
 #define BOX_VALUES box_values_I8P
 #define CHUNK_BOX chunk_box_I8P
 #define STORE_READ read_I8P
@@ -1022,4 +1035,60 @@ contains
    half = ishft(v, -1)
    text = text_of(half / 5_I8P)//text_of(2_I8P * mod(half, 5_I8P) + iand(v, 1_I8P))
    endfunction unsigned_text
+   pure subroutine narrow_I1P(x, n, element)
+   !< Keep of each integer the bits in use (from `element%first`, `element%used` of them), the sign extended if it is signed.
+   integer(I8P),       intent(in)    :: n       !< Elements.
+   integer(I1P),       intent(inout) :: x(n)    !< The integers, as read.
+   type(element_type), intent(in)    :: element !< Their type.
+   integer(I8P)                      :: v       !< An integer, its bits.
+   integer(I8P)                      :: i       !< Counter.
+
+   do i = 1_I8P, n
+      v = ibits(int(x(i), I8P), int(element%first, I4P), int(element%used, I4P))
+      if (.not.element%is_unsigned .and. btest(v, int(element%used, I4P) - 1_I4P)) v = v - ishft(1_I8P, int(element%used, I4P))
+      x(i) = int(v, I1P)
+   enddo
+   endsubroutine narrow_I1P
+   pure subroutine narrow_I2P(x, n, element)
+   !< Keep of each integer the bits in use (from `element%first`, `element%used` of them), the sign extended if it is signed.
+   integer(I8P),       intent(in)    :: n       !< Elements.
+   integer(I2P),       intent(inout) :: x(n)    !< The integers, as read.
+   type(element_type), intent(in)    :: element !< Their type.
+   integer(I8P)                      :: v       !< An integer, its bits.
+   integer(I8P)                      :: i       !< Counter.
+
+   do i = 1_I8P, n
+      v = ibits(int(x(i), I8P), int(element%first, I4P), int(element%used, I4P))
+      if (.not.element%is_unsigned .and. btest(v, int(element%used, I4P) - 1_I4P)) v = v - ishft(1_I8P, int(element%used, I4P))
+      x(i) = int(v, I2P)
+   enddo
+   endsubroutine narrow_I2P
+   pure subroutine narrow_I4P(x, n, element)
+   !< Keep of each integer the bits in use (from `element%first`, `element%used` of them), the sign extended if it is signed.
+   integer(I8P),       intent(in)    :: n       !< Elements.
+   integer(I4P),       intent(inout) :: x(n)    !< The integers, as read.
+   type(element_type), intent(in)    :: element !< Their type.
+   integer(I8P)                      :: v       !< An integer, its bits.
+   integer(I8P)                      :: i       !< Counter.
+
+   do i = 1_I8P, n
+      v = ibits(int(x(i), I8P), int(element%first, I4P), int(element%used, I4P))
+      if (.not.element%is_unsigned .and. btest(v, int(element%used, I4P) - 1_I4P)) v = v - ishft(1_I8P, int(element%used, I4P))
+      x(i) = int(v, I4P)
+   enddo
+   endsubroutine narrow_I4P
+   pure subroutine narrow_I8P(x, n, element)
+   !< Keep of each integer the bits in use (from `element%first`, `element%used` of them), the sign extended if it is signed.
+   integer(I8P),       intent(in)    :: n       !< Elements.
+   integer(I8P),       intent(inout) :: x(n)    !< The integers, as read.
+   type(element_type), intent(in)    :: element !< Their type.
+   integer(I8P)                      :: v       !< An integer, its bits.
+   integer(I8P)                      :: i       !< Counter.
+
+   do i = 1_I8P, n
+      v = ibits(int(x(i), I8P), int(element%first, I4P), int(element%used, I4P))
+      if (.not.element%is_unsigned .and. btest(v, int(element%used, I4P) - 1_I4P)) v = v - ishft(1_I8P, int(element%used, I4P))
+      x(i) = int(v, I8P)
+   enddo
+   endsubroutine narrow_I8P
 endmodule hdfor_dataset

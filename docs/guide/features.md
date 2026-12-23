@@ -54,6 +54,6 @@ the format, one by one.
 ## Outside its scope
 
 - The API of the C library (`h5dopen_f` and its family).
-- Variable-length data other than text, compound types, references, virtual and external datasets, szip. HDFor reports them
-  by name.
+- Virtual and external datasets; the filters of plugins other than LZF and zstd (Blosc, bitshuffle...). HDFor reports them by
+  name.
 - Changing what a file has: HDFor adds to a file, it does not delete nor rewrite what is there.

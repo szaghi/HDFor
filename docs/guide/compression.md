@@ -40,16 +40,23 @@ files](./parallel#compression).
 A dataset in chunks is read like any other: `read` and `read_allocatable` find the chunks, decompress them and put each where it
 belongs. Nothing has to be asked or said.
 
-HDFor takes back the three filters that HDF5 has always had:
+HDFor takes back the filters that HDF5 has, and two of the plugins that the ecosystem uses most, each written in Fortran:
 
-| Filter | What it does |
-|---|---|
-| shuffle | gathers the first bytes of all the elements, then the second ones, and so on: close numbers then compress better |
-| deflate | compresses, as gzip |
-| Fletcher-32 | adds a checksum to each chunk |
+| Filter | What it does | Read | Written |
+|---|---|---|---|
+| shuffle | gathers the first bytes of all the elements, then the second ones, and so on: close numbers then compress better | yes | yes |
+| deflate | compresses, as gzip | yes | yes |
+| Fletcher-32 | adds a checksum to each chunk | yes | yes |
+| szip | Adaptive Entropy Coding (CCSDS 121.0-B), as libaec decodes it: every width, either byte order, with and without its predictor | yes | no |
+| n-bit | keeps the bits of the precision of each element (an integer of 12 bits in 2 bytes) | yes, of numbers | no |
+| scale-offset | keeps of each element, less the least of its chunk, the bits that the greatest needs; reals rounded to decimal digits first: lossy | yes | no |
+| LZF (32000) | compresses, fast: h5py's and PyTables' | yes | no |
+| zstd (32015) | Zstandard, of hdf5plugin and the HDF Group's plugins | yes | no |
 
-The others, szip, LZF, nbit, scale-offset and those of plugins, are refused by name. A chunk that was never written gives the fill value
-of the dataset.
+Blosc (32001), bitshuffle (32008) and the other plugins are refused, by name or number. A chunk that was never written gives the
+fill value of the dataset. Every filtered dataset of the [corpus](./testing#the-corpus) and of `src/tests/files/filters.h5`
+(every width, both byte orders, every option, `hdfor_test_filters`) is read as h5py reads it, and damaged chunks are refused or
+read, never a crash (`scripts/fuzz.py`).
 
 The chunks of a dataset are listed by an index, and HDF5 has several. HDFor reads that of the older formats and, of the new one, those
 of the datasets with a fixed shape or able to grow up to a limit. One that can grow without limit, written in the new format

@@ -2,7 +2,8 @@
 """Write the reference HDF5 files of the tests, src/tests/files/*.h5, and that of the documentation, with h5py.
 
 Usage: build/judges/h5py-3.16/bin/python scripts/make_files.py [grow|ordered]   (the environment is made by
-       scripts/judge.py; grow: only chunks_grow.h5; layout5: only chunks_layout5.h5 (by h5py-3.16, HDF5 2.0); ordered: only ordered.h5; vlen: only vlen.h5 and vlen_superblock0.h5; types: only the files of phase 3; pytables: only
+       scripts/judge.py; grow: only chunks_grow.h5; layout5: only chunks_layout5.h5 (by h5py-3.16, HDF5 2.0); filters: only filters.h5
+       (by build/corpus_venvs/filters/bin/python, which has hdf5plugin); ordered: only ordered.h5; vlen: only vlen.h5 and vlen_superblock0.h5; types: only the files of phase 3; pytables: only
        pytables.h5, by build/judges/tables/bin/python, which has PyTables)
 
 One file for each bound of the file format (h5py's libver): superblocks 0, 2 and 3. All hold the same objects:
@@ -595,6 +596,80 @@ def ordered_file() -> None:
         fill_ordered(f)
 
 
+def filters_file() -> None:
+    """filters.h5: datasets through the filters HDFor reads besides deflate (szip, n-bit, scale-offset, LZF, zstd), each with
+    a twin under /expected holding the values h5py reads of it, uncompressed. By build/corpus_venvs/filters/bin/python
+    (h5py 3.16 with hdf5plugin, made by scripts/make_corpus.py)."""
+    import hdf5plugin
+
+    rng = np.random.default_rng(20261222)
+    path = FILES / "filters.h5"
+    smooth = (np.sin(np.arange(6000) / 50.0) * 1000).astype("<i4").reshape(60, 100)
+    noise = rng.integers(-2**31, 2**31 - 1, size=(60, 100), dtype="<i4")
+    reals = (np.round(np.cos(np.arange(6000) / 30.0) * 100) / 8 + 100).reshape(60, 100)  # eighths: they compress
+    with h5py.File(path, "w", libver=BOUNDS["superblock3"]) as f:
+        g = f.create_group("filtered")
+        f.create_group("expected")
+
+        def put(name, data, **options):
+            g.create_dataset(name, data=data, **options)
+
+        for kind in ("<u1", "<i2", ">i2", "<u2", "<i4", ">i4", "<i8", "<u8"):  # szip: each width, both orders
+            wide = np.dtype(kind).itemsize * 8
+            data = (smooth.astype("<i8") % (1 << min(wide - 1, 20))).astype(kind)
+            name = f"szip_{kind[0] == '>' and 'be' or 'le'}_{kind[1:]}"
+            put(name, data, chunks=(10, 50), compression="szip", compression_opts=("nn", 16))
+            put(name + "_ec", data, chunks=(10, 50), compression="szip", compression_opts=("ec", 8))
+        put("szip_scanline", smooth, chunks=(7, 30), compression="szip", compression_opts=("nn", 32))  # padded scanlines
+        put("szip_zeros", np.zeros((60, 100), "<i4"), chunks=(30, 100), compression="szip", compression_opts=("nn", 8))
+        put("szip_noise", noise, chunks=(20, 100), compression="szip", compression_opts=("nn", 32))
+        put("szip_reals", reals, chunks=(10, 100), compression="szip", compression_opts=("nn", 16))
+        put("szip_reals4", reals.astype("<f4"), chunks=(10, 100), compression="szip", compression_opts=("ec", 32))
+        for level in (1, 3, 9, 19):  # zstd
+            put(f"zstd_{level}", reals, chunks=(30, 100), **hdf5plugin.Zstd(clevel=level))
+        put("zstd_noise", noise, chunks=(60, 100), **hdf5plugin.Zstd(clevel=3))
+        put("zstd_zeros", np.zeros((60, 100), "<i8"), chunks=(60, 100), **hdf5plugin.Zstd(clevel=3))
+        big = np.tile(reals, (3, 1))[:170]  # 170 x 100 reals in one chunk: 136 kB, more than a block of 128 kB
+        put("zstd_large", big, chunks=big.shape, **hdf5plugin.Zstd(clevel=5))
+        put("zstd_noise_bytes", rng.integers(0, 255, size=(20, 1000), dtype="u1"), chunks=(20, 1000), **hdf5plugin.Zstd())
+        put("lzf", reals, chunks=(30, 100), compression="lzf")  # LZF
+        put("lzf_noise", noise, chunks=(30, 100), compression="lzf")  # does not shrink: stored without the filter
+        put("lzf_text", np.array([b"abcabcabc%d" % (i % 7) for i in range(500)]), chunks=(100,), compression="lzf")
+        for kind in ("<i1", "<u1", "<i2", ">i2", "<u2", "<i4", "<u4", "<i8", "<u8"):  # scale-offset, integers
+            data = (smooth.astype("<i8") // 7).astype(kind) if kind[1] != "u" else (np.abs(smooth) // 7).astype(kind)
+            put(f"scaleoffset_{kind[0] == '>' and 'be' or 'le'}_{kind[1:]}", data, chunks=(10, 50), scaleoffset=0)
+        put("scaleoffset_fixed_bits", np.abs(smooth).astype("<i4"), chunks=(10, 50), scaleoffset=12)
+        put("scaleoffset_fill", smooth, chunks=(10, 50), scaleoffset=0, fillvalue=-7)
+        put("scaleoffset_constant", np.full((60, 100), 5, "<i4"), chunks=(10, 50), scaleoffset=0)
+        d = g.create_dataset("scaleoffset_holes", shape=(60, 100), dtype="<i4", chunks=(10, 50), scaleoffset=0,
+                             fillvalue=-9)
+        d[10:30, 0:50] = smooth[10:30, 0:50]
+        for digits in (0, 1, 3):  # scale-offset, reals
+            put(f"scaleoffset_real8_{digits}", reals, chunks=(10, 50), scaleoffset=digits)
+            put(f"scaleoffset_real4_{digits}", reals.astype("<f4"), chunks=(10, 50), scaleoffset=digits)
+        for kind, precision, offset in (("<i2", 12, 0), ("<i2", 9, 3), (">i4", 20, 4), ("<u1", 5, 2), ("<i8", 40, 10)):
+            tid = h5py.h5t.py_create(np.dtype(kind)).copy()  # n-bit: an integer type of fewer bits than its width
+            tid.set_precision(precision)
+            tid.set_offset(offset)
+            low = -(1 << (precision - 1)) if kind[1] == "i" else 0
+            data = (low + (np.arange(6000, dtype="<i8") * 37) % (1 << precision)).astype(kind).reshape(60, 100)
+            dcpl = h5py.h5p.create(h5py.h5p.DATASET_CREATE)
+            dcpl.set_chunk((10, 50))
+            dcpl.set_filter(h5py.h5z.FILTER_NBIT, h5py.h5z.FLAG_OPTIONAL)
+            name = f"nbit_{kind[0] == '>' and 'be' or 'le'}_{kind[1:]}_{precision}_{offset}"
+            dsid = h5py.h5d.create(g.id, name.encode(), tid, h5py.h5s.create_simple((60, 100)), dcpl=dcpl)
+            dsid.write(h5py.h5s.ALL, h5py.h5s.ALL, data)
+        put("deflate_then_szip_shuffle", smooth, chunks=(10, 50), shuffle=True, compression="szip",
+            compression_opts=("nn", 16), fletcher32=True)  # with the filters HDFor had
+        put("scaleoffset_deflate", smooth, chunks=(10, 50), scaleoffset=0, compression="gzip")
+    # the twins from the file opened again: read just after the writes, the chunks would come from the library's cache, as
+    # they were before a lossy filter (scale-offset of reals)
+    with h5py.File(path, "r+") as f:
+        for name in f["filtered"]:
+            f["expected"].create_dataset(name, data=f["filtered"][name][()], compression="gzip", shuffle=True)
+    print(f"{path.name}: h5py {h5py.version.version}, HDF5 {h5py.version.hdf5_version}, {path.stat().st_size} bytes")
+
+
 def layout5_file() -> None:
     """chunks_layout5.h5: the datasets in chunks of the other files, by HDF5 2.0 at its own bound, whose filtered ones have
     a layout message of version 5 (the size of a filtered chunk in 8 bytes in the index)."""
@@ -642,5 +717,7 @@ if __name__ == "__main__":
         pytables_file()
     elif sys.argv[1:] == ["layout5"]:
         layout5_file()
+    elif sys.argv[1:] == ["filters"]:
+        filters_file()
     else:
         main()

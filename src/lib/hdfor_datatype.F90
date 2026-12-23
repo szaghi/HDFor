@@ -26,6 +26,9 @@ type :: element_type
    logical       :: is_known = .false. !< HDFor reads it.
    logical       :: is_big = .false.  !< The higher byte comes first.
    logical       :: is_unsigned = .false. !< An unsigned integer: written, the bits of a signed kind as they are; read, `U1P`...
+   integer(I8P)  :: first = 0_I8P         !< Of an integer: its first bit in use (bit offset).
+   integer(I8P)  :: used = 0_I8P          !< Of an integer: its bits in use (precision); 0, all of them. Read, the others are
+                                          !< left out, and the sign extended (n-bit, and types such as H5T_STD_I16LE of 12 bits).
    logical       :: is_variable = .false. !< Text of variable length: each element tells where its bytes are, in the global heap.
    integer(I4P)  :: encoding = 0_I4P      !< Of text: 0, ASCII; 1, UTF-8.
    logical       :: is_enum = .false.     !< An enumeration: read as the integers of its base, its names in the message.
@@ -72,11 +75,15 @@ contains
       element%name = 'integer'
       element%is_unsigned = .not.btest(bits, 3)
       if (element%is_unsigned) element%name = 'unsigned'
-      if (first == 0_I8P .and. used == 8_I8P * element%n) then
+      if (used >= 1_I8P .and. first + used <= 8_I8P * element%n) then
          select case(element%n)
          case(1_I8P, 2_I8P, 4_I8P, 8_I8P) ! I1P to I8P; unsigned, U1P to U8P: read into the next wider kind (#4 D6)
             element%name = merge('U', 'I', element%is_unsigned)//achar(48 + int(element%n, I4P))//'P'
             element%is_known = .true.
+            if (first > 0_I8P .or. used < 8_I8P * element%n) then ! fewer bits in use than the width
+               element%first = first
+               element%used = used
+            endif
          endselect
       endif
    case(1_I4P)

@@ -69,11 +69,12 @@ contains
    call f%read('/plain/early', k, error)
    call check(.not.error%failed() .and. all(reshape(k, [70]) == k_of([(g, g=0, 69)])), &
               filename//' storage allocated at once '//trim(error%message))
-   call f%read('/refused/lzf', k, error)
-   call check(error%code == HDF5_ERROR_UNSUPPORTED .and. index(error%message, 'LZF') > 0, 'a filter: '//trim(error%message))
+   call f%read('/refused/lzf', k, error) ! read since szaghi/HDFor#4 4.3 (hdfor_test_filters has the rest)
+   call check(.not.error%failed() .and. all(reshape(k, [70]) == k_of([(g, g=0, 69)])), &
+              filename//' LZF '//trim(error%message))
    call f%read('/refused/scaleoffset', k, error)
-   call check(error%code == HDF5_ERROR_UNSUPPORTED .and. index(error%message, 'scaleoffset') > 0, &
-              'another filter: '//trim(error%message))
+   call check(.not.error%failed() .and. all(reshape(k, [70]) == k_of([(g, g=0, 69)])), &
+              filename//' scale-offset '//trim(error%message))
    if (is_new) then
       call f%read('/refused/grows_one_way', k, error) ! read since szaghi/HDFor#4 2.3 (hdfor_test_grow has the rest)
       call check(.not.error%failed() .and. all(reshape(k, [70]) == k_of([(g, g=0, 69)])), &

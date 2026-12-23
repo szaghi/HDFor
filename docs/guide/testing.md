@@ -107,7 +107,7 @@ enumerations, and the files of the ecosystem's own conventions:
 ```bash
 python3 scripts/make_corpus.py --check       # make the files again: the same bytes as scripts/corpus.json
 python3 scripts/make_corpus.py               # into build/corpus, the manifest written anew
-build/judges/h5py-3.16/bin/python scripts/compare_h5py.py build/corpus
+build/corpus_venvs/filters/bin/python scripts/compare_h5py.py build/corpus   # h5py with hdf5plugin
 ```
 
 | Writer | Versions | Files |
@@ -135,10 +135,11 @@ the script does not compare; and those HDFor refuses, by name.
 | `pytables/pytables.h5` | 3 | 2 | — |
 | `pytables/pytables_blosc.h5` | 1 | 1 | 3: the filter 32001 (Blosc) |
 | `vtk/image.vtkhdf`, `unstructured.vtkhdf` | 1, 9 | 0, 1 | — |
-| `filters/filters.h5` | 0 | 0 | 8: LZF, szip, scale-offset (2), n-bit, zstd, Blosc, bitshuffle |
+| `filters/filters.h5` | 6 | 0 | 2: Blosc, bitshuffle |
 | `jld2/jld2.jld2` | 4 | 1 | — |
 
-In all, 90 datasets equal, 26 read and not compared, 11 refused, none read otherwise than h5py reads it. The corpus
+In all, 96 datasets equal, 26 read and not compared, 5 refused (the filters of plugins other than LZF and zstd), none read
+otherwise than h5py reads it. The corpus
 found that HDF5 2.0, with `libver='latest'`, writes the layout of a filtered dataset in chunks in a version 5 of its
 message (the size of a chunk in 8 bytes in the index), and compounds and enumerations in a version 5 of the datatype:
 HDFor reads both (`chunks_layout5.h5`, `hdfor_test_chunks`).

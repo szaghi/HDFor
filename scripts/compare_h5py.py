@@ -23,6 +23,11 @@ from pathlib import Path
 import h5py
 import numpy as np
 
+try:  # the filters of the plugins (zstd, Blosc...), for h5py to read what HDFor is compared with
+    import hdf5plugin  # noqa: F401
+except ImportError:
+    pass
+
 ROOT = Path(__file__).resolve().parent.parent
 SECONDS = 600
 LARGEST = 4 << 30  # bytes of a dataset: above it h5py would fill the memory with the zeros of a sparse file

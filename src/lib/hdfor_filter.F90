@@ -7,7 +7,11 @@ module hdfor_filter
 use hdfor_bytes, only : byte_cursor, byte_writer, to_i1p
 use hdfor_checksum, only : fletcher32
 use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_CHECKSUM, HDF5_ERROR_FORMAT, HDF5_ERROR_UNSUPPORTED
+use hdfor_filter_bits, only : nbit_decode, scaleoffset_decode
+use hdfor_lzf, only : lzf_decompress
+use hdfor_szip, only : szip_decompress
 use hdfor_zlib, only : zlib_compress, zlib_decompress
+use hdfor_zstd, only : zstd_decompress
 use penf, only : I1P, I4P, I8P
 implicit none
 private
@@ -20,6 +24,13 @@ public :: undo_filters
 integer(I4P), parameter :: DEFLATE     = 1_I4P  !< Number of the filter that compresses.
 integer(I4P), parameter :: SHUFFLE     = 2_I4P  !< Number of the filter that gathers the bytes of the same weight.
 integer(I4P), parameter :: FLETCHER    = 3_I4P  !< Number of the filter that adds a checksum.
+integer(I4P), parameter :: SZIP        = 4_I4P  !< szip: Adaptive Entropy Coding (read).
+integer(I4P), parameter :: NBIT        = 5_I4P  !< n-bit: the bits of the precision of each element.
+integer(I4P), parameter :: SCALEOFFSET = 6_I4P  !< Scale-offset: each element less the least, in as few bits as they need.
+integer(I4P), parameter :: LZF         = 32000_I4P !< LZF, of h5py and PyTables (read).
+integer(I4P), parameter :: ZSTD        = 32015_I4P !< Zstandard, of hdf5plugin (read).
+integer(I4P), parameter :: PARAMS_MAX  = 24_I4P !< Parameters kept of a filter: those of scale-offset (20) and of n-bit for
+                                                !< an atomic datatype (8) fit.
 integer(I4P), parameter :: FILTERS_MAX = 32_I4P !< Most filters of a chunk: the bits of a mask.
 integer(I8P), parameter :: RATIO_MAX   = 1040_I8P !< Most bytes that a byte of a deflate stream can stand for (1032), and some.
 
@@ -28,6 +39,8 @@ type :: filter_pipeline
    integer(I4P) :: n = 0_I4P                   !< How many.
    integer(I4P) :: id(FILTERS_MAX) = 0_I4P     !< Their numbers, in the order of writing.
    integer(I8P) :: value(FILTERS_MAX) = 0_I8P  !< The first parameter of each.
+   integer(I4P) :: n_params(FILTERS_MAX) = 0_I4P !< Parameters of each.
+   integer(I8P) :: params(PARAMS_MAX, FILTERS_MAX) = 0_I8P !< Them: the first PARAMS_MAX.
    integer(I8P) :: needed = 0_I8P              !< Those no chunk may go without, by bits.
 endtype filter_pipeline
 contains
@@ -41,6 +54,7 @@ contains
    integer(I8P)                         :: name    !< Bytes of its name.
    integer(I8P)                         :: values  !< Its parameters.
    integer(I4P)                         :: i       !< Counter.
+   integer(I8P)                         :: k       !< Counter.
 
    version = c%get(1)
    filters%n = int(c%get(1), I4P)
@@ -56,10 +70,16 @@ contains
       if (version == 1_I8P) name = (name + 7_I8P) / 8_I8P * 8_I8P
       call c%skip(name)
       filters%id(i) = int(id, I4P)
-      if (values > 0_I8P) then
-         filters%value(i) = c%get(4)
-         call c%skip(4_I8P * (values - 1_I8P))
-      endif
+      filters%n_params(i) = int(min(values, 1000000_I8P), I4P)
+      do k = 1_I8P, values
+         if (c%short) exit
+         if (k <= int(PARAMS_MAX, I8P)) then
+            filters%params(k,i) = c%get(4)
+         else
+            call c%skip(4_I8P)
+         endif
+      enddo
+      filters%value(i) = filters%params(1,i)
       if (version == 1_I8P .and. mod(values, 2_I8P) == 1_I8P) call c%skip(4_I8P)
    enddo
    if (c%short) then
@@ -67,8 +87,15 @@ contains
       return
    endif
    do i = 1_I4P, filters%n
-      if (all(filters%id(i) /= [DEFLATE, SHUFFLE, FLETCHER])) then
+      if (all(filters%id(i) /= [DEFLATE, SHUFFLE, FLETCHER, SZIP, NBIT, SCALEOFFSET, LZF, ZSTD])) then
          call error%set(HDF5_ERROR_UNSUPPORTED, 'a dataset with the filter '//name_of(filters%id(i)), c%address)
+      elseif (filters%id(i) == NBIT .and. filters%n_params(i) > 0_I4P .and. &
+              (filters%n_params(i) /= 8_I4P .or. filters%params(min(4_I4P, PARAMS_MAX),i) /= 1_I8P) .and. &
+              filters%params(min(2_I4P, PARAMS_MAX),i) == 0_I8P) then
+         call error%set(HDF5_ERROR_UNSUPPORTED, 'a dataset with the filter nbit of a datatype not atomic', c%address)
+      elseif (filters%id(i) == SCALEOFFSET .and. (filters%n_params(i) /= 20_I4P .or. filters%params(1,i) == 1_I8P)) then
+         call error%set(HDF5_ERROR_UNSUPPORTED, 'a dataset with the filter scaleoffset not as the library writes it', &
+                        c%address)
       endif
    enddo
    endsubroutine decode_filters
@@ -87,6 +114,14 @@ contains
       name = 'scaleoffset'
    case(32000_I4P)
       name = 'LZF'
+   case(32001_I4P)
+      name = 'Blosc'
+   case(32004_I4P)
+      name = 'LZ4'
+   case(32008_I4P)
+      name = 'bitshuffle'
+   case(32015_I4P)
+      name = 'zstd'
    case default
       name = 'of number '//text_of(int(id, I8P))
    endselect
@@ -161,6 +196,53 @@ contains
          allocate(other(n))
          call gather(bytes, n, filters%value(i), other, .false.)
          call move_alloc(from=other, to=bytes)
+      case(LZF)
+         allocate(other(wanted + 4_I8P * filters%n)) ! as deflate: a checksum may have been added before
+         call lzf_decompress(bytes(1:n), other, m, is_right)
+         if (.not.is_right) then
+            call error%set(HDF5_ERROR_FORMAT, 'damaged file: a chunk cannot be decompressed (LZF)', position)
+            return
+         endif
+         call move_alloc(from=other, to=bytes)
+         n = m
+      case(ZSTD)
+         allocate(other(wanted + 4_I8P * filters%n))
+         call zstd_decompress(bytes(1:n), other, m, is_right)
+         if (.not.is_right) then
+            call error%set(HDF5_ERROR_FORMAT, 'damaged file: a chunk cannot be decompressed (zstd)', position)
+            return
+         endif
+         call move_alloc(from=other, to=bytes)
+         n = m
+      case(SZIP)
+         call szip_decompress(filters%params(:,i), filters%n_params(i), bytes(1:n), wanted + 4_I8P * filters%n, other, m, &
+                              is_right)
+         if (is_right) is_right = m <= wanted + 4_I8P * filters%n
+         if (.not.is_right) then
+            call error%set(HDF5_ERROR_FORMAT, 'damaged file: a chunk cannot be decompressed (szip)', position)
+            return
+         endif
+         call move_alloc(from=other, to=bytes)
+         n = m
+      case(NBIT)
+         call nbit_decode(filters%params(:,i), filters%n_params(i), bytes(1:n), wanted + 4_I8P * filters%n, other, m, is_right)
+         if (is_right) is_right = m <= wanted + 4_I8P * filters%n
+         if (.not.is_right) then
+            call error%set(HDF5_ERROR_FORMAT, 'damaged file: a chunk cannot be unpacked (nbit)', position)
+            return
+         endif
+         call move_alloc(from=other, to=bytes)
+         n = m
+      case(SCALEOFFSET)
+         call scaleoffset_decode(filters%params(:,i), filters%n_params(i), bytes(1:n), wanted + 4_I8P * filters%n, other, m, &
+                                 is_right)
+         if (is_right) is_right = m <= wanted + 4_I8P * filters%n
+         if (.not.is_right) then
+            call error%set(HDF5_ERROR_FORMAT, 'damaged file: a chunk cannot be unpacked (scaleoffset)', position)
+            return
+         endif
+         call move_alloc(from=other, to=bytes)
+         n = m
       endselect
    enddo
    if (n /= wanted) call error%set(HDF5_ERROR_FORMAT, 'damaged file: a chunk of '//text_of(n)//' bytes, not '// &

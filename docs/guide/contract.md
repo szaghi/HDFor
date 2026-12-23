@@ -65,7 +65,7 @@ A group of at most 8 links is written with the links in its header; a larger one
 | `dataspace 1 scalar`, `dataspace 1 simple` | IV.A.2.b | yes, up to rank 7 | no |
 | `dataspace 2 scalar`, `dataspace 2 simple` | IV.A.2.b | yes, up to rank 7 | yes, with the dimensions it can grow to for a dataset that grows |
 | `dataspace 2 null` | IV.A.2.b | as a dataset without elements | no |
-| `datatype 1 integer`, `datatype 2 integer`, `datatype 3 integer` | IV.A.2.d | signed and unsigned, of 1, 2, 4 and 8 bytes, either byte order | version 1, little-endian; unsigned with `unsigned=.true.` |
+| `datatype 1 integer`, `datatype 2 integer`, `datatype 3 integer` | IV.A.2.d | signed and unsigned, of 1, 2, 4 and 8 bytes, either byte order; fewer bits in use than the width (a precision and a bit offset, as n-bit needs): those bits, the sign extended | version 1, little-endian; unsigned with `unsigned=.true.` |
 | `datatype 1 real`, `datatype 2 real`, `datatype 3 real` | IV.A.2.d | IEEE, of 2, 4, 8 and 16 bytes, either byte order | version 1, little-endian; of 16 bytes with `-DPENF_R16P` |
 | `datatype 1 text`, `datatype 2 text`, `datatype 3 text` | IV.A.2.d | fixed length, any padding | version 1, padded with blanks, ASCII or UTF-8 |
 | `datatype 1 compound`, `datatype 2 compound`, `datatype 3 compound`, `datatype 4 compound`, `datatype 5 compound` | IV.A.2.d | by member, `member=`, nested by path; a complex number as h5py writes it (two reals `r` and `i`) | version 3: tables (`hdf5_table`), complex numbers |
@@ -117,7 +117,8 @@ A dataset whose storage was never allocated reads as its fill value, or as zeros
 | `filters 1` | IV.A.2.l | yes | no |
 | `filters 2` | IV.A.2.l | yes | yes |
 | `filter shuffle`, `filter deflate`, `filter fletcher32` | IV.A.2.l | yes | yes, on request |
-| `filter szip`, `filter nbit`, `filter scaleoffset`, `filter 32000` (LZF), and any other | IV.A.2.l | refused, by name or number | no |
+| `filter szip`, `filter nbit`, `filter scaleoffset`, `filter 32000` (LZF), `filter 32015` (zstd) | IV.A.2.l | yes: szip as libaec decodes it; n-bit of an atomic datatype; scale-offset of integers and of reals by decimal digits, as the library writes them | no |
+| `filter 32001` (Blosc), `filter 32008` (bitshuffle), and any other | IV.A.2.l | refused, by name or number | no |
 
 ## Limits
 
