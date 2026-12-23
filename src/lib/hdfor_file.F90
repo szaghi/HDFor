@@ -7,6 +7,7 @@ module hdfor_file
 use hdfor_context, only : hdf5_context
 use hdfor_chunk, only : chunk_list, list_chunks, read_chunk
 use hdfor_dataset, only : attribute_messages, attribute_names, attribute_source, data_source, dataset_source, source_bytes, &
+                          IN_MEMORY, &
                           flatten_source, &
                           source_values_I1P, source_values_I2P, source_values_I4P, source_values_I8P, &
                           source_values_R4P, source_values_R8P, box_values_I1P, box_values_I2P, box_values_I4P, &
@@ -20,9 +21,10 @@ use hdfor_reference, only : decode_selection, encode_selection, hdf5_region
 use hdfor_types, only : element_members, enumeration_of, reference_kind, sequence_base
 use hdfor_error, only : conclude, hdf5_error, text_of, HDF5_ERROR_ARGUMENT, HDF5_ERROR_KIND, HDF5_ERROR_MEMORY, &
                         HDF5_ERROR_EXISTS, HDF5_ERROR_FORMAT, HDF5_ERROR_NOT_FOUND, &
-                        HDF5_ERROR_RANK, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE, HDF5_ERROR_UNSUPPORTED, HDF5_OK
+                        HDF5_ERROR_RANK, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE, HDF5_ERROR_UNSUPPORTED, HDF5_OK, &
+                        HDF5_ERROR_IO, HDF5_ERROR_OPEN
 use hdfor_bytes, only : byte_cursor, byte_writer, is_host_little, UNDEFINED_ADDRESS
-use hdfor_group, only : group_link, group_links, is_group, link_info, link_names, resolve, LINK_HARD, LINK_SOFT
+use hdfor_group, only : group_link, group_links, is_group, link_info, link_names, resolve, LINK_EXTERNAL, LINK_HARD, LINK_SOFT
 use hdfor_header, only : object_header, read_header, MESSAGE_ATTRIBUTE, MESSAGE_ATTRIBUTE_INFO, MESSAGE_CONTINUATION, &
                          MESSAGE_DATATYPE, MESSAGE_GROUP_INFO, MESSAGE_LAYOUT, &
                          MESSAGE_LINK, MESSAGE_LINK_INFO, MESSAGE_SYMBOL_TABLE
@@ -39,6 +41,7 @@ implicit none
 private
 public :: hdf5_dataset
 public :: hdf5_file
+public :: assemble_source
 public :: HDF5_UNLIMITED
 
 integer(I8P), parameter :: HDF5_UNLIMITED = -1_I8P !< In `max_dims`, a dimension without limit.
@@ -75,6 +78,8 @@ type :: hdf5_file
    type(hdf5_context) :: saved          !< The context of a file being changed, while the image is read in its place.
    logical            :: is_imaged = .false. !< The context is the image of the file being written.
    type(hdf5_writer)  :: writer         !< The file being written.
+   character(:), allocatable :: filename !< Its name, as given: other files that it names (external data, sources of
+                                         !< virtual datasets) are looked for in its directory too.
    contains
       procedure, pass(self) :: abandon !< Give up a file being written: it is not finished, and close fails on every rank.
       procedure, pass(self) :: attribute_names => file_attribute_names !< Return the names of the attributes of an object.
@@ -972,6 +977,7 @@ contains
          return
       endselect
    endif
+   self%filename = filename
    if (present(store)) then
       allocate(self%context%store, source=store)
    else
@@ -1039,6 +1045,7 @@ contains
    else
       allocate(stream_store :: self%writer%store)
    endif
+   self%filename = filename
    call self%writer%store%create(filename, failure)
    call self%writer%start
    if (present(track_order)) self%writer%nodes(1)%is_ordered = track_order
@@ -1176,12 +1183,19 @@ contains
    type(hdf5_error),   intent(out), optional :: error   !< The error.
    type(hdf5_dataset)                        :: d       !< Its handle.
    type(object_header), target               :: header  !< Header of the dataset.
+   character(:), allocatable                 :: outside_file, outside_path !< Where an external link leads.
    type(hdf5_error)                          :: failure !< The error, local var.
 
    d%path = trim(path)
    if (self%state == READING) then
-      call self%locate(path, header, failure)
-      if (.not.failure%failed()) call dataset_source(self%context, header, d%source, failure)
+      call self%locate(path, header, failure, outside_file, outside_path)
+      if (allocated(outside_file) .and. .not.failure%failed()) then ! through an external link: read there, whole
+         call outside_source(self, outside_file, outside_path, d%source, failure)
+      else
+         if (.not.failure%failed()) call dataset_source(self%context, header, d%source, failure)
+         if (.not.failure%failed() .and. (allocated(d%source%virtual) .or. allocated(d%source%external_names))) &
+            call assemble(self, d%source, failure) ! the data of other files, or of other datasets, made in memory
+      endif
       if (failure%failed()) then
          if (index(failure%message, trim(path)) == 0) failure%message = trim(failure%message)//' ('//trim(path)//')'
       elseif (d%source%shape%is_null) then
@@ -1482,6 +1496,8 @@ contains
    end_ = self%writer%n
    call read_header(self%context, self%writer%nodes(i)%address, header, failure)
    if (.not.failure%failed()) call dataset_source(self%context, header, source, failure)
+   if (.not.failure%failed() .and. (allocated(source%virtual) .or. allocated(source%external_names))) &
+      call failure%set(HDF5_ERROR_UNSUPPORTED, 'a virtual dataset, or one in other files, is read but not kept: it is not changed')
    if (.not.failure%failed()) call attribute_messages(self%context, header, attributes, names, failure)
    if (.not.failure%failed()) call keep_messages
    if (.not.failure%failed()) call check_attributes
@@ -1748,6 +1764,8 @@ contains
    integer(I4P)                       :: m, r       !< Counter, rank.
 
    call dataset_source(source%context, header, data, error)
+   if (.not.error%failed() .and. (allocated(data%virtual) .or. allocated(data%external_names))) &
+      call error%set(HDF5_ERROR_UNSUPPORTED, 'a virtual dataset, or one in other files, is read but not copied: '//trim(path))
    if (.not.error%failed()) call attribute_messages(source%context, header, attributes, names, error)
    if (.not.error%failed()) call keep_messages(header, path, messages, error)
    if (.not.error%failed()) call check_linked_attributes(attributes, path, error)
@@ -1909,26 +1927,30 @@ contains
    enddo
    endsubroutine check_linked_attributes
 
-   subroutine link(self, path, target, error)
+   subroutine link(self, path, target, error, file)
    !< Add a soft link: `path` stands for `target`, which need not lead anywhere yet; the groups above `path` are made. A relative
-   !< target is taken from the group of the link.
+   !< target is taken from the group of the link. With `file`, an external link: `target` is a path of that file (found as the
+   !< library finds it: from the current directory, else from the directory of this file).
    class(hdf5_file), intent(inout)         :: self    !< The file.
    character(*),     intent(in)            :: path    !< Path of the link.
    character(*),     intent(in)            :: target  !< The path it stands for.
    type(hdf5_error), intent(out), optional :: error   !< The error.
+   character(*),     intent(in),  optional :: file    !< The file of an external link.
    type(hdf5_error)                        :: failure !< The error, local var.
 
    call check_writing(self, failure, path)
-   if (.not.failure%failed()) call self%writer%add_link(path, target, failure)
+   if (.not.failure%failed()) call self%writer%add_link(path, target, failure, file)
    call conclude(failure, error)
    endsubroutine link
 
-   subroutine link_target(self, path, target, error)
-   !< Return the path a soft link stands for, as it is written: the link itself, not what it leads to.
+   subroutine link_target(self, path, target, error, file)
+   !< Return the path a soft link stands for, as it is written: the link itself, not what it leads to; of an external link, the
+   !< path in its file, and the file (`file`; blank for a soft link).
    class(hdf5_file),          intent(inout)         :: self     !< The file.
    character(*),              intent(in)            :: path     !< Path of the link.
    character(:), allocatable, intent(out)           :: target   !< The path it stands for; blank if there is none.
    type(hdf5_error),          intent(out), optional :: error    !< The error.
+   character(:), allocatable, intent(out), optional :: file     !< The file of an external link, blank for a soft link.
    type(object_header), target                      :: header   !< Header of its group.
    type(group_link), allocatable                    :: links(:) !< The links of the group.
    type(hdf5_error)                                 :: failure  !< The error, local var.
@@ -1936,6 +1958,7 @@ contains
    integer(I4P)                                     :: j        !< Counter.
 
    target = ''
+   if (present(file)) file = ''
    last = index(trim(path), '/', back=.true.)
    if (last == 0) then
       call self%locate('/', header, failure)
@@ -1954,8 +1977,11 @@ contains
          call failure%set(HDF5_ERROR_NOT_FOUND, 'no link '//trim(path))
       elseif (links(j)%kind == LINK_SOFT) then
          target = links(j)%path
+      elseif (links(j)%kind == LINK_EXTERNAL) then
+         target = links(j)%path
+         if (present(file)) file = links(j)%file
       else
-         call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//' is not a soft link')
+         call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//' is not a soft link, nor an external one')
       endif
    endif
    call conclude(failure, error)
@@ -2199,12 +2225,15 @@ contains
    self%is_imaged = .false.
    endsubroutine drop_image
 
-   subroutine locate(self, path, header, error)
-   !< Find an object and read its header.
+   subroutine locate(self, path, header, error, outside_file, outside_path)
+   !< Find an object and read its header. Through an external link: if `outside_file` is asked, where the object is (and no
+   !< header), else an error.
    class(hdf5_file),    intent(inout) :: self    !< The file.
    character(*),        intent(in)    :: path    !< Path of the object.
    type(object_header), intent(out)   :: header  !< Its header.
    type(hdf5_error),    intent(inout) :: error   !< The error.
+   character(:), allocatable, intent(out), optional :: outside_file !< The file an external link leads to.
+   character(:), allocatable, intent(out), optional :: outside_path !< The path there.
    integer(I8P)                       :: address !< Address of the header.
 
    if (self%state == WRITING) then ! what was written so far is read in the image of the file
@@ -2213,7 +2242,12 @@ contains
       call error%set(HDF5_ERROR_STATE, 'the file is not open to be read')
    endif
    if (error%failed()) return
-   call resolve(self%context, path, address, error)
+   if (present(outside_file) .and. present(outside_path)) then
+      call resolve(self%context, path, address, error, outside_file, outside_path)
+      if (allocated(outside_file)) return
+   else
+      call resolve(self%context, path, address, error)
+   endif
    if (error%failed()) return
    call read_header(self%context, address, header, error)
    endsubroutine locate
@@ -2235,15 +2269,20 @@ contains
    logical,           intent(in), optional :: parts     !< A complex number is read as two reals.
    type(object_header), target             :: header    !< Header of the object.
    character(:), allocatable               :: what      !< Name of the data in a message.
+   character(:), allocatable               :: outside_file, outside_path !< Where an external link leads.
    integer(I4P)                            :: i         !< Counter.
 
    what = trim(path)
    if (present(attribute)) what = 'the attribute '//trim(attribute)//' of '//what
-   call self%locate(path, header, error)
-   if (present(attribute)) then
+   call self%locate(path, header, error, outside_file, outside_path)
+   if (allocated(outside_file) .and. .not.error%failed()) then ! through an external link: read there, whole
+      call outside_source(self, outside_file, outside_path, source, error, attribute)
+   elseif (present(attribute)) then
       call attribute_source(self%context, header, attribute, source, error)
    elseif (.not.error%failed()) then
       call dataset_source(self%context, header, source, error)
+      if (.not.error%failed() .and. (allocated(source%virtual) .or. allocated(source%external_names))) &
+         call assemble(self, source, error) ! the data of other files, or of other datasets, made in memory
    endif
    if (error%failed()) then
       if (index(error%message, trim(path)) == 0) error%message = trim(error%message)//' ('//what//')'
@@ -3092,6 +3131,7 @@ contains
 #include "hdfor_file_sequences.INC"
 #include "hdfor_file_references.INC"
 #include "hdfor_file_scales.INC"
+#include "hdfor_file_virtual.INC"
 #define KIND_NAME "R8P"
 #define VARTYPE real(R8P)
 #define BOX_VALUES box_values_R8P

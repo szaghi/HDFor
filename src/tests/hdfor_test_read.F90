@@ -132,6 +132,8 @@ contains
    real(R4P)                      :: h(3)      !< Reals, kind R4P.
    character(16)                  :: what      !< What a dataset is.
    character(:), allocatable      :: words     !< A text of variable length.
+   integer(I4P), allocatable      :: virtual(:), target_(:) !< A virtual dataset, its source.
+   type(hdf5_error)               :: e2        !< Another error.
 
    s = 5._R4P
    call f%read('/kinds/le/R8P_3', s, error)
@@ -164,10 +166,12 @@ contains
    call check(.not.error%failed() .and. b(1) .and. .not.b(2), 'booleans read as logicals (3.1) '//trim(error%message))
    what = f%kind_of('/outside/compound', error)
    call check(what == 'compound' .and. .not.error%failed(), 'what HDFor does not read has a name')
-   if (f%has('/outside/virtual')) then
-      call f%read('/outside/virtual', k, error)
-      call check(error%code == HDF5_ERROR_UNSUPPORTED .and. index(error%message, 'virtual') > 0, &
-                 'a virtual dataset: '//trim(error%message))
+   if (f%has('/outside/virtual')) then ! read since szaghi/HDFor#4 4.4 (hdfor_test_virtual has the rest)
+      call f%read_allocatable('/outside/virtual', virtual, error)
+      call f%read_allocatable('/groups/target', target_, e2)
+      call check(.not.error%failed() .and. allocated(virtual) .and. allocated(target_), 'a virtual dataset read: '// &
+                 trim(error%message))
+      if (allocated(virtual) .and. allocated(target_)) call check(all(virtual == target_), 'a virtual dataset, its values')
    endif
    endsubroutine test_errors
 

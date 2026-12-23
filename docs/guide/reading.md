@@ -186,6 +186,22 @@ A path goes through soft links as through groups. `link_target` returns the path
 call f%link_target('/latest/pressure', target, error)   ! '/steps/step_200/pressure'
 ```
 
+## Data kept elsewhere
+
+What other files hold is read as if this file held it:
+
+- an **external link** leads to an object of another file: a path through it is followed, and the dataset or attribute read
+  whole from that file; `link_target(path, target, error, file)` tells where it leads;
+- the data of a dataset may be in **other files**, raw, one after the other (`external=` of h5py, `H5Pset_external`): they
+  are read from there;
+- a **virtual dataset** is made of parts of other datasets, of this file or of others: its mappings are done in memory, and
+  what no mapping covers is its fill value.
+
+Another file is looked for as the library looks for it: as it is named, from the current directory; else in the directory of
+this file. One not found is an error (`HDF5_ERROR_OPEN`) for what needs it, and the rest of the file is read. A virtual
+dataset, or one in other files, is made whole in memory, up to 2 GB, also to read a box of it; a mapping without limit (a
+dataset that grows) is refused. `hdfor_test_virtual` reads them all as h5py reads them (`src/tests/files/virtual.h5`).
+
 ## Attributes
 
 An attribute is read like a dataset, with its name in `attribute` and the path of the object that holds it. `has`, `kind_of` and

@@ -230,6 +230,12 @@ anywhere yet; the groups above the name are made. Every reader follows it, HDFor
 call f%link('/latest/pressure', '/steps/step_200/pressure', error)
 ```
 
+With `file`, the link is external: it leads to a path of another file, which every reader follows, HDFor too:
+
+```fortran
+call f%link('/mesh', '/grid', error, file='mesh.h5')
+```
+
 ## Copies
 
 `copy` copies a dataset in the same file: a dataset of its own, its data copied (compressed chunks as they are), its

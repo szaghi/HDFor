@@ -36,8 +36,8 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | `extend(d, dims, error)` | writing | makes a dataset that grows larger, or smaller (the slices past the end dropped), along its last dimension ([Datasets that grow](/guide/writing#datasets-that-grow)) |
 | `delete(path, error, attribute)` | writing | deletes an attribute of an object, of a file written or changed |
 | `copy(path, to, error, from)` | writing | copies a dataset, its data and attributes, in the same file; with `from`, another file open to be read, a dataset or a group with all it holds ([Copies](/guide/writing#copies)) |
-| `link(path, target, error)` | writing | makes a soft link: `path` stands for `target` ([Links](/guide/writing#links)) |
-| `link_target(path, target, error)` | reading, writing | the path a soft link stands for |
+| `link(path, target, error, file)` | writing | makes a soft link: `path` stands for `target`; with `file`, an external link, to `target` of that file ([Links](/guide/writing#links)) |
+| `link_target(path, target, error, file)` | reading, writing | the path a soft link stands for; of an external link, the path and its `file` |
 | `read(d, x, error, start, count, stride, convert)` | reading | reads a box of a dataset through its handle `d` ([Parts of a dataset](/guide/reading#parts-of-a-dataset)) |
 | `read(path, x, attribute, error, convert)` | reading, writing | reads into a variable of the same shape, of the same kind or one that holds it; another with `convert=.true.` ([Kinds](/guide/reading#kinds)) |
 | `read_allocatable(path, x, attribute, error, convert)` | reading, writing | reads into an allocatable variable |

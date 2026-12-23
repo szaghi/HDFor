@@ -39,6 +39,8 @@ def datasets(group: h5py.Group, path: str = "") -> dict[str, h5py.Dataset]:
     """Return the datasets of a group and of those below it, by path, links that lead nowhere left out."""
     out: dict[str, h5py.Dataset] = {}
     for name in group:
+        if isinstance(group.get(name, getlink=True), h5py.ExternalLink):
+            continue  # the object of another file: compared with that file
         try:
             obj = group[name]
         except (KeyError, RuntimeError):

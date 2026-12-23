@@ -13,6 +13,7 @@ use hdfor_dataset, only : attribute_names, attribute_source, data_source, datase
                           source_values_I1P, source_values_I2P, source_values_I4P, &
                           source_values_I8P, source_values_R4P, source_values_R8P
 use hdfor_error, only : hdf5_error
+use hdfor_file, only : assemble_source
 use hdfor_group, only : is_group, link_names, resolve
 use hdfor_header, only : object_header, read_header
 use hdfor_store, only : stream_store
@@ -23,12 +24,14 @@ type(hdf5_context) :: context  !< The file.
 type(stream_store) :: output   !< The bytes of the datasets.
 type(hdf5_error)   :: error    !< The error.
 character(1024)    :: argument !< An argument.
+character(:), allocatable :: filename !< The file.
 integer(I8P)       :: done = 0_I8P !< Bytes written.
 logical            :: with_attributes !< Read the attributes too.
 integer(I8P), allocatable :: visited(:) !< Addresses of the groups visited.
 
 allocate(stream_store :: context%store)
 call get_command_argument(1, argument)
+filename = trim(argument)
 call context%store%open(trim(argument), error)
 if (.not.error%failed()) call read_superblock(context, error)
 call get_command_argument(2, argument)
@@ -80,6 +83,7 @@ contains
          endif
          if (with_attributes) call read_attributes(header, below)
          call dataset_source(context, header, source, failure)
+         if (.not.failure%failed()) call assemble_source(context, filename, source, failure) ! virtual, other files
       endif
       if (.not.failure%failed()) call copy(source, failure)
       if (failure%failed()) then

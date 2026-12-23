@@ -302,7 +302,7 @@ HDFor has none.
 | `h5lcreate_soft_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5lcreate_hard_f` | `f%link(path, target, hard=.true.)` | step 6.1 | hard links wait for an order of the headers by dependency (a group may be written before what it links to) |
 | `h5lcreate_hard_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5lcreate_external_f` | `f%link(path, target, file=name)` | step 4.4 |  |
+| `h5lcreate_external_f` | `f%link(path, target, error, file)` | today | an external link; HDFor follows them when it reads ([Data kept elsewhere](/guide/reading#data-kept-elsewhere)) |
 | `h5ldelete_by_idx_f` | `f%delete(path)` | step 6.1 |  |
 | `h5ldelete_by_idx_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5lexists_f` | `f%has(path)` | today |  |

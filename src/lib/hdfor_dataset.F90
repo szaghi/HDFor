@@ -19,7 +19,8 @@ use hdfor_group, only : hash_of_name, sort_names
 use hdfor_header, only : object_header, read_header, MESSAGE_ATTRIBUTE, MESSAGE_ATTRIBUTE_INFO, MESSAGE_DATASPACE, &
                          MESSAGE_DATATYPE, MESSAGE_EXTERNAL, MESSAGE_FILL, MESSAGE_FILL_OLD, MESSAGE_FILTERS, &
                          MESSAGE_LAYOUT
-use hdfor_heap, only : fractal_heap, heap_object, open_heap
+use hdfor_global_heap, only : global_heap, heap_bytes
+use hdfor_heap, only : fractal_heap, heap_object, open_heap, open_names
 use hdfor_selection, only : data_box, BOX_RANK_MAX
 use hdfor_types, only : decode_element, flatten
 use, intrinsic :: ieee_arithmetic, only : ieee_is_finite, ieee_is_nan, ieee_positive_inf, ieee_quiet_nan, ieee_value
@@ -36,6 +37,7 @@ public :: attribute_messages
 public :: attribute_names
 public :: data_source
 public :: CHUNKED
+public :: IN_MEMORY
 public :: dataset_source
 public :: flatten_source
 public :: source_bytes
@@ -44,6 +46,7 @@ public :: source_values_I1P, source_values_I2P, source_values_I4P, source_values
 integer(I4P), parameter :: IN_MEMORY  = 0_I4P !< The data came with the metadata.
 integer(I4P), parameter :: CONTIGUOUS = 1_I4P !< The data are one piece of the file.
 integer(I4P), parameter :: CHUNKED    = 2_I4P !< The data are in chunks.
+integer(I4P), parameter :: VIRTUAL    = 3_I4P !< The data are those of other datasets, mapped (made in memory by hdfor_file).
 integer(I8P), parameter :: ATTRIBUTE_RECORD = 17_I8P !< Bytes of a record of the B-tree of the attributes.
 
 type :: data_source
@@ -55,6 +58,10 @@ type :: data_source
    integer(I1P), allocatable :: bytes(:)                    !< The data, if they are in memory.
    type(chunk_layout)        :: chunks                      !< How they are divided, if they are in chunks.
    integer(I1P), allocatable :: fill(:)                     !< The bytes of an element never written, zeros if not here.
+   integer(I1P), allocatable :: virtual(:)                  !< A virtual dataset: its mappings, as the global heap keeps them.
+   character(1024), allocatable :: external_names(:)        !< Data in other files: the name of each, in order,
+   integer(I8P), allocatable :: external_offset(:)          !< where the data start in each,
+   integer(I8P), allocatable :: external_size(:)            !< and their bytes there (the last may be unlimited).
 endtype data_source
 
 interface narrow
@@ -87,13 +94,88 @@ contains
    call header%cursor(i, c)
    call decode_shape(c, context%lsize, source%shape, error)
    if (error%failed()) return
-   if (header%find(MESSAGE_EXTERNAL) > 0_I4P) then
-      call error%set(HDF5_ERROR_UNSUPPORTED, 'a dataset with its data in other files', header%address)
-      return
+   i = header%find(MESSAGE_EXTERNAL)
+   if (i > 0_I4P) then ! the data in other files, raw: read whole by hdfor_file (prepare)
+      call header%cursor(i, c)
+      call read_external(context, c, source, error)
+      if (error%failed()) return
    endif
    call read_fill(header, source)
    call read_layout(context, header, source, error)
    endsubroutine dataset_source
+
+   subroutine read_external(context, c, source, error)
+   !< Read the list of the other files where the data of a dataset are: version, slots, the local heap of their names, then
+   !< for each slot the name, the byte where the data start in its file, and their bytes there.
+   type(hdf5_context), intent(inout) :: context !< The file.
+   type(byte_cursor),  intent(inout) :: c       !< Reader of the message.
+   type(data_source),  intent(inout) :: source  !< Data of the dataset.
+   type(hdf5_error),   intent(inout) :: error   !< The error.
+   type(byte_cursor)                 :: names   !< The names of the files.
+   integer(I8P)                      :: used    !< Slots in use.
+   integer(I8P)                      :: heap    !< Address of the heap of the names.
+   integer(I8P)                      :: offset  !< Of a name in the heap.
+   integer(I8P)                      :: k, last, q !< Counters.
+
+   if (c%get(1) /= 1_I8P) then
+      call error%set(HDF5_ERROR_FORMAT, 'damaged file: the list of the other files of a dataset', c%address)
+      return
+   endif
+   call c%skip(3_I8P)
+   used = c%get(2)
+   used = c%get(2) ! the slots allocated, then those in use
+   heap = c%get_address(context%osize)
+   if (c%short .or. used < 1_I8P .or. used > 65535_I8P) then
+      call error%set(HDF5_ERROR_FORMAT, 'damaged file: the list of the other files of a dataset', c%address)
+      return
+   endif
+   call open_names(context, heap, names, error)
+   if (error%failed()) return
+   allocate(source%external_names(used), source%external_offset(used), source%external_size(used))
+   source%external_names = ''
+   do k = 1_I8P, used
+      offset = c%get(context%lsize)
+      source%external_offset(k) = c%get(context%lsize)
+      source%external_size(k) = c%get(context%lsize)
+      if (offset < 0_I8P .or. offset >= names%n) then
+         c%short = .true.
+         exit
+      endif
+      last = offset
+      do while (last < names%n)
+         if (names%b(last+1) == 0_I1P) exit
+         last = last + 1_I8P
+      enddo
+      if (last - offset > 1024_I8P) then
+         c%short = .true.
+         exit
+      endif
+      do q = 1_I8P, last - offset ! character by character (a transfer into text of a length known at run time: LFortran spoils it)
+         source%external_names(k)(q:q) = achar(iand(int(names%b(offset+q), I4P), 255_I4P))
+      enddo
+   enddo
+   if (c%short) call error%set(HDF5_ERROR_FORMAT, 'damaged file: the list of the other files of a dataset', c%address)
+   endsubroutine read_external
+
+   subroutine read_virtual(context, c, source, error)
+   !< Read the mappings of a virtual dataset: the object of the global heap that a layout message of version 4 points to.
+   type(hdf5_context), intent(inout) :: context !< The file.
+   type(byte_cursor),  intent(inout) :: c       !< Reader of the layout message, past its class.
+   type(data_source),  intent(inout) :: source  !< Data of the dataset.
+   type(hdf5_error),   intent(inout) :: error   !< The error.
+   type(global_heap)                 :: heap    !< The collection.
+   integer(I8P)                      :: address !< Address of the collection.
+   integer(I8P)                      :: index   !< Index of the object.
+
+   address = c%get_address(context%osize)
+   index = c%get(4)
+   if (c%short) then
+      call error%set(HDF5_ERROR_FORMAT, 'damaged file: the layout of a virtual dataset', c%address)
+      return
+   endif
+   call heap_bytes(context, heap, address, index, source%virtual, error)
+   source%layout = VIRTUAL
+   endsubroutine read_virtual
 
    subroutine read_type(context, header, element, error)
    !< Read what the elements of a dataset are, in its header or in an object of its own.
@@ -259,8 +341,8 @@ contains
          if (header%messages(i)%is_shared) call error%set(HDF5_ERROR_UNSUPPORTED, 'shared filters', header%address)
          call decode_filters(f, source%chunks%filters, error)
       endif
-   case(3_I4P)
-      call error%set(HDF5_ERROR_UNSUPPORTED, 'a virtual dataset', c%address)
+   case(3_I4P) ! virtual: its mappings in the global heap, read and done by hdfor_file (prepare)
+      call read_virtual(context, c, source, error)
    case default
       call error%set(HDF5_ERROR_FORMAT, 'damaged file: the layout of a dataset', c%address)
    endselect

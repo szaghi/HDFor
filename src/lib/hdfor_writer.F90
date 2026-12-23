@@ -95,8 +95,10 @@ type :: writer_node
    logical                   :: is_kept = .false.     !< It is in the file: its header is at `address`.
    logical                   :: is_changed = .false.  !< It is in the file and changes: it gets a new header.
    logical                   :: is_loaded = .false.   !< Its header was read: its messages, and the links of a group.
-   integer(I4P)              :: link_kind = 0_I4P     !< 0, a hard link to it; 1, a soft link, to `link_path`.
+   integer(I4P)              :: link_kind = 0_I4P     !< 0, a hard link to it; 1, a soft link, to `link_path`; 64, an
+                                                      !< external link, to `link_path` of `link_file`.
    character(:), allocatable :: link_path             !< The path of a soft link.
+   character(:), allocatable :: link_file             !< The file of an external link.
    type(byte_writer)         :: kept                  !< Its messages that go as they are into its new header.
    integer(I8P)              :: order = 0_I8P         !< Links of its group made before it: its order of creation.
    integer(I8P)              :: next_order = 0_I8P    !< The order of creation of the next link of a group.
@@ -684,12 +686,14 @@ contains
    self%nodes(i)%shape = shape_
    endsubroutine add_dataset
 
-   subroutine add_link(self, path, target, error)
-   !< Add a soft link: a name that stands for a path, which need not lead anywhere yet. The groups above it are made.
-   class(hdf5_writer), intent(inout) :: self   !< The file.
-   character(*),       intent(in)    :: path   !< Path of the link.
-   character(*),       intent(in)    :: target !< The path it stands for.
-   type(hdf5_error),   intent(inout) :: error  !< The error.
+   subroutine add_link(self, path, target, error, file)
+   !< Add a soft link: a name that stands for a path, which need not lead anywhere yet; with `file`, an external link, to the
+   !< path in that file. The groups above it are made.
+   class(hdf5_writer), intent(inout)        :: self   !< The file.
+   character(*),       intent(in)           :: path   !< Path of the link.
+   character(*),       intent(in)           :: target !< The path it stands for.
+   type(hdf5_error),   intent(inout)        :: error  !< The error.
+   character(*),       intent(in), optional :: file   !< The file of an external link.
    character(:), allocatable         :: name   !< Name of the link.
    integer(I4P)                      :: parent !< Its group.
    integer(I4P)                      :: i      !< The link.
@@ -705,6 +709,12 @@ contains
       call error%set(HDF5_ERROR_ARGUMENT, 'the path of a soft link is longer than 65535 characters')
       return
    endif
+   if (present(file)) then
+      if (len_trim(file) == 0 .or. len_trim(file) + len_trim(target) + 3 > 65535) then
+         call error%set(HDF5_ERROR_ARGUMENT, 'an external link to no file, or of a file and path longer than 65532 characters')
+         return
+      endif
+   endif
    if (self%child(parent, name) > 0_I4P) then
       call error%set(HDF5_ERROR_EXISTS, 'there is already '//trim(path))
       return
@@ -714,9 +724,14 @@ contains
    self%nodes(i)%is_group = .false.
    self%nodes(i)%link_kind = 1_I4P
    self%nodes(i)%link_path = trim(target)
+   if (present(file)) then
+      self%nodes(i)%link_kind = 64_I4P
+      self%nodes(i)%link_file = trim(file)
+   endif
    self%nodes(i)%attribute_names = achar(0)
    call record%put(4_I8P, 1)
    call record%put_text(trim(path)//achar(0)//trim(target))
+   if (present(file)) call record%put_text(achar(0)//trim(file))
    call self%note(record)
    endsubroutine add_link
 
@@ -2160,7 +2175,7 @@ contains
       !< copied as they came, in the same order: the file is the same, byte for byte, as when rank 0 encoded them all.
 
       do i = self%nodes_number, 1_I4P, -1_I4P ! what a group holds comes before it
-         if (self%nodes(i)%link_kind == 1_I4P) cycle ! a soft link: no header, only a link in its group
+         if (self%nodes(i)%link_kind /= 0_I4P) cycle ! a soft or external link: no header, only a link in its group
          if (self%nodes(i)%is_kept .and. .not.self%nodes(i)%is_changed) cycle ! there before, as it was: it stays where it is
          if (allocated(next)) then
             if (encoder(i) > 0_I4P) then ! encoded by its owner: its header as it came
@@ -2462,9 +2477,9 @@ contains
    wide = merge(1_I8P, 0_I8P, n > 255_I8P)
    call w%put(1_I8P, 1)                  ! version
    ordered = merge(4_I8P, 0_I8P, track_order)
-   if (node%link_kind == 1_I4P) then     ! a soft link
+   if (node%link_kind /= 0_I4P) then     ! a soft link, or external: its kind given
       call w%put(wide + 8_I8P + ordered + 16_I8P * utf8, 1)
-      call w%put(1_I8P, 1)
+      call w%put(int(node%link_kind, I8P), 1)
    else
       call w%put(wide + ordered + 16_I8P * utf8, 1) ! a hard link
    endif
@@ -2475,6 +2490,10 @@ contains
    if (node%link_kind == 1_I4P) then
       call w%put(len(node%link_path, kind=I8P), 2)
       call w%put_text(node%link_path)
+   elseif (node%link_kind == 64_I4P) then ! its flags, 0; the file and the path, each null-ended
+      call w%put(3_I8P + len(node%link_file, kind=I8P) + len(node%link_path, kind=I8P), 2)
+      call w%put(0_I8P, 1)
+      call w%put_text(node%link_file//achar(0)//node%link_path//achar(0))
    else
       call w%put(node%address, 8)
    endif
@@ -2525,6 +2544,8 @@ contains
       hash(i) = hash_of_name(self%nodes(j)%name)
       size_ = size_ + 14_I8P + len(self%nodes(j)%name) + merge(8_I8P, 0_I8P, self%nodes(group)%is_ordered)
       if (self%nodes(j)%link_kind == 1_I4P) size_ = size_ + 3_I8P + len(self%nodes(j)%link_path)
+      if (self%nodes(j)%link_kind == 64_I4P) size_ = size_ + 6_I8P + len(self%nodes(j)%link_path) + &
+                                                     len(self%nodes(j)%link_file)
       j = self%nodes(j)%next
    enddo
    i = 4096_I8P

@@ -17,7 +17,7 @@ private
 public :: first_name
 public :: group_link
 public :: group_links
-public :: LINK_HARD, LINK_SOFT
+public :: LINK_EXTERNAL, LINK_HARD, LINK_SOFT
 public :: is_before
 public :: is_group
 public :: link_info
@@ -29,6 +29,7 @@ public :: hash_of_name
 integer(I4P), parameter :: LINK_NONE     = -1_I4P !< No link.
 integer(I4P), parameter :: LINK_HARD     = 0_I4P  !< A link to an object.
 integer(I4P), parameter :: LINK_SOFT     = 1_I4P  !< A link to a path.
+integer(I4P), parameter :: LINK_EXTERNAL = 64_I4P !< A link to an object of another file.
 integer(I4P), parameter :: SOFT_MAX      = 32_I4P !< Most soft links on the way to an object: a loop ends.
 integer(I8P), parameter :: LINK_RECORD   = 11_I8P !< Bytes of a record of the B-tree of the names: hash and identifier.
 
@@ -37,7 +38,8 @@ type :: group_link
    integer(I4P)              :: kind = LINK_NONE            !< What it is.
    integer(I8P)              :: address = UNDEFINED_ADDRESS !< Address of the object, if it is hard.
    character(:), allocatable :: name                        !< Its name.
-   character(:), allocatable :: path                        !< The path it stands for, if it is soft.
+   character(:), allocatable :: path                        !< The path it stands for, if it is soft or external.
+   character(:), allocatable :: file                        !< The file of its object, if it is external.
    integer(I8P)              :: order = -1_I8P              !< Its order of creation, if its group keeps it; -1 if not.
 endtype group_link
 
@@ -57,12 +59,15 @@ contains
               header%find(MESSAGE_LINK) > 0_I4P
    endfunction is_group
 
-   subroutine resolve(context, path, address, error)
-   !< Find the object of a path, through groups and soft links.
+   subroutine resolve(context, path, address, error, outside_file, outside_path)
+   !< Find the object of a path, through groups and soft links. An external link on the way is an error, unless `outside_file`
+   !< is asked: then it and `outside_path` tell where the object is (the address is undefined).
    type(hdf5_context), intent(inout) :: context   !< The file.
    character(*),       intent(in)    :: path      !< The path, from the root.
    integer(I8P),       intent(out)   :: address   !< Address of the object's header, or `UNDEFINED_ADDRESS`.
    type(hdf5_error),   intent(inout) :: error     !< The error.
+   character(:), allocatable, intent(out), optional :: outside_file !< The file an external link leads to.
+   character(:), allocatable, intent(out), optional :: outside_path !< The path there, the rest of the path after it.
    type(object_header), target       :: header    !< Header of a group on the way.
    type(group_link)                  :: link      !< A link on the way.
    character(:), allocatable         :: left      !< What is left of the path.
@@ -102,8 +107,16 @@ contains
          endif
          if (index(link%path, '/') == 1) here = context%root
          left = link%path//'/'//left
+      case(LINK_EXTERNAL)
+         if (present(outside_file) .and. present(outside_path)) then
+            outside_file = link%file
+            outside_path = link%path//'/'//left
+            return
+         endif
+         call error%set(HDF5_ERROR_UNSUPPORTED, 'external link in '//trim(path)//' (to '//link%file//')')
+         return
       case default
-         call error%set(HDF5_ERROR_UNSUPPORTED, 'external link in '//trim(path))
+         call error%set(HDF5_ERROR_UNSUPPORTED, 'a link of kind '//text_of(int(link%kind, I8P))//' in '//trim(path))
          return
       endselect
    enddo
@@ -237,9 +250,32 @@ contains
    elseif (link%kind == LINK_SOFT) then
       n = c%get(2)
       link%path = c%get_text(n)
+   elseif (link%kind == LINK_EXTERNAL) then ! its flags (0), then the name of the file and the path there, each null-ended
+      n = c%get(2)
+      call external_target(c%get_text(n), link)
    endif
    if (version /= 1_I8P .or. c%short) call error%set(HDF5_ERROR_FORMAT, 'damaged file: a link', c%address)
    endsubroutine decode_link
+
+   subroutine external_target(info, link)
+   !< Take the file and the path of an external link out of its information: a byte of flags, then the two, null-ended.
+   character(*),     intent(in)    :: info !< The information.
+   type(group_link), intent(inout) :: link !< The link.
+   integer                         :: z    !< The null after the name of the file.
+
+   link%file = ''
+   link%path = ''
+   if (len(info) < 2) return
+   z = index(info(2:), achar(0))
+   if (z == 0) then
+      link%file = info(2:)
+      return
+   endif
+   link%file = info(2:z)
+   link%path = info(z+2:)
+   z = index(link%path, achar(0))
+   if (z > 0) link%path = link%path(1:z-1)
+   endsubroutine external_target
 
    subroutine heap_link(context, heap, id, link, error)
    !< Decode a link kept in a fractal heap.
@@ -601,6 +637,7 @@ contains
          grown(i)%address = links(i)%address
          grown(i)%name = links(i)%name
          grown(i)%path = links(i)%path
+         if (allocated(links(i)%file)) grown(i)%file = links(i)%file
          grown(i)%order = links(i)%order
       enddo
       call move_alloc(from=grown, to=links)
@@ -621,6 +658,7 @@ contains
             grown(k)%address = links(k)%address
             grown(k)%name = links(k)%name
             grown(k)%path = links(k)%path
+            if (allocated(links(k)%file)) grown(k)%file = links(k)%file
             grown(k)%order = links(k)%order
          enddo
          call move_alloc(from=grown, to=links)
@@ -630,6 +668,7 @@ contains
       links(found)%address = link%address
       links(found)%name = link%name
       links(found)%path = link%path
+      if (allocated(link%file)) links(found)%file = link%file
       links(found)%order = link%order
       endsubroutine add_link
    endsubroutine group_links

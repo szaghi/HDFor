@@ -54,7 +54,7 @@ which HDFor does not need.
 | `v2 B-tree type 8` (names of attributes), `v2 B-tree type 1` (huge objects) | III.A.2 | yes | no |
 | `hard link` | III.C, IV.A.2.g | yes | yes |
 | `soft link` | III.C, IV.A.2.g | yes | no |
-| `external link` | IV.A.2.g | refused | no |
+| `external link` | IV.A.2.g | yes: followed, the object read whole from the other file (from the current directory, else from that of the file) | yes, `link(path, target, error, file)` |
 
 A group of at most 8 links is written with the links in its header; a larger one with one heap block and a B-tree.
 
@@ -105,7 +105,9 @@ A written attribute lives in the header of its object: 64 kB at most, its name a
 | `layout 5 chunked` (HDF5 2.0: as version 4, the size of a filtered chunk in 8 bytes in its index) | IV.A.2.i | yes, by every index | no |
 | `chunks by fixed array`, `fixed array 0`, `fixed array pages` | VII.C | yes | no |
 | `chunks by extensible array`, `chunks by v2 B-tree` | VII.D, VII.E | yes: the array's super blocks and paged data blocks, the B-tree at any depth; with and without filters | no |
-| `layout 4 virtual`, `layout 5 virtual`, `layout 5 compact`, `layout 5 contiguous`, `layout 6`, `external files 1` | IV.A.2.h, IV.A.2.i | refused | no |
+| `layout 4 virtual` | IV.A.2.i | yes: the mappings done in memory (sources in the file or in others; selections all, boxes, regular hyperslabs, points; not without limit), the rest the fill value | no |
+| `external files 1` | IV.A.2.h | yes: the raw data read from the other files, in order | no |
+| `layout 5 virtual`, `layout 5 compact`, `layout 5 contiguous`, `layout 6` | IV.A.2.i | refused | no |
 | `fill value 1`, `fill value 2`, `fill value 3`, `fill value old` | IV.A.2.e, IV.A.2.f | yes | version 3, none defined |
 
 A dataset whose storage was never allocated reads as its fill value, or as zeros.

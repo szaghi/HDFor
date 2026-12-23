@@ -1,0 +1,139 @@
+!< HDFor test: data kept elsewhere: in other files (external storage) and virtual datasets, read (szaghi/HDFor#4 4.4).
+program hdfor_test_virtual
+!< HDFor test: data kept elsewhere: in other files (external storage) and virtual datasets, read (szaghi/HDFor#4 4.4).
+!<
+!< src/tests/files/virtual.h5 (scripts/make_files.py virtual, h5py): /external in two raw files of its directory; virtual
+!< datasets of 4 rows mapped from datasets of the same file (/same), of another file (/other), mapped in part (/partly, the
+!< rest its fill value), from every other element of a source (/strided). Each is read, whole and by a box, as the values h5py
+!< read of it (/expected). Then a copy of the file alone, in a directory without its other files: an error each, no crash.
+use hdfor
+use penf, only : I4P, I8P, R8P
+implicit none
+character(*), parameter   :: FILE_NAME = 'src/tests/files/virtual.h5' !< The file.
+character(*), parameter   :: ALONE = 'hdfor_test_virtual_alone.h5'   !< A copy, without its other files.
+type(hdf5_file)           :: f            !< The file.
+type(hdf5_error)          :: error, e2    !< The errors.
+type(hdf5_dataset)        :: d            !< A handle.
+real(R8P), allocatable    :: x(:,:), y(:,:), a(:), b(:) !< Reals read.
+integer(I4P), allocatable :: k(:,:), l(:,:) !< Integers read.
+character(:), allocatable :: text         !< Text read.
+real(R8P)                 :: part(3,2)    !< A box.
+character(6), parameter   :: NAMES(3) = ['same  ', 'other ', 'partly'] !< The virtual datasets of 4 rows.
+integer(I4P)              :: checks = 0   !< Checks done.
+integer(I4P)              :: failures = 0 !< Checks failed.
+integer(I4P)              :: i            !< Counter.
+character(512)            :: output       !< HDFOR_TEST_OUTPUT: the file written stays there.
+
+call get_environment_variable('HDFOR_TEST_OUTPUT', output)
+call f%open(FILE_NAME, error)
+call check(.not.error%failed(), 'opened '//trim(error%message))
+do i = 1, size(NAMES)
+   call f%read_allocatable('/'//trim(NAMES(i)), x, error)
+   call f%read_allocatable('/expected/'//trim(NAMES(i)), y, e2)
+   call check(.not.error%failed() .and. .not.e2%failed(), trim(NAMES(i))//' read '//trim(error%message))
+   if (allocated(x) .and. allocated(y)) call check(all(shape(x) == shape(y)) .and. all(x == y), trim(NAMES(i))//&
+                                                   ' as h5py reads it')
+enddo
+call f%read_allocatable('/strided', a, error)
+call f%read_allocatable('/expected/strided', b, e2)
+call check(.not.error%failed(), 'strided read '//trim(error%message))
+if (allocated(a) .and. allocated(b)) call check(all(a == b), 'strided as h5py reads it')
+call f%read_allocatable('/external', k, error)
+call f%read_allocatable('/expected/external', l, e2)
+call check(.not.error%failed(), 'external read '//trim(error%message))
+if (allocated(k) .and. allocated(l)) call check(all(k == l), 'external as h5py reads it')
+call f%read_allocatable('/expected/partly', y, e2)
+d = f%dataset('/partly', error)
+call f%read(d, part, error, start=[3_I8P, 3_I8P]) ! a box: elements 3 to 5 of rows 3 and 4
+call check(.not.error%failed(), 'a box of partly '//trim(error%message))
+if (allocated(y)) call check(all(part == y(3:5,3:4)), 'a box of partly as h5py reads it')
+call check(f%kind_of('/same') == 'R8P', 'a virtual dataset is of its kind: '//f%kind_of('/same'))
+call f%read_allocatable('/linked', a, error) ! external links: to a dataset, to a group, then a dataset in it
+call check(.not.error%failed(), 'an external link to a dataset, read '//trim(error%message))
+if (allocated(a)) call check(all(a == [(100._R8P + 0.5_R8P * i, i=0, 9)]), 'an external link to a dataset, its values')
+call f%read_allocatable('/linked_group/b', a, error)
+call check(.not.error%failed(), 'a dataset in a group an external link leads to '//trim(error%message))
+if (allocated(a)) call check(all(a == [(105._R8P + 0.5_R8P * i, i=0, 9)]), 'that dataset, its values')
+call f%read_allocatable('/linked', text, error, attribute='units')
+call check(.not.error%failed() .and. text == 'm', 'an attribute through an external link '//trim(error%message))
+d = f%dataset('/linked', error)
+call f%read(d, a(1:3), error, start=[4_I8P])
+call check(.not.error%failed() .and. all(a(1:3) == [101.5_R8P, 102._R8P, 102.5_R8P]), 'a box through an external link '// &
+           trim(error%message))
+call f%read_allocatable('/nowhere', a, error)
+call check(error%code == HDF5_ERROR_OPEN, 'an external link to a file not found: '//trim(error%message))
+call f%close
+
+call test_written_link
+call copy_alone
+call f%open(ALONE, error)
+call f%read_allocatable('/external', k, error)
+call check(error%code == HDF5_ERROR_OPEN, 'other files not found: '//trim(error%message))
+call f%read_allocatable('/other', x, error)
+call check(error%code == HDF5_ERROR_OPEN, 'a source in a file not found: '//trim(error%message))
+call f%read_allocatable('/same', x, error) ! its sources are in the file itself
+call check(.not.error%failed(), 'a source in the file itself, read alone '//trim(error%message))
+call f%close
+open(newunit=i, file=ALONE, status='old')
+close(i, status='delete')
+if (failures > 0) error stop 'hdfor_test_virtual: failed'
+print '(A,I0,A)', 'hdfor_test_virtual: ok (', checks, ' checks)'
+contains
+   subroutine check(passed, what)
+   !< Count a check, and tell which one failed.
+   logical,      intent(in) :: passed !< The check holds.
+   character(*), intent(in) :: what   !< What is checked.
+
+   checks = checks + 1
+   if (passed) return
+   failures = failures + 1
+   print '(A)', 'failed: '//what
+   endsubroutine check
+
+   subroutine test_written_link()
+   !< Write external links (to a dataset, to a group of another file), then read through them.
+   type(hdf5_file)           :: g     !< A file.
+   type(hdf5_error)          :: e     !< The error.
+   real(R8P), allocatable    :: v(:)  !< Values read.
+   character(:), allocatable :: where !< A link.
+   character(:), allocatable :: file  !< Its file.
+
+   call g%create('hdfor_written_external.h5', e)
+   call g%link('/to_a', '/a', e, file='src/tests/files/virtual_sources.h5')
+   call g%link('/group/to_root', '/', e, file='src/tests/files/virtual_sources.h5')
+   call g%write('/here', [1._R8P, 2._R8P], e)
+   call check(.not.e%failed(), 'external links written '//trim(e%message))
+   call g%close(e)
+   call g%open('hdfor_written_external.h5', e)
+   call g%read_allocatable('/to_a', v, e)
+   call check(.not.e%failed(), 'read through an external link written '//trim(e%message))
+   if (allocated(v)) call check(all(v == [(100._R8P + 0.5_R8P * i, i=0, 9)]), 'its values')
+   call g%read_allocatable('/group/to_root/c', v, e)
+   if (allocated(v)) call check(.not.e%failed() .and. all(v == [(110._R8P + 0.5_R8P * i, i=0, 9)]), &
+                                'through an external link to a root '//trim(e%message))
+   call g%link_target('/to_a', where, e, file=file)
+   call check(.not.e%failed() .and. where == '/a' .and. file == 'src/tests/files/virtual_sources.h5', &
+              'the target of an external link: ['//where//'] '//trim(e%message))
+   call g%close
+   if (len_trim(output) == 0) then
+      open(newunit=i, file='hdfor_written_external.h5', status='old')
+      close(i, status='delete')
+   endif
+   endsubroutine test_written_link
+
+   subroutine copy_alone()
+   !< Copy the file into the current directory, without its other files.
+   integer(I8P)              :: n     !< Its bytes.
+   integer(I4P)              :: u     !< Logical unit.
+   character(1), allocatable :: b(:)  !< Its bytes.
+
+   inquire(file=FILE_NAME, size=n)
+   allocate(b(n))
+   open(newunit=u, file=FILE_NAME, access='stream', form='unformatted', status='old', action='read')
+   read(u) b
+   close(u)
+   open(newunit=u, file=ALONE, access='stream', form='unformatted', status='replace', action='write')
+   write(u) b
+   close(u)
+   endsubroutine copy_alone
+endprogram hdfor_test_virtual

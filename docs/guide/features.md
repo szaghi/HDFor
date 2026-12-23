@@ -53,10 +53,11 @@ the format, one by one.
 | Dimension scales, as netCDF-4 and h5py's `dims` read them: written (`set_scale`, `attach_scales`) and read (`scales`); a file netCDF-C opens with its dimensions | done: [The ecosystem](./ecosystem) |
 | The filters of the ecosystem read: szip, n-bit, scale-offset, LZF, zstd | done: [Compression](./compression#reading) |
 | Files in memory (HDF5's file images): built in memory (`memory_store()`), their bytes at `close(error, image=...)`, read from bytes (`memory_store(bytes)`) | done: [Writing](./writing#files-in-memory) |
+| Data kept elsewhere read: external links followed (and written), data in other files, virtual datasets | done: [Reading](./reading#data-kept-elsewhere) |
 
 ## Outside its scope
 
 - The API of the C library (`h5dopen_f` and its family).
-- Virtual and external datasets; the filters of plugins other than LZF and zstd (Blosc, bitshuffle...). HDFor reports them by
-  name.
+- Writing virtual datasets and data in other files (they are read); the filters of plugins other than LZF and zstd (Blosc,
+  bitshuffle...): HDFor reports them by name.
 - Changing what a file has: HDFor adds to a file, it does not delete nor rewrite what is there.
