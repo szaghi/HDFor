@@ -18,6 +18,11 @@ HDFor beside the [HDF5 library](https://github.com/HDFGroup/hdf5) with its Fortr
 | Change a file | [adding to it](./writing#changing-a-file): groups, datasets, attributes, deleted and replaced; the rest [planned](https://github.com/szaghi/HDFor/issues/4) | yes |
 | Datasets that grow | read, every index of their chunks; [written](./writing#datasets-that-grow) along their last dimension | yes, along any |
 | Filters | shuffle, deflate, Fletcher-32 written and read; szip, n-bit, scale-offset, LZF and zstd read | the same, all written, plugins |
+| Dimension scales, netCDF-4 | [written and read](./ecosystem): a file of HDFor is a netCDF-4 file for netCDF-C | yes (H5DS) |
+| Data kept elsewhere | external links followed and written; data in other files and virtual datasets [read](./reading#data-kept-elsewhere) | all written and read |
+| Files in memory | [built and read in a byte array](./writing#files-in-memory) | yes (file images) |
+| The files of the ecosystem | the [corpus](./testing#the-corpus) (h5py, netCDF-4, PyTables, VTK, JLD2, the plugins' filters) read as h5py reads it, but Blosc and bitshuffle | yes, with the plugins |
+| Readers of its files | HDF5 1.8 and later ([checked](./writing#for-older-readers)) | every version, by choice of format |
 | A run killed while it writes | whole up to the last `flush`, or refused | can be left unreadable, unless flushed or in SWMR mode |
 | Metadata checksums | in every block written, but the index of a compressed dataset | in the newer format only, the default since 2.0 |
 | Parallel files, MPI-IO | [one file by all the ranks](./parallel), each dataset written by one rank; datasets shared by the ranks [planned](https://github.com/szaghi/HDFor/issues/4) | yes |
