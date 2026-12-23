@@ -130,9 +130,7 @@ the script does not compare; and those HDFor refuses, by name.
 
 | File | Equal to h5py | Read, not compared | Refused |
 |---|---|---|---|
-| `h5py-3.11/default.h5`, `latest.h5` | 12, 12 | 5, 5 | — |
-| `h5py-3.16/default.h5` | 12 | 5 | — |
-| `h5py-3.16/latest.h5` | 10 | 5 | 2: a data layout of version 5 (HDF5 2.0 with `libver='latest'`, filtered chunks) |
+| `h5py-3.11/default.h5`, `latest.h5`, `h5py-3.16/default.h5`, `latest.h5` | 15 each | 5 each | — |
 | `netcdf4/netcdf4.nc`, `netcdf4_classic.nc` | 7, 5 | 1, 0 | — |
 | `pytables/pytables.h5` | 3 | 2 | — |
 | `pytables/pytables_blosc.h5` | 1 | 1 | 3: the filter 32001 (Blosc) |
@@ -140,8 +138,10 @@ the script does not compare; and those HDFor refuses, by name.
 | `filters/filters.h5` | 0 | 0 | 8: LZF, szip, scale-offset (2), n-bit, zstd, Blosc, bitshuffle |
 | `jld2/jld2.jld2` | 4 | 1 | — |
 
-In all, 76 datasets equal, 26 read and not compared, 13 refused, none read otherwise than h5py reads it: the start of
-the steps of the [plan](https://github.com/szaghi/HDFor/issues/4) that read what the ecosystem writes (4.2 to 4.6, G4).
+In all, 90 datasets equal, 26 read and not compared, 11 refused, none read otherwise than h5py reads it. The corpus
+found that HDF5 2.0, with `libver='latest'`, writes the layout of a filtered dataset in chunks in a version 5 of its
+message (the size of a chunk in 8 bytes in the index), and compounds and enumerations in a version 5 of the datatype:
+HDFor reads both (`chunks_layout5.h5`, `hdfor_test_chunks`).
 
 ## Damaged files
 

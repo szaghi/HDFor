@@ -8,17 +8,18 @@ use penf, only : I1P, I2P, I4P, I8P, R4P, R8P
 implicit none
 character(*), parameter  :: FILES = 'src/tests/files/chunks_'     !< Where the files are.
 character(*), parameter  :: SCRATCH = 'hdfor_test_chunks.tmp'     !< Scratch file.
-character(11), parameter :: NAMES(3) = ['superblock0', 'superblock2', 'superblock3'] !< The files.
+character(11), parameter :: NAMES(4) = ['superblock0', 'superblock2', 'superblock3', 'layout5    '] !< The files: the last by
+                                                                                             !< HDF5 2.0, layout version 5.
 character(8), parameter  :: FILTERS(5) = ['plain   ', 'shuffle ', 'deflate ', 'fletcher', 'all     '] !< Groups of a file.
 integer(I4P)             :: checks = 0   !< Checks done.
 integer(I4P)             :: failures = 0 !< Checks failed.
 integer(I4P)             :: i            !< Counter.
 
 do i = 1, size(NAMES)
-   call test_file(FILES//NAMES(i)//'.h5', i == 3)
+   call test_file(FILES//trim(NAMES(i))//'.h5', i >= 3)
 enddo
 do i = 1, size(NAMES)
-   call test_damage(FILES//NAMES(i)//'.h5')
+   call test_damage(FILES//trim(NAMES(i))//'.h5')
 enddo
 call test_limits
 if (failures > 0) error stop 'hdfor_test_chunks: failed'

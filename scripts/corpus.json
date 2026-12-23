@@ -18,8 +18,8 @@
     "h5py": "3.11.0",
     "hdf5": "1.14.2"
    },
-   "bytes": 32468,
-   "sha256": "e7e6bf23134accaaae3104c33b31f898b2f096dce6dd20abd2e2e7fbbe28d0fc",
+   "bytes": 41615,
+   "sha256": "b5ba30e75e0cb602fd6fbc6ac94d0b004709cfeb2609e210bf849cdede72cd17",
    "committed": false
   },
   "h5py-3.11/latest.h5": {
@@ -28,8 +28,8 @@
     "h5py": "3.11.0",
     "hdf5": "1.14.2"
    },
-   "bytes": 21461,
-   "sha256": "e65c6558fd5f5ad6be6a789ffea46a02df3cbdf2efe8266e4441fcf7a1403232",
+   "bytes": 26634,
+   "sha256": "7e04d37a6beb3b89a192d043227064aa7e21afc3783b148751db3c76a77fc70f",
    "committed": false
   },
   "h5py-3.16/default.h5": {
@@ -38,8 +38,8 @@
     "h5py": "3.16.0",
     "hdf5": "2.0.0"
    },
-   "bytes": 32468,
-   "sha256": "1834d7a5a0ff5ccae6f637d3908ec40b65da88641df3a1715f6d12f6ac6dbe3b",
+   "bytes": 41615,
+   "sha256": "6c10dc009533b222976850fc355d71a6e199bd60c149698162d9bf7f8deb77ee",
    "committed": false
   },
   "h5py-3.16/latest.h5": {
@@ -48,8 +48,8 @@
     "h5py": "3.16.0",
     "hdf5": "2.0.0"
    },
-   "bytes": 21461,
-   "sha256": "f8d163f4d13f259921b202c98164c6830437c09cf16a88ed481ad1cbaee0d808",
+   "bytes": 26730,
+   "sha256": "667803efa62a21a21ffaa1ac33d55107a95ab63e03d657737fa9f8305e47a05a",
    "committed": false
   },
   "jld2/jld2.jld2": {

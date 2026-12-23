@@ -2,7 +2,7 @@
 """Write the reference HDF5 files of the tests, src/tests/files/*.h5, and that of the documentation, with h5py.
 
 Usage: build/judges/h5py-3.16/bin/python scripts/make_files.py [grow|ordered]   (the environment is made by
-       scripts/judge.py; grow: only chunks_grow.h5; ordered: only ordered.h5; vlen: only vlen.h5 and vlen_superblock0.h5; types: only the files of phase 3; pytables: only
+       scripts/judge.py; grow: only chunks_grow.h5; layout5: only chunks_layout5.h5 (by h5py-3.16, HDF5 2.0); ordered: only ordered.h5; vlen: only vlen.h5 and vlen_superblock0.h5; types: only the files of phase 3; pytables: only
        pytables.h5, by build/judges/tables/bin/python, which has PyTables)
 
 One file for each bound of the file format (h5py's libver): superblocks 0, 2 and 3. All hold the same objects:
@@ -595,6 +595,15 @@ def ordered_file() -> None:
         fill_ordered(f)
 
 
+def layout5_file() -> None:
+    """chunks_layout5.h5: the datasets in chunks of the other files, by HDF5 2.0 at its own bound, whose filtered ones have
+    a layout message of version 5 (the size of a filtered chunk in 8 bytes in the index)."""
+    path = FILES / "chunks_layout5.h5"
+    with h5py.File(path, "w", libver=("v200", "v200")) as f:
+        fill_chunks(f)
+    print(f"{path.name}: HDF5 {h5py.version.hdf5_version}, {path.stat().st_size} bytes")
+
+
 def main() -> None:
     """Write every reference file."""
     documentation_file()
@@ -631,5 +640,7 @@ if __name__ == "__main__":
         types_file()
     elif sys.argv[1:] == ["pytables"]:
         pytables_file()
+    elif sys.argv[1:] == ["layout5"]:
+        layout5_file()
     else:
         main()

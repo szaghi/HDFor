@@ -68,8 +68,8 @@ A group of at most 8 links is written with the links in its header; a larger one
 | `datatype 1 integer`, `datatype 2 integer`, `datatype 3 integer` | IV.A.2.d | signed and unsigned, of 1, 2, 4 and 8 bytes, either byte order | version 1, little-endian; unsigned with `unsigned=.true.` |
 | `datatype 1 real`, `datatype 2 real`, `datatype 3 real` | IV.A.2.d | IEEE, of 2, 4, 8 and 16 bytes, either byte order | version 1, little-endian; of 16 bytes with `-DPENF_R16P` |
 | `datatype 1 text`, `datatype 2 text`, `datatype 3 text` | IV.A.2.d | fixed length, any padding | version 1, padded with blanks, ASCII or UTF-8 |
-| `datatype 1 compound`, `datatype 2 compound`, `datatype 3 compound`, `datatype 4 compound` | IV.A.2.d | by member, `member=`, nested by path; a complex number as h5py writes it (two reals `r` and `i`) | version 3: tables (`hdf5_table`), complex numbers |
-| `datatype 1 enumeration`, `datatype 2 enumeration`, `datatype 3 enumeration`, `datatype 4 enumeration` | IV.A.2.d | as the integers of its base; names and values by `enumeration` | version 1, logicals as h5py's booleans |
+| `datatype 1 compound`, `datatype 2 compound`, `datatype 3 compound`, `datatype 4 compound`, `datatype 5 compound` | IV.A.2.d | by member, `member=`, nested by path; a complex number as h5py writes it (two reals `r` and `i`) | version 3: tables (`hdf5_table`), complex numbers |
+| `datatype 1 enumeration`, `datatype 2 enumeration`, `datatype 3 enumeration`, `datatype 4 enumeration`, `datatype 5 enumeration` | IV.A.2.d | as the integers of its base; names and values by `enumeration` | version 1, logicals as h5py's booleans |
 | `datatype 1 variable-length`, `datatype 3 variable-length`, `datatype 4 variable-length` | IV.A.2.d | text, ASCII or UTF-8, from the global heap (III.E); sequences of numbers, by `read_sequences` | version 1: text, with `variable=.true.`; sequences of numbers |
 | `datatype 1 reference`, `datatype 3 reference`, `datatype 4 reference` | IV.A.2.d | to objects and regions; from HDF5 1.12 on, to attributes too; as paths and boxes | version 1: to objects and to regions |
 | `datatype 2 array`, `datatype 3 array`, `datatype 4 array` | IV.A.2.d | as numbers of its base, more dimensions, nested too | no |
@@ -102,9 +102,10 @@ A written attribute lives in the header of its object: 64 kB at most, its name a
 | `layout 1 compact`, `layout 2 compact`, `layout 3 compact`, `layout 4 compact` | IV.A.2.i | yes | no |
 | `layout 1 chunked`, `layout 2 chunked`, `layout 3 chunked`, `v1 B-tree chunks` | IV.A.2.i, III.A.1 | yes | version 3 |
 | `layout 4 chunked`, `chunks by single chunk`, `chunks by implicit` | IV.A.2.i, VII.A, VII.B | yes | no |
+| `layout 5 chunked` (HDF5 2.0: as version 4, the size of a filtered chunk in 8 bytes in its index) | IV.A.2.i | yes, by every index | no |
 | `chunks by fixed array`, `fixed array 0`, `fixed array pages` | VII.C | yes | no |
 | `chunks by extensible array`, `chunks by v2 B-tree` | VII.D, VII.E | yes: the array's super blocks and paged data blocks, the B-tree at any depth; with and without filters | no |
-| `layout 4 virtual`, `layout 5`, `external files 1` | IV.A.2.h, IV.A.2.i | refused | no |
+| `layout 4 virtual`, `layout 5 virtual`, `layout 5 compact`, `layout 5 contiguous`, `layout 6`, `external files 1` | IV.A.2.h, IV.A.2.i | refused | no |
 | `fill value 1`, `fill value 2`, `fill value 3`, `fill value old` | IV.A.2.e, IV.A.2.f | yes | version 3, none defined |
 
 A dataset whose storage was never allocated reads as its fill value, or as zeros.

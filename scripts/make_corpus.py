@@ -76,6 +76,17 @@ def write(path, libver):
         grow.resize((10, 3))
         grow[...] = np.arange(30, dtype="<f8").reshape(10, 3)
         c.create_dataset("unwritten", shape=(5, 5), chunks=(2, 2), dtype="<i2", fillvalue=-1, **kw)
+        # filtered, by each index of the chunks (with HDF5 2.0 and libver='latest', layout version 5)
+        c.create_dataset("single_deflate", data=np.arange(60, dtype="<f8").reshape(6, 10), chunks=(6, 10),
+                         compression="gzip", **kw)
+        e = c.create_dataset("grows_deflate", shape=(0, 4), maxshape=(None, 4), chunks=(3, 4), dtype="<i4",
+                             compression="gzip", **kw)
+        e.resize((9, 4))
+        e[...] = np.arange(36, dtype="<i4").reshape(9, 4)
+        b = c.create_dataset("grows_both_deflate", shape=(0, 0), maxshape=(None, None), chunks=(2, 3), dtype="<f4",
+                             compression="gzip", shuffle=True, **kw)
+        b.resize((5, 7))
+        b[...] = np.arange(35, dtype="<f4").reshape(5, 7) * 0.5
         t = group(f, "types")
         t.create_dataset("fixed_text", data=np.array([b"alpha", b"beta"], dtype="S8"), **kw)
         t.create_dataset("text", data=["one", "two", "three"], dtype=h5py.string_dtype(), **kw)

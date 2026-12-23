@@ -217,8 +217,12 @@ contains
          call c%skip(4_I8P * rank)
       endif
       if (kind == IN_MEMORY) n = c%get(4)
-   case(3_I8P, 4_I8P)
+   case(3_I8P, 4_I8P, 5_I8P) ! 5 (HDF5 2.0): as 4, with the size of a filtered chunk in 8 bytes in the index
       kind = c%get(1)
+      if (version == 5_I8P .and. kind /= CHUNKED) then ! only chunked datasets are known so written
+         call error%set(HDF5_ERROR_UNSUPPORTED, 'a data layout of version 5 that is not chunked', c%address)
+         return
+      endif
       if (kind == IN_MEMORY) n = c%get(2)
       if (kind == CONTIGUOUS) source%address = c%get_address(context%osize)
       if (kind == CHUNKED .and. version == 3_I8P) then
@@ -226,6 +230,7 @@ contains
          source%chunks%address = c%get_address(context%osize)
          call chunk_dims(c, int(rank, I4P), 4_I4P, source, error)
       elseif (kind == CHUNKED) then
+         if (version == 5_I8P) source%chunks%size_bytes = 8_I8P
          call chunk_index(context, c, source, error)
       endif
    case default
@@ -293,7 +298,7 @@ contains
    endsubroutine chunk_dims
 
    subroutine chunk_index(context, c, source, error)
-   !< Read how the chunks of a dataset are listed, in a layout message of version 4.
+   !< Read how the chunks of a dataset are listed, in a layout message of version 4 or 5.
    type(hdf5_context), intent(in)    :: context !< The file.
    type(byte_cursor),  intent(inout) :: c       !< Reader of the message.
    type(data_source),  intent(inout) :: source  !< Data of the dataset.

@@ -593,7 +593,7 @@ class Walker:
         version = body[0]
         if version < 3:
             kind = body[2]
-        elif version < 5:
+        elif version < 6:  # 5 (HDF5 2.0): as 4, the size of a filtered chunk in 8 bytes in its index
             kind = body[1]
         else:
             self.found[f"layout {version}"] += 1

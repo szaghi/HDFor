@@ -40,6 +40,8 @@ type :: chunk_layout
    integer(I8P)          :: address = UNDEFINED_ADDRESS  !< Address of the list, or of the only chunk, or of the first.
    integer(I8P)          :: bytes = 0_I8P                !< Bytes of the only chunk, if it has filters.
    integer(I8P)          :: mask = 0_I8P                 !< Filters left out for it.
+   integer(I8P)          :: size_bytes = 0_I8P           !< Bytes of the size of a filtered chunk in its index: 0, as few as
+                                                         !< it needs (layout 4); 8 (layout 5, HDF5 2.0).
    type(filter_pipeline) :: filters                      !< The filters.
 endtype chunk_layout
 
@@ -625,6 +627,7 @@ contains
    r = layout%rank
    size_n = 0_I8P
    if (layout%filters%n > 0_I4P) size_n = min(8_I8P, 1_I8P + (bit_size(bytes) - 1_I8P - leadz(bytes) + 8_I8P) / 8_I8P)
+   if (layout%filters%n > 0_I4P .and. layout%size_bytes > 0_I8P) size_n = layout%size_bytes
    record = context%osize + 8_I8P * r
    if (size_n > 0_I8P) record = record + size_n + 4_I8P
    call btree2_open(context, layout%address, merge(11_I4P, 10_I4P, size_n > 0_I8P), record, tree, error)
