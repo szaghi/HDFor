@@ -104,6 +104,7 @@ export default withMermaid({
           { text: 'The contract', link: '/guide/contract' },
           { text: 'Errors',       link: '/guide/errors' },
           { text: 'Design',       link: '/guide/design' },
+          { text: 'Decisions',    link: '/guide/decisions' },
           { text: 'Performance',  link: '/guide/performance' },
           { text: 'Comparison',   link: '/guide/comparison' },
           { text: 'API',         link: '/api/' },
