@@ -16,7 +16,8 @@ use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_ARGUMENT, HDF5_ERROR_EXI
 use hdfor_filter, only : apply_filters, decode_filters, encode_filters, filter_pipeline, undo_filters
 use hdfor_group, only : first_name, hash_of_name, is_before
 use hdfor_header, only : MESSAGE_ATTRIBUTE, MESSAGE_DATASPACE, MESSAGE_DATATYPE, MESSAGE_FILL, MESSAGE_FILTERS, &
-                         MESSAGE_ATTRIBUTE_INFO, MESSAGE_GROUP_INFO, MESSAGE_LAYOUT, MESSAGE_LINK, MESSAGE_LINK_INFO
+                         MESSAGE_ATTRIBUTE_INFO, MESSAGE_GROUP_INFO, MESSAGE_LAYOUT, MESSAGE_LINK, MESSAGE_LINK_INFO, &
+                         MESSAGE_CONTINUATION
 use hdfor_signature, only : SIGNATURE
 use hdfor_selection, only : data_box, BOX_RANK_MAX
 use hdfor_store, only : byte_store
@@ -109,6 +110,11 @@ type :: writer_node
    integer(I4P)              :: level = 0_I4P         !< Level of compression; 0, in one piece.
    integer(I4P)              :: chunked = 0_I4P       !< Its chunks: the place of their plan in `chunks` of the file; 0 if it is
                                                       !< not in chunks (held apart: 360 bytes a record, szaghi/HDFor#4 5.7).
+   ! an object there before keeps its address when it changes: its first block, rewritten in place, leads to its new messages
+   integer(I4P)              :: anchor_version = 0_I4P !< Version of its header there before (1, 2); 0, none.
+   integer(I8P)              :: anchor = 0_I8P        !< Bytes of its first block there before.
+   integer(I8P)              :: hard_links = 1_I8P    !< Hard links to it, as a header of version 1 tells them.
+   type(byte_writer)         :: anchored              !< That first block, rewritten, until it is written at `address`.
 endtype writer_node
 
 type :: chunk_part
@@ -265,7 +271,7 @@ contains
    endif
    endsubroutine adopt
 
-   subroutine keep(self, i, messages, is_group, is_ordered, next_order)
+   subroutine keep(self, i, messages, is_group, is_ordered, next_order, version, first, links)
    !< Keep the messages of an object there before, those that its new header has as they are, and what it is.
    class(hdf5_writer), intent(inout) :: self     !< The file.
    integer(I4P),       intent(in)    :: i        !< The object.
@@ -273,12 +279,20 @@ contains
    logical,            intent(in)    :: is_group !< It is a group.
    logical,            intent(in), optional :: is_ordered !< A group that keeps the order of creation of its links.
    integer(I8P),       intent(in), optional :: next_order !< The order of creation its next link gets.
+   integer(I4P),       intent(in), optional :: version !< Version of its header (1, 2): it keeps its address when it changes.
+   integer(I8P),       intent(in), optional :: first   !< Bytes of the first block of its header.
+   integer(I8P),       intent(in), optional :: links   !< Hard links to it (a header of version 1).
 
    self%nodes(i)%kept = messages
    if (present(is_ordered)) self%nodes(i)%is_ordered = is_ordered
    if (present(next_order)) self%nodes(i)%next_order = max(self%nodes(i)%next_order, next_order)
    self%nodes(i)%is_group = is_group
    self%nodes(i)%is_loaded = .true.
+   if (present(version) .and. present(first)) then
+      self%nodes(i)%anchor_version = version
+      self%nodes(i)%anchor = first
+   endif
+   if (present(links)) self%nodes(i)%hard_links = max(links, 1_I8P)
    endsubroutine keep
 
    subroutine take(self, i, messages, names)
@@ -2130,12 +2144,14 @@ contains
    if (self%store%ranks() == 1_I4P) then
       call lay_out
       if (.not.error%failed() .and. w%n > 0_I8P) call self%store%write_I1P(base, w%b, w%n, error) ! none if nothing changed
+      call write_anchors
       bytes = w%n
    else ! the owners encode the headers of their datasets and send them to rank 0, which lays out all in the same order
       call encode_own
       if (self%store%rank() == 0_I4P) then
          if (.not.error%failed()) call lay_out
          if (.not.error%failed() .and. w%n > 0_I8P) call self%store%write_I1P(base, w%b, w%n, error) ! none if nothing changed
+         call write_anchors
       endif
       allocate(laid(self%nodes_number+1))
       laid(1) = w%n
@@ -2174,6 +2190,19 @@ contains
       call self%store%publish(error)
    endif
    contains
+      subroutine write_anchors
+      !< Write the first block of each object there before that changed, rewritten to lead to its new messages, at its address:
+      !< after the metadata it leads to.
+      integer(I4P) :: j !< Counter.
+
+      do j = 1_I4P, self%nodes_number
+         if (self%nodes(j)%anchored%n == 0_I8P) cycle
+         if (.not.error%failed()) call self%store%write_I1P(self%nodes(j)%address, self%nodes(j)%anchored%b, &
+                                                            self%nodes(j)%anchored%n, error)
+         self%nodes(j)%anchored%n = 0_I8P
+      enddo
+      endsubroutine write_anchors
+
       subroutine lay_out
       !< Lay the metadata out after the data: every header gets its address. In a file of several ranks rank 0 does it alone,
       !< and gives the addresses to the others: 16 ranks of a machine laying out the same metadata at once closed 10^5 datasets
@@ -2338,6 +2367,124 @@ contains
    call w%put(flags, 1)
    endsubroutine put_head
 
+   subroutine put_anchored(node, messages, w, base)
+   !< Append the new messages of an object there before, in a block that its first block, rewritten in place (`anchored`, written
+   !< at its address after the metadata), leads to by a continuation message: its address stays, and so every reference to it.
+   !< The first block keeps its size and the version of the header: of version 2, a continuation, null messages, its checksum;
+   !< of version 1, the same in the framing of version 1 (and the new block too). Nothing is appended if the first block is too
+   !< small to lead anywhere: the object then gets a new header elsewhere.
+   type(writer_node), intent(inout) :: node     !< The object.
+   type(byte_writer), intent(in)    :: messages !< The messages, each with its head as in a header of version 2.
+   type(byte_writer), intent(inout) :: w        !< The metadata.
+   integer(I8P),      intent(in)    :: base     !< Address of the metadata.
+   type(byte_writer)                :: block    !< The new block.
+   type(byte_writer)                :: a        !< The first block, rewritten.
+   integer(I8P)                     :: data     !< Bytes of the messages of the first block.
+   integer(I8P)                     :: rest     !< Of them, after the continuation.
+   integer(I8P)                     :: wide     !< Bytes of the size of the messages (version 2).
+   integer(I8P)                     :: count_   !< Messages of the header (version 1).
+   integer(I8P)                     :: at       !< Where the block starts in the metadata.
+   logical                          :: fits     !< The first block can lead to the new one.
+
+   a%n = 0_I8P
+   node%anchored = a
+   fits = .false.
+   if (node%anchor_version == 2_I4P) then
+      do wide = 1_I8P, 8_I8P ! the smallest size of the size that fits, 1, 2, 4 or 8 bytes
+         if (wide /= 1_I8P .and. wide /= 2_I8P .and. wide /= 4_I8P .and. wide /= 8_I8P) cycle
+         data = node%anchor - 6_I8P - wide - 4_I8P
+         rest = data - 20_I8P
+         if (rest < 0_I8P) exit
+         if (wide < 8_I8P) then
+            if (data >= ishft(1_I8P, 8 * int(wide))) cycle
+         endif
+         if (rest == 0_I8P .or. rest >= 4_I8P) then
+            fits = .true.
+            exit
+         endif
+      enddo
+      if (.not.fits) return
+      call block%put_text('OCHK')
+      call block%put_bytes(messages%b, messages%n)
+      if (node%attributes%n > 0_I8P) call block%put_bytes(node%attributes%b, node%attributes%n)
+      call block%put(lookup3(block%b(1:block%n), block%n), 4)
+      at = w%n
+      call w%put_bytes(block%b, block%n)
+      call a%put_text('OHDR')
+      call a%put(2_I8P, 1)
+      call a%put(merge(0_I8P, merge(1_I8P, merge(2_I8P, 3_I8P, wide == 4_I8P), wide == 2_I8P), wide == 1_I8P), 1)
+      call a%put(data, int(wide))
+      call put_head(a, MESSAGE_CONTINUATION, 16_I8P, 0_I8P)
+      call a%put(base + at, 8)
+      call a%put(block%n, 8)
+      do while (rest > 0_I8P) ! null messages, of 65535 bytes at most
+         count_ = min(rest - 4_I8P, 65535_I8P)
+         if (rest - 4_I8P - count_ > 0_I8P .and. rest - 4_I8P - count_ < 4_I8P) count_ = count_ - 4_I8P
+         call put_head(a, 0_I4P, count_, 0_I8P)
+         call a%pad(a%n + count_)
+         rest = rest - 4_I8P - count_
+      enddo
+      call a%put(lookup3(a%b(1:a%n), a%n), 4)
+   elseif (node%anchor_version == 1_I4P) then
+      data = node%anchor - 16_I8P
+      rest = data - 24_I8P
+      if (rest < 0_I8P .or. mod(data, 8_I8P) /= 0_I8P) return
+      count_ = 0_I8P
+      call frame(messages)
+      call frame(node%attributes)
+      if (count_ < 0_I8P) return
+      call w%align(8_I8P) ! the blocks of a header of version 1 start aligned
+      at = w%n
+      call w%put_bytes(block%b, block%n)
+      call a%put(1_I8P, 1)
+      call a%put(0_I8P, 1)
+      call a%put(count_ + 1_I8P + (rest + 65535_I8P) / 65536_I8P, 2) ! with the continuation and the null messages
+      call a%put(node%hard_links, 4)
+      call a%put(data, 4)
+      call a%pad(16_I8P)
+      call a%put(int(MESSAGE_CONTINUATION, I8P), 2)
+      call a%put(16_I8P, 2)
+      call a%put(0_I8P, 4)
+      call a%put(base + at, 8)
+      call a%put(block%n, 8)
+      do while (rest > 0_I8P) ! null messages, of 65528 bytes at most (a multiple of 8)
+         count_ = min(rest - 8_I8P, 65528_I8P)
+         call a%put(0_I8P, 2)
+         call a%put(count_, 2)
+         call a%put(0_I8P, 4)
+         call a%pad(a%n + count_)
+         rest = rest - 8_I8P - count_
+      enddo
+   else
+      return
+   endif
+   node%anchored = a
+   contains
+      subroutine frame(m)
+      !< Append messages framed as in a header of version 1 to the new block: a head of 8 bytes, the data to a multiple of 8.
+      type(byte_writer), intent(in) :: m    !< The messages, framed as in a header of version 2.
+      integer(I8P)                  :: p, n, padded !< A message: bytes before it, its bytes, them to a multiple of 8.
+
+      p = 0_I8P
+      do while (p + 4_I8P <= m%n .and. count_ >= 0_I8P)
+         n = iand(int(m%b(p+2), I8P), 255_I8P) + 256_I8P * iand(int(m%b(p+3), I8P), 255_I8P)
+         padded = (n + 7_I8P) / 8_I8P * 8_I8P
+         if (padded > 65535_I8P .or. p + 4_I8P + n > m%n) then
+            count_ = -1_I8P ! does not fit a header of version 1
+            return
+         endif
+         call block%put(iand(int(m%b(p+1), I8P), 255_I8P), 2)
+         call block%put(padded, 2)
+         call block%put(iand(int(m%b(p+4), I8P), 255_I8P), 1)
+         call block%put(0_I8P, 3)
+         if (n > 0_I8P) call block%put_bytes(m%b(p+5:p+4+n), n)
+         call block%pad(block%n + padded - n)
+         count_ = count_ + 1_I8P
+         p = p + 4_I8P + n
+      enddo
+      endsubroutine frame
+   endsubroutine put_anchored
+
    subroutine put_header(node, messages, w, base)
    !< Append an object header: the messages given, then the attributes.
    type(writer_node), intent(inout) :: node     !< The object; it gets its address.
@@ -2349,6 +2496,10 @@ contains
    integer(I8P)                     :: flags    !< Flags of the header.
    integer(I4P)                     :: wide     !< Bytes of the size.
 
+   if (node%is_kept .and. node%anchor_version > 0_I4P) then ! there before: it keeps its address, its first block leads here
+      call put_anchored(node, messages, w, base)
+      if (node%anchored%n > 0_I8P) return
+   endif
    n = messages%n + node%attributes%n
    first = w%n
    node%address = base + first

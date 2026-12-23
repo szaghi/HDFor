@@ -2098,7 +2098,48 @@ contains
          if (m%n > 0_I8P) call kept%put_bytes(header%bytes%b(m%at+1:m%at+m%n), m%n)
       endassociate
    enddo
-   call self%writer%keep(i, kept, is_group_, is_ordered, largest + 1_I8P)
+   if (is_pointed_to()) then ! it keeps its address when it changes: the references to it stay right
+      call self%writer%keep(i, kept, is_group_, is_ordered, largest + 1_I8P, header%version, header%first, header%links)
+   else
+      call self%writer%keep(i, kept, is_group_, is_ordered, largest + 1_I8P)
+   endif
+   contains
+      logical function is_pointed_to()
+      !< Return true if other objects point to the object, as far as its attributes tell: a dimension scale (CLASS of value
+      !< DIMENSION_SCALE: DIMENSION_LIST of datasets), a dataset with scales (DIMENSION_LIST: the REFERENCE_LIST of its scales),
+      !< a scale with datasets (REFERENCE_LIST). Such an object keeps its address when it changes (its first block, rewritten
+      !< in place, leads to its new messages); the others get a new header elsewhere, nothing there before written over
+      !< (szaghi/HDFor#4: the references of other datasets to an object are not known without reading every dataset).
+      integer(I4P)              :: m     !< A message.
+      integer(I8P)              :: first, length !< Where the name of an attribute is in its message, its length.
+      character(:), allocatable :: name  !< Its name.
+
+      is_pointed_to = .false.
+      do m = 1_I4P, header%messages_number
+         associate(msg => header%messages(m))
+            if (msg%kind /= MESSAGE_ATTRIBUTE .or. msg%n < 9_I8P) cycle
+            first = merge(9_I8P, 8_I8P, header%bytes%b(msg%at+1) == 3_I1P) ! version 3 has the encoding before the name
+            length = iand(int(header%bytes%b(msg%at+3), I8P), 255_I8P) + 256_I8P * iand(int(header%bytes%b(msg%at+4), I8P), 255_I8P)
+            if (length < 2_I8P .or. first + length > msg%n) cycle
+            name = text_at(msg%at + first, length - 1_I8P)
+            if (name == 'DIMENSION_LIST' .or. name == 'REFERENCE_LIST') is_pointed_to = .true.
+            if (name == 'CLASS') is_pointed_to = is_pointed_to .or. index(text_at(msg%at, msg%n), 'DIMENSION_SCALE') > 0
+         endassociate
+         if (is_pointed_to) return
+      enddo
+      endfunction is_pointed_to
+
+      function text_at(at, n) result(t)
+      !< Return bytes of the header as text.
+      integer(I8P), intent(in)  :: at, n !< Bytes before them, their number.
+      character(:), allocatable :: t     !< The text.
+      integer(I8P)              :: q     !< Counter.
+
+      allocate(character(n) :: t)
+      do q = 1_I8P, n
+         t(q:q) = achar(iand(int(header%bytes%b(at+q), I4P), 255_I4P))
+      enddo
+      endfunction text_at
    endsubroutine load
 
    subroutine create_group(self, path, error, track_order)

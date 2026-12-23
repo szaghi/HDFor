@@ -32,6 +32,7 @@ call from_hdfor('dense', '/many', '/many/d001')
 call from_hdfor('compressed', '/', '/packed')
 call from_hdfor('grows', '/', '/series')
 call from_hdfor('text', '/', '/words')
+call follow_scales('scales')
 call test_errors
 call test_unsigned(output//'hdfor_changed_unsigned.h5')
 if (.not.is_kept) call clean
@@ -201,9 +202,9 @@ contains
 
    subroutine clean
    !< Delete the files, as nobody asked to keep them.
-   character(*), parameter :: LABELS(10) = [character(18) :: 'superblock0', 'superblock2', 'superblock3', &
+   character(*), parameter :: LABELS(11) = [character(18) :: 'superblock0', 'superblock2', 'superblock3', &
                                             'chunks_superblock0', 'chunks_limits', 'tree', 'dense', 'compressed', 'grows', &
-                                            'text']                     !< The files.
+                                            'text', 'scales']           !< The files.
    integer(I4P)            :: i, unit, ios                              !< Counter, unit, status.
 
    do i = 1_I4P, size(LABELS)
@@ -215,6 +216,38 @@ contains
    open(newunit=unit, file=output//'hdfor_changed_unsigned.h5', status='old', iostat=ios)
    if (ios == 0_I4P) close(unit, status='delete')
    endsubroutine clean
+
+   subroutine follow_scales(label)
+   !< The file of the library with dimension scales: scales and datasets get an attribute, a dataset is attached to a scale whose
+   !< REFERENCE_LIST the library wrote; the scales of every dataset stay.
+   character(*), intent(in)  :: label   !< Its name, without .h5.
+   type(hdf5_file)           :: f, g    !< The file, changed, then read again by another object.
+   type(hdf5_error)          :: error   !< The error.
+   character(:), allocatable :: list(:) !< Scales of a dataset.
+
+   call copy(REFERENCE//label//'.h5', output//'hdfor_changed_'//label//'.h5')
+   call f%open(output//'hdfor_changed_'//label//'.h5', error, action='readwrite')
+   call f%write('/x', 'changed', error, attribute='note')
+   call f%write('/group/z', 'changed', error, attribute='note')
+   call f%write('/field', 'changed', error, attribute='note')
+   call f%write('/extra', [1._R8P, 2._R8P, 3._R8P, 4._R8P], error)
+   call f%attach_scales('/extra', ['/x'], error)
+   call f%close(error)
+   call check(.not.error%failed(), label//': scales and datasets changed '//trim(error%message))
+   call g%open(output//'hdfor_changed_'//label//'.h5', error)
+   call g%scales('/field', list, error)
+   call check(.not.error%failed() .and. size(list) == 2, label//': /field, 2 scales '//trim(error%message))
+   if (size(list) == 2) call check(list(1) == '/x' .and. list(2) == '/y', label//': /field, x and y')
+   call g%scales('/partly', list, error)
+   if (size(list) == 3) call check(list(1) == '/x' .and. len_trim(list(2)) == 0 .and. list(3) == '/group/z', &
+                                   label//': /partly, x, none, group/z')
+   call g%scales('/two_on_one', list, error)
+   if (size(list) == 1) call check(list(1) == '/x', label//': /two_on_one, x first')
+   call g%scales('/extra', list, error)
+   call check(size(list) == 1, label//': /extra, 1 scale')
+   if (size(list) == 1) call check(list(1) == '/x', label//': /extra, x')
+   call g%close
+   endsubroutine follow_scales
 
    subroutine test_unsigned(filename)
    !< A dataset of unsigned integers that grows, there before, grown again (VTKHDF's Types, when a series is continued): its

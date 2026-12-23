@@ -297,7 +297,17 @@ that get a link or whose attributes change, their other messages and links copie
 dense ones too), and of the groups above them; the superblock, last, leads to them. A
 program killed while it changes a file leaves it as it was at the last `flush` or `close`, or after. The space of the headers
 replaced is not used again. `scripts/check_killed_change.sh` kills, at 100 moments drawn at random, a program that changes a
-file step after step: every file reads, with h5py, as it was after the last step done, or one step later, never half a step. A group with an external link, a shared attribute, an attribute larger than 64 kB and a file with a
+file step after step: every file reads, with h5py, as it was after the last step done, or one step later, never half a step.
+
+One kind of object is the exception: a dimension scale, or a dataset with scales, that changes keeps its address, because
+the other datasets point to it by that address (their `DIMENSION_LIST`, the `REFERENCE_LIST` of the scales; netCDF-4 finds
+its dimensions so). The first block of its header is written again in place, at the end of the `flush` or the `close`, after
+the messages it now leads to, as the HDF5 library does: the references of the other datasets stay right. A program killed
+during those last few writes can leave some of these objects of a step changed and others not yet. An object that a
+reference of another kind points to (written by `write_references`, or by the library) is not known as such until every
+dataset is read: it gets a new header when it changes, and those references keep leading to the old one.
+
+A group with an external link, a shared attribute, an attribute larger than 64 kB and a file with a
 user block are not changed; the objects themselves are not deleted (they come with a next step of the
 [plan](https://github.com/szaghi/HDFor/issues/4)).
 

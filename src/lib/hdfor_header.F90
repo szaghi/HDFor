@@ -45,6 +45,9 @@ endtype header_message
 type :: object_header
    !< The messages of an object.
    integer(I8P)                      :: address = 0_I8P  !< Address of the header.
+   integer(I4P)                      :: version = 0_I4P  !< Its version: 1 or 2.
+   integer(I8P)                      :: first = 0_I8P    !< Bytes of its first block, from its address (checksum included).
+   integer(I8P)                      :: links = 1_I8P    !< Hard links to the object, as a header of version 1 tells them.
    integer(I4P)                      :: messages_number = 0_I4P !< Messages.
    type(header_message), allocatable :: messages(:)      !< The messages.
    type(byte_writer)                 :: bytes            !< Their bytes, one after the other.
@@ -183,6 +186,10 @@ contains
       call error%set(HDF5_ERROR_FORMAT, 'damaged file: no object header at address '//text_of(address), address)
       return
    endif
+   header%version = 1_I4P
+   header%first = 16_I8P + n
+   c%at = 4_I8P
+   header%links = c%get(4)
    where = address + 16_I8P
    last = 0_I4P
    blocks = 0_I4P
@@ -237,6 +244,8 @@ contains
    before = merge(6_I8P, 4_I8P, btest(flags, 2))
    where = address
    n = start + n + 4_I8P
+   header%version = 2_I4P
+   header%first = n
    last = 0_I4P
    blocks = 0_I4P
    do while (where >= 0_I8P)
