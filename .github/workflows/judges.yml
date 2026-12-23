@@ -38,7 +38,7 @@ jobs:
   # the files HDFor writes, in an image of fortran-toolchains that has FoBiS, a compiler and Python's venv
   written:
     runs-on: ubuntu-24.04
-    container: ghcr.io/szaghi/fortran-toolchains:lfortran-0.69-lite
+    container: ghcr.io/szaghi/fortran-toolchains:lfortran-0.71-lite
     steps:
       - uses: actions/checkout@v7
       - name: The tests
