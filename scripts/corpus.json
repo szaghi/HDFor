@@ -1,0 +1,126 @@
+{
+ "files": {
+  "filters/filters.h5": {
+   "writer": "filters",
+   "versions": {
+    "h5py": "3.16.0",
+    "hdf5": "2.0.0",
+    "hdf5plugin": "7.1.0",
+    "szip": true
+   },
+   "bytes": 67784,
+   "sha256": "d2c597a2ddea21aac1cdedd7d91af840ee04cfc65ac269553b366ec518bd266d",
+   "committed": false
+  },
+  "h5py-3.11/default.h5": {
+   "writer": "h5py-3.11",
+   "versions": {
+    "h5py": "3.11.0",
+    "hdf5": "1.14.2"
+   },
+   "bytes": 32468,
+   "sha256": "e7e6bf23134accaaae3104c33b31f898b2f096dce6dd20abd2e2e7fbbe28d0fc",
+   "committed": false
+  },
+  "h5py-3.11/latest.h5": {
+   "writer": "h5py-3.11",
+   "versions": {
+    "h5py": "3.11.0",
+    "hdf5": "1.14.2"
+   },
+   "bytes": 21461,
+   "sha256": "e65c6558fd5f5ad6be6a789ffea46a02df3cbdf2efe8266e4441fcf7a1403232",
+   "committed": false
+  },
+  "h5py-3.16/default.h5": {
+   "writer": "h5py-3.16",
+   "versions": {
+    "h5py": "3.16.0",
+    "hdf5": "2.0.0"
+   },
+   "bytes": 32468,
+   "sha256": "1834d7a5a0ff5ccae6f637d3908ec40b65da88641df3a1715f6d12f6ac6dbe3b",
+   "committed": false
+  },
+  "h5py-3.16/latest.h5": {
+   "writer": "h5py-3.16",
+   "versions": {
+    "h5py": "3.16.0",
+    "hdf5": "2.0.0"
+   },
+   "bytes": 21461,
+   "sha256": "f8d163f4d13f259921b202c98164c6830437c09cf16a88ed481ad1cbaee0d808",
+   "committed": false
+  },
+  "jld2/jld2.jld2": {
+   "writer": "jld2",
+   "versions": {
+    "julia": "1.11.7",
+    "JLD2": "0.6.3"
+   },
+   "bytes": 1727,
+   "sha256": "cb42132bdb95e7286a5e5851e0401444b4e04ad8e373082b75df844686604c86",
+   "committed": false
+  },
+  "netcdf4/netcdf4.nc": {
+   "writer": "netcdf4",
+   "versions": {
+    "netCDF4": "1.7.6",
+    "netcdf": "4.10.1",
+    "hdf5": "2.2.0"
+   },
+   "bytes": 20758,
+   "sha256": "2b91db9ab84a30352047a8970c382ecfd259d9bbff1da8fa0e51d2b513e8d477",
+   "committed": false
+  },
+  "netcdf4/netcdf4_classic.nc": {
+   "writer": "netcdf4",
+   "versions": {
+    "netCDF4": "1.7.6",
+    "netcdf": "4.10.1",
+    "hdf5": "2.2.0"
+   },
+   "bytes": 19508,
+   "sha256": "681c5b8050d3f6a0b3d27fe4f7cd1a003182c35b7e68ea20888874559618a0c5",
+   "committed": false
+  },
+  "pytables/pytables.h5": {
+   "writer": "pytables",
+   "versions": {
+    "tables": "3.11.1",
+    "hdf5": "1.14.6"
+   },
+   "bytes": 545598,
+   "sha256": "7796bd2d4d257d291d916424c46d6ab35bb5398b593bbe1b6163f7d300d93f0e",
+   "committed": false
+  },
+  "pytables/pytables_blosc.h5": {
+   "writer": "pytables",
+   "versions": {
+    "tables": "3.11.1",
+    "hdf5": "1.14.6"
+   },
+   "bytes": 545816,
+   "sha256": "0fcf1f72ee02c369b17a1f73a75cc0fff0074a63598c73e33083fcb86fed3edd",
+   "committed": false
+  },
+  "vtk/image.vtkhdf": {
+   "writer": "vtk",
+   "versions": {
+    "vtk": "9.7.3"
+   },
+   "bytes": 5992,
+   "sha256": "c8412f6292eafe746a64518723fe565c94fe20dde0098a32e2b0a54b9dba9215",
+   "committed": true
+  },
+  "vtk/unstructured.vtkhdf": {
+   "writer": "vtk",
+   "versions": {
+    "vtk": "9.7.3"
+   },
+   "bytes": 41448,
+   "sha256": "854f04ad681a091d0787317009b1b2828c27ad0cc23174a0fde0b8dd53e2a5e1",
+   "committed": true
+  }
+ }
+}

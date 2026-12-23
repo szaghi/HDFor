@@ -3,9 +3,10 @@
 
 Usage: build/judges/h5py-3.16/bin/python scripts/compare_h5py.py [--tool PROGRAM] [--jobs N] [--scratch DIR] PATH...
 
-PATH is a file or a directory, searched for *.h5. PROGRAM is hdfor_tool_dump, built by `fobis build --mode tools-gnu`
+PATH is a file or a directory, searched for *.h5 (and the *.nc, *.vtkhdf and *.jld2 of the corpus, which are HDF5 files). PROGRAM is hdfor_tool_dump, built by `fobis build --mode tools-gnu`
 (or tools-nvf, tools-intel) into exe-tools/. A dataset that HDFor refuses is counted apart, with the reason; the equal
-ones and the refused ones must add up to h5py's. Exit status 1 if one differs, is missing, or a file cannot be read.
+ones and the refused ones must add up to h5py's. A dataset of a kind the tool does not write out (text, compound,
+complex...) is read by HDFor and counted as read, not compared. Exit status 1 if one differs, is missing, or a file cannot be read.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 SECONDS = 600
 LARGEST = 4 << 30  # bytes of a dataset: above it h5py would fill the memory with the zeros of a sparse file
+SUFFIXES = (".h5", ".nc", ".vtkhdf", ".jld2")  # files searched for in a directory
 KINDS = {"R8P": "<f8", "R4P": "<f4", "I8P": "<i8", "I4P": "<i4", "I2P": "<i2", "I1P": "|i1"}
 
 
@@ -61,7 +63,8 @@ def compare(path: Path, tool: Path, scratch: Path) -> tuple[int, Counter[str], l
             kind, dims, name = line.split("\t")
             if kind == "refused":
                 if name in theirs:
-                    refused[dims] += 1
+                    reason = dims if not dims.startswith("kind ") else f"read, not compared ({dims})"
+                    refused[reason] += 1
                     ours.add(name)
                 continue
             ours.add(name)
@@ -74,7 +77,7 @@ def compare(path: Path, tool: Path, scratch: Path) -> tuple[int, Counter[str], l
                 break
             if d is None:
                 problems.append(f"{path}: {name} is not in h5py's list")
-            elif d.shape != shape or d.dtype.newbyteorder("<") != np.dtype(KINDS[kind]):
+            elif d.shape != shape or _kind(d.dtype) != np.dtype(KINDS[kind]):
                 problems.append(f"{path}: {name} is {kind} {shape}, for h5py {d.dtype} {d.shape}")
             elif shape is not None and np.asarray(d[()]).astype(KINDS[kind]).tobytes() != a:
                 problems.append(f"{path}: {name} differs")
@@ -83,6 +86,12 @@ def compare(path: Path, tool: Path, scratch: Path) -> tuple[int, Counter[str], l
         problems += [f"{path}: {name} is missing" for name in theirs if name not in ours]
     raw.unlink()
     return equal, refused, problems
+
+
+def _kind(dtype: np.dtype) -> np.dtype:
+    """Return the kind HDFor gives a dataset of h5py's dtype: little-endian; a boolean, h5py's enumeration of 1-byte
+    integers, as those integers."""
+    return np.dtype("i1") if dtype.kind == "b" else dtype.newbyteorder("<")
 
 
 def main() -> int:
@@ -94,7 +103,7 @@ def main() -> int:
     parser.add_argument("--scratch", type=Path, default=ROOT / "build")
     parser.add_argument("--all", action="store_true", help="print every problem, not the first 20")
     args = parser.parse_args()
-    files = [f for p in args.paths for f in (sorted(p.rglob("*.h5")) if p.is_dir() else [p])]
+    files = [f for p in args.paths for f in (sorted(g for x in SUFFIXES for g in p.rglob(f"*{x}")) if p.is_dir() else [p])]
     work = partial(compare, tool=args.tool.resolve(), scratch=args.scratch)
     equal, refused, problems = 0, Counter(), []
     with ProcessPoolExecutor(args.jobs) as pool:
@@ -104,9 +113,14 @@ def main() -> int:
             problems += p
     for p in problems[: None if args.all else 20]:
         print(f"FAIL {p}")
+    read = {k: v for k, v in refused.items() if k.startswith("read, not compared")}
+    refused = Counter({k: v for k, v in refused.items() if k not in read})
+    for reason, n in sorted(read.items(), key=lambda kv: -kv[1]):
+        print(f"{n:9d}  {reason}")
     for reason, n in refused.most_common():
         print(f"{n:9d}  refused: {reason}")
-    print(f"compare: {len(files)} files, {equal} datasets equal, {sum(refused.values())} refused", end=", ")
+    print(f"compare: {len(files)} files, {equal} datasets equal, {sum(read.values())} read not compared, "
+          f"{sum(refused.values())} refused", end=", ")
     print(f"{len(problems)} problems")
     return 1 if problems else 0
 
