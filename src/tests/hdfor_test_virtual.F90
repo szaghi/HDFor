@@ -18,6 +18,8 @@ real(R8P), allocatable    :: x(:,:), y(:,:), a(:), b(:) !< Reals read.
 integer(I4P), allocatable :: k(:,:), l(:,:) !< Integers read.
 character(:), allocatable :: text         !< Text read.
 character(:), allocatable :: listed(:)    !< Names read.
+logical                   :: is_there     !< An object is there.
+character(16)             :: what         !< What it is.
 real(R8P)                 :: part(3,2)    !< A box.
 character(6), parameter   :: NAMES(3) = ['same  ', 'other ', 'partly'] !< The virtual datasets of 4 rows.
 integer(I4P)              :: checks = 0   !< Checks done.
@@ -64,8 +66,10 @@ call check(.not.error%failed() .and. all(a(1:3) == [101.5_R8P, 102._R8P, 102.5_R
 call f%read_allocatable('/nowhere', a, error)
 call check(error%code == HDF5_ERROR_OPEN, 'an external link to a file not found: '//trim(error%message))
 ! what is asked of a path through an external link is answered in the other file, as read answers it
-call check(f%has('/linked', error) .and. .not.error%failed(), 'has: an external link to a dataset '//trim(error%message))
-call check(f%kind_of('/linked', error) == 'R8P', 'kind_of: an external link to a dataset: '//f%kind_of('/linked'))
+is_there = f%has('/linked', error) ! apart: a function that sets error, then error read (not in one expression)
+call check(is_there .and. .not.error%failed(), 'has: an external link to a dataset '//trim(error%message))
+what = f%kind_of('/linked', error)
+call check(what == 'R8P' .and. .not.error%failed(), 'kind_of: an external link to a dataset: '//what)
 call check(f%kind_of('/linked_group') == 'group', 'kind_of: an external link to a group: '//f%kind_of('/linked_group'))
 call check(f%has('/linked_group/b') .and. f%kind_of('/linked_group/b') == 'R8P', 'a dataset in a group an external link leads to')
 call f%names('/linked_group', listed, error)
@@ -73,8 +77,10 @@ call check(.not.error%failed() .and. size(listed) > 0, 'names: of a group an ext
 call f%attribute_names('/linked', listed, error)
 call check(.not.error%failed() .and. any(listed == 'units'), 'attribute_names: through an external link '//trim(error%message))
 call check(f%has('/linked', attribute='units'), 'has: an attribute through an external link')
-call check(.not.f%has('/nowhere', error) .and. .not.error%failed(), 'has: an external link to a file not found, not an error')
-call check(len_trim(f%kind_of('/nowhere', error)) == 0 .and. .not.error%failed(), 'kind_of: that link, blank')
+is_there = f%has('/nowhere', error)
+call check(.not.is_there .and. .not.error%failed(), 'has: an external link to a file not found, not an error')
+what = f%kind_of('/nowhere', error)
+call check(len_trim(what) == 0 .and. .not.error%failed(), 'kind_of: that link, blank')
 call f%close
 
 call test_written_link
