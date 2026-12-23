@@ -50,6 +50,31 @@ jobs:
           apt-get -qq update && apt-get -qq install -y hdf5-tools
           bash scripts/check_h5diff.sh /usr/bin/h5diff
 
+  # the corpus (szaghi/HDFor#4, 4.1 and D24): files of the ecosystem made again, the same as their manifest, walked, and
+  # read by HDFor as by h5py. The writers run here (Docker for Julia); HDFor is built in an image of fortran-toolchains
+  corpus:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: build/corpus_venvs
+          key: corpus-venvs-${{ hashFiles('scripts/make_corpus.py') }}
+      - name: The corpus, made again, the same as its manifest
+        run: |
+          python3 scripts/make_corpus.py --check
+          python3 scripts/make_corpus.py
+          git diff --exit-code scripts/corpus.json
+      - name: Its structures
+        run: for f in $(find build/corpus -type f | sort); do python3 scripts/walk.py "$f" > /dev/null || exit 1; done
+      - name: Read by HDFor as by h5py
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w ghcr.io/szaghi/fortran-toolchains:gnu-16.2 bash -ec '
+            fobis fetch
+            fobis build --mode tools-gnu
+            python3 -m venv /tmp/h5py && /tmp/h5py/bin/pip install -q h5py==3.16.0 numpy
+            /tmp/h5py/bin/python scripts/compare_h5py.py --tool exe-tools/hdfor_tool_dump build/corpus'
+
   # damaged files, read by a program with every check of the compiler
   damaged:
     runs-on: ubuntu-24.04
