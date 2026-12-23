@@ -211,6 +211,12 @@ contains
    self%is_broken = .false.
    self%is_abandoned = .false. ! a file given up before, by the same object, is not this one
    self%mark = 0_I8P
+   ! nothing of a file written before by the same object: its references were put, at their places, into this one
+   self%fixups_number = 0_I4P
+   self%chunks_number = 0_I4P
+   if (allocated(self%chunks)) deallocate(self%chunks) ! their chunks held, if any, with them
+   self%extension = UNDEFINED_ADDRESS
+   self%is_adopting = .false.
    endsubroutine start
 
    subroutine start_from(self, root, end_, extension)

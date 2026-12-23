@@ -68,6 +68,7 @@ call read_references_old('references_superblock0')
 call read_references_revised
 call read_times
 call write_references(output//'hdfor_written_types_references.h5')
+call write_reused(output//'hdfor_written_types_reused_a.h5', output//'hdfor_written_types_reused_b.h5')
 call write_complex(output//'hdfor_written_types_complex.h5')
 #ifdef PENF_R16P
 call write_quads(output//'hdfor_written_types_quad.h5')
@@ -78,6 +79,8 @@ if (argument == '') then ! no directory asked: the files go
    call delete('hdfor_written_types_tables.h5')
    call delete('hdfor_written_types_sequences.h5')
    call delete('hdfor_written_types_references.h5')
+   call delete('hdfor_written_types_reused_a.h5')
+   call delete('hdfor_written_types_reused_b.h5')
    call delete('hdfor_written_types_unsigned.h5')
    call delete('hdfor_written_types_logical.h5')
 endif
@@ -867,6 +870,31 @@ contains
               trim(error%message))
    call f%close(error)
    endsubroutine read_times
+
+   subroutine write_reused(first, second)
+   !< One object writes a file with references, then another: the second gets nothing of the first (its references were put,
+   !< at their places, into the second file before the writer was reset at create).
+   character(*), intent(in)  :: first, second !< The files.
+   type(hdf5_file)           :: f             !< The file, both times.
+   type(hdf5_error)          :: error         !< The error.
+   real(R8P), allocatable    :: y(:)          !< A dataset of the second, read back.
+
+   call f%create(first, error)
+   call f%write('/x', [1._R8P, 2._R8P, 3._R8P], error)
+   call f%write_references('/refs', ['/x', '/x', '/x', '/x'], error)
+   call f%close(error)
+   call f%create(second, error)
+   call f%write('/y', spread(7._R8P, 1, 400), error)
+   call f%write('/x', [5._R8P], error)
+   call f%close(error)
+   call check(.not.error%failed(), 'reused: written '//trim(error%message))
+   call f%open(second, error)
+   call f%read_allocatable('/y', y, error)
+   call check(.not.error%failed() .and. allocated(y), 'reused: read '//trim(error%message))
+   if (allocated(y)) call check(size(y) == 400 .and. all(abs(y - 7._R8P) < 1.e-12_R8P), &
+                                'reused: the second file has none of the references of the first in its data')
+   call f%close
+   endsubroutine write_reused
 
    subroutine write_references(filename)
    !< References written by HDFor, read back.
