@@ -2090,19 +2090,37 @@ contains
    call conclude(failure, error)
    endsubroutine create_group
 
-   subroutine close(self, error)
-   !< Close the file. It is not an error if it is closed. The metadata of a file being written are written here.
-   class(hdf5_file), intent(inout)         :: self    !< The file.
-   type(hdf5_error), intent(out), optional :: error   !< The error.
-   type(hdf5_error)                        :: failure !< The error, local var.
+   subroutine close(self, error, image)
+   !< Close the file. It is not an error if it is closed. The metadata of a file being written are written here. With `image`,
+   !< the bytes of the file, as it is closed: of a file built in memory (`memory_store()`) or of any other, one rank's.
+   class(hdf5_file),          intent(inout)         :: self     !< The file.
+   type(hdf5_error),          intent(out), optional :: error    !< The error.
+   integer(I1P), allocatable, intent(out), optional :: image(:) !< The bytes of the file.
+   type(hdf5_error)                                 :: failure  !< The error, local var.
 
-   if (self%state == READING) call self%context%store%close(failure)
+   if (self%state == READING) then
+      if (present(image)) call take_image(self%context%store)
+      call self%context%store%close(failure)
+   endif
    if (self%state == WRITING) then
       call self%writer%commit(failure, closing=.true.)
+      if (present(image)) call take_image(self%writer%store)
       call self%writer%store%close(failure)
+   endif
+   if (present(image)) then
+      if (.not.allocated(image)) allocate(image(0))
    endif
    call discard(self)
    call conclude(failure, error)
+   contains
+      subroutine take_image(store)
+      !< Read the bytes of the store into the image.
+      class(byte_store), intent(inout) :: store !< The store.
+
+      if (failure%failed()) return
+      allocate(image(store%bytes()))
+      call store%read_I1P(0_I8P, image, size(image, kind=I8P), failure)
+      endsubroutine take_image
    endsubroutine close
 
    subroutine discard(self)

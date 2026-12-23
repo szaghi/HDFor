@@ -219,7 +219,7 @@ Every call returns its error in an optional `type(hdf5_error)` argument: a code,
 | `h5fget_name_f` | — | none | the caller named the file |
 | `h5fget_filesize_f` | — | none | Fortran's `inquire(file=name, size=n)` |
 | `h5fget_fileno_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
-| `h5fget_file_image_f` | a file in a byte array | step 4.6 |  |
+| `h5fget_file_image_f` | `f%close(error, image=bytes)` | today | the bytes of the file, of a file in memory (`memory_store()`) or of any other ([Files in memory](/guide/writing#files-in-memory)) |
 | `h5fget_dset_no_attrs_hint_f` | — | none | a layout hint: HDFor sizes each header to what its object holds |
 | `h5fset_dset_no_attrs_hint_f` | — | none | a layout hint: HDFor sizes each header to what its object holds |
 | `h5fget_info_f` | `f%info('/')` | step 6.3 |  |
@@ -420,8 +420,8 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pset_fapl_sec2_f` | — | none | a file driver of the library: HDFor has one store per kind of I/O (`stream_store`, `mpi_store`) |
 | `h5pset_alignment_f` | `mpi_store(comm, align=, threshold=)` | today | data and chunks aligned, from a threshold; metadata not |
 | `h5pget_alignment_f` | `mpi_store(comm, align=, threshold=)` | today | given by the caller, as it is |
-| `h5pset_fapl_core_f` | a store in memory | step 4.6 | files in memory |
-| `h5pget_fapl_core_f` | a store in memory | step 4.6 | files in memory |
+| `h5pset_fapl_core_f` | `store=memory_store()` | today | a file built in memory; `close(error, image=bytes)` gives it ([Files in memory](/guide/writing#files-in-memory)) |
+| `h5pget_fapl_core_f` | — | none | the store is the caller's choice: nothing to ask back |
 | `h5pset_fapl_family_f` | — | none | a file driver of the library: HDFor has one store per kind of I/O (`stream_store`, `mpi_store`) |
 | `h5pget_fapl_family_f` | — | none | a file driver of the library: HDFor has one store per kind of I/O (`stream_store`, `mpi_store`) |
 | `h5pset_cache_f` | — | none | a tuning knob of the library's caches and buffers: HDFor has no cache to size |
@@ -513,8 +513,8 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pset_chunk_cache_f` | — | none | a tuning knob of the library's caches and buffers: HDFor has no cache to size |
 | `h5pget_chunk_cache_f` | — | none | a tuning knob of the library's caches and buffers: HDFor has no cache to size |
 | `h5pcreate_class_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
-| `h5pset_file_image_f` | a store in memory | step 4.6 | files in memory |
-| `h5pget_file_image_f` | a store in memory | step 4.6 | files in memory |
+| `h5pset_file_image_f` | `store=memory_store(bytes)` | today | a file given as its bytes, read from memory |
+| `h5pget_file_image_f` | `f%close(error, image=bytes)` | today | the bytes of the file |
 | `h5pset_fapl_subfiling_f` | — | none | subfiling: a library mechanism around the format (out of scope, #4 §7); 5.3 aggregates with MPI-IO |
 | `h5pget_fapl_subfiling_f` | — | none | subfiling: a library mechanism around the format (out of scope, #4 §7); 5.3 aggregates with MPI-IO |
 | `h5pset_fapl_ioc_f` | — | none | subfiling: a library mechanism around the format (out of scope, #4 §7); 5.3 aggregates with MPI-IO |

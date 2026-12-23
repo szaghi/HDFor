@@ -52,6 +52,7 @@ the format, one by one.
 | Writing while computing: the write of a dataset of one rank started (`nonblocking=.true.`), its array read in place (or copied, `copy=.true.`), completed by `wait` | done: [Parallel files](./parallel#writing-while-computing) |
 | Dimension scales, as netCDF-4 and h5py's `dims` read them: written (`set_scale`, `attach_scales`) and read (`scales`); a file netCDF-C opens with its dimensions | done: [The ecosystem](./ecosystem) |
 | The filters of the ecosystem read: szip, n-bit, scale-offset, LZF, zstd | done: [Compression](./compression#reading) |
+| Files in memory (HDF5's file images): built in memory (`memory_store()`), their bytes at `close(error, image=...)`, read from bytes (`memory_store(bytes)`) | done: [Writing](./writing#files-in-memory) |
 
 ## Outside its scope
 

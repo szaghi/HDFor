@@ -302,6 +302,30 @@ written by HDFor is) and filtered as HDFor filters them, or not at all. Its last
 on; the index of its chunks is written again, as HDFor writes it (layout 3, a version 1 B-tree). Unsigned integers (as
 VTKHDF's `Types`) grow too: what is appended is written as they are written (`unsigned=.true.`).
 
+## Files in memory
+
+A file can be built in memory, without touching the disk, and its bytes taken when it is closed: to send it over MPI or a
+socket, to keep it in a database, or to write it where the program decides. HDF5 calls them file images:
+
+```fortran
+integer(int8), allocatable :: bytes(:)
+
+call f%create('', error, store=memory_store())   ! the name is not used
+call f%write('/field', field, error)
+call f%close(error, image=bytes)                 ! the file, byte for byte as it would be on disk
+```
+
+The same bytes are read as a file with `memory_store(bytes)`:
+
+```fortran
+call f%open('', error, store=memory_store(bytes))
+call f%read_allocatable('/field', back, error)
+call f%close(error)
+```
+
+`image=` gives the bytes of any file as it is closed, read or written, on disk or not. A file built in memory is the same, byte
+for byte, as the file written to disk from the same calls (`hdfor_test_memory`).
+
 ## What is in the file
 
 The data go to the file as they come, each dataset one piece, aligned to 8 bytes, little-endian. The metadata (names, kinds,

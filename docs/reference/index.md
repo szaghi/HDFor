@@ -13,6 +13,7 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | `is_hdf5(filename, error)` | true if a file has the signature of HDF5 |
 | `HDF5_OK`, `HDF5_ERROR_*` | the [codes](/guide/errors) |
 | `mpi_store(comm, info, align, threshold, gather, size_at_close)` | the store of the ranks of `comm`, from `hdfor_mpi` (MPI modes only): give it to `create` or `open`; its options, all optional, set MPI-IO's hints, the alignment of the pieces, the gathering of writes and the size set at `close` ([MPI-IO and file systems](/guide/mpi-io#the-store-s-options)) |
+| `memory_store(bytes)` | a store in memory, from `hdfor`: empty, to build a file in memory; with `bytes`, the file they are, to read it ([Files in memory](/guide/writing#files-in-memory)) |
 
 ## hdf5_file
 
@@ -22,7 +23,7 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 |---|---|---|
 | `open(filename, error, action, store)` | closed | opens a file that exists, to read it; with `action='readwrite'`, to add to it ([Changing a file](/guide/writing#changing-a-file)); with `store=mpi_store(comm)`, by every rank of `comm` ([Changing a file together](/guide/parallel#changing-a-file-together)) |
 | `create(filename, error, store, track_order)` | closed | creates a file, or replaces it, to write it; with `store=mpi_store(comm)`, by every rank of `comm` ([Parallel files](/guide/parallel)); with `track_order=.true.`, its groups keep the order of creation ([The order of creation](/guide/writing#the-order-of-creation)) |
-| `close(error)` | any | closes the file; not an error if it is closed |
+| `close(error, image)` | any | closes the file; not an error if it is closed; with `image`, the bytes of the file ([Files in memory](/guide/writing#files-in-memory)) |
 | `flush(error)` | writing | makes readable what was written so far |
 | `wait(error)` | writing | completes the writes this rank started with `nonblocking=.true.`; `flush`, `close` and a read of the file being written do it too ([Writing while computing](/guide/parallel#writing-while-computing)) |
 | `write(path, x, attribute, compression, error, unsigned, nonblocking, copy)` | writing | writes a dataset, or an attribute; integers unsigned with `unsigned=.true.` ([Unsigned integers](/guide/writing#unsigned-integers)); text of variable length with `variable=.true.`, in UTF-8 with `encoding='utf-8'` ([Text](/guide/writing#text)); with `nonblocking=.true.` the write of a declared dataset of one rank is started, and the call returns: the array is read in place, left as it is until `wait` (a variable, not an expression; declare it `asynchronous, target`), unless `copy=.true.` (always copied with nvfortran 26.9); without `mpi_store` the write is done at once ([Writing while computing](/guide/parallel#writing-while-computing); a field on the GPU: [Data on the GPU](/guide/parallel#data-on-the-gpu)) |

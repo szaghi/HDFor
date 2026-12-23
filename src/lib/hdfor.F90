@@ -12,6 +12,7 @@ use hdfor_compound, only : hdf5_table
 use hdfor_file, only : hdf5_dataset, hdf5_file, HDF5_UNLIMITED
 use hdfor_reference, only : hdf5_region
 use hdfor_signature, only : is_hdf5
+use hdfor_store_memory, only : memory_store
 implicit none
 private
 public :: hdf5_dataset
@@ -20,6 +21,7 @@ public :: hdf5_file
 public :: hdf5_region
 public :: hdf5_table
 public :: is_hdf5
+public :: memory_store
 public :: HDF5_UNLIMITED
 public :: HDF5_OK
 public :: HDF5_ERROR_OPEN, HDF5_ERROR_IO, HDF5_ERROR_SIGNATURE, HDF5_ERROR_FORMAT, HDF5_ERROR_CHECKSUM
