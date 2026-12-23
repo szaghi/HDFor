@@ -115,7 +115,7 @@ contains
    integer(I8P)                      :: used    !< Slots in use.
    integer(I8P)                      :: heap    !< Address of the heap of the names.
    integer(I8P)                      :: offset  !< Of a name in the heap.
-   integer(I8P)                      :: k, last, q !< Counters.
+   integer(I8P)                      :: k, last !< Counters.
 
    if (c%get(1) /= 1_I8P) then
       call error%set(HDF5_ERROR_FORMAT, 'damaged file: the list of the other files of a dataset', c%address)
@@ -150,9 +150,7 @@ contains
          c%short = .true.
          exit
       endif
-      do q = 1_I8P, last - offset ! character by character (a transfer into text of a length known at run time: LFortran spoils it)
-         source%external_names(k)(q:q) = achar(iand(int(names%b(offset+q), I4P), 255_I4P))
-      enddo
+      source%external_names(k) = transfer(names%b(offset+1:last), repeat(' ', int(last - offset)))
    enddo
    if (c%short) call error%set(HDF5_ERROR_FORMAT, 'damaged file: the list of the other files of a dataset', c%address)
    endsubroutine read_external
