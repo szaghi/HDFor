@@ -141,7 +141,7 @@ Paths for whole datasets; a handle, `d = f%dataset(path)`, for parts, growth and
 | `h5dset_extent_f` | `f%extend(d, dims)` | today | the last dimension, up to `max_dims`, or smaller |
 | `h5dset_extent_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5dsset_scale_f` | `f%set_scale(path, error, name)` | today | CLASS and NAME, as the library writes them ([The ecosystem](/guide/ecosystem#dimension-scales)) |
-| `h5dsattach_scale_f` | `f%attach_scales(path, list)` | today | the scales of all the dimensions in one call: DIMENSION_LIST, not REFERENCE_LIST |
+| `h5dsattach_scale_f` | `f%attach_scales(path, list)` | today | the scales of all the dimensions in one call: DIMENSION_LIST, and REFERENCE_LIST in a file of one rank |
 | `h5dsdetach_scale_f` | — | none | the scales are given once, when the dataset is written: HDFor adds to a file, it does not take back |
 | `h5dsis_attached_f` | `f%scales(path, list)` | today | the scale of each dimension, to compare |
 | `h5dsis_scale_f` | `f%read(path, text, attribute='CLASS')` | today | a scale has CLASS DIMENSION_SCALE |

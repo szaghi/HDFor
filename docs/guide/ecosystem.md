@@ -33,8 +33,12 @@ call f%read_allocatable('/lon', name, error, attribute='NAME')   ! 'longitude'
 ```
 
 A dimension with more than one scale gives the first. The library also lists, in an attribute `REFERENCE_LIST` of each scale,
-the datasets it is attached to: HDFor reads the scales by the datasets' `DIMENSION_LIST`, as h5py's `dims` and netCDF do,
-and does not write `REFERENCE_LIST`. The scales are given once: HDFor adds to a file, it does not take them back.
+the datasets it is attached to, each with its dimension: HDFor reads the scales by the datasets' `DIMENSION_LIST`, as h5py's
+`dims` and netCDF do, and writes `REFERENCE_LIST` too, as `H5DSattach_scale` does, so that the library's `H5DSis_attached`
+finds every pair (`scripts/check_attached.py` checks it). A scale there before keeps the datasets its `REFERENCE_LIST` had,
+the new ones added; a scale lists 4,000 datasets at most (one message of the header). Not in a file written by several ranks:
+there `DIMENSION_LIST` only. The scales are given once: HDFor adds to a file, it does not take them back. A scale, or a dataset
+with scales, of a file changed keeps its address ([Changing a file](./writing#changing-a-file)): the references stay right.
 
 ## netCDF-4
 

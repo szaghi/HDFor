@@ -3,8 +3,8 @@
    ! A scale is a dataset with the attributes CLASS ("DIMENSION_SCALE") and NAME; a dataset tells the scale of each dimension
    ! by its attribute DIMENSION_LIST: a sequence of references to objects for each dimension (the slowest first), empty for a
    ! dimension without one. The library also lists, in an attribute REFERENCE_LIST of the scale, the datasets it is attached
-   ! to: HDFor reads the scales by DIMENSION_LIST and does not write REFERENCE_LIST (readers of the scales, h5py's `dims` and
-   ! netCDF, do not need it).
+   ! to: HDFor reads the scales by DIMENSION_LIST, and writes REFERENCE_LIST too in a file of one rank (the library's
+   ! H5DSis_attached needs it; h5py's `dims` and netCDF do not).
    subroutine scales(self, path, list, error)
    !< Return the path of the scale of each dimension of a dataset, the fastest first; blank for a dimension without one, and for
    !< every dimension of a dataset without DIMENSION_LIST.
@@ -119,7 +119,8 @@
    subroutine attach_scales(self, path, list, error)
    !< Give the dimensions of a dataset their scales: the path of the scale of each dimension, the fastest first, as `dims`;
    !< blank for a dimension without one. The dataset and the scales are written or declared before, in this file; the scales
-   !< are made so by `set_scale`. Written once for a dataset: its attribute DIMENSION_LIST.
+   !< are made so by `set_scale`. Written once for a dataset: its attribute DIMENSION_LIST; in a file of one rank each scale also
+   !< lists the dataset in its REFERENCE_LIST, as H5DSattach_scale does (at most 4000 datasets for a scale: one message).
    class(hdf5_file), intent(inout)         :: self    !< The file.
    character(*),     intent(in)            :: path    !< Path of the dataset.
    character(*),     intent(in)            :: list(:) !< Paths of the scales.
@@ -134,6 +135,8 @@
    integer(I1P), allocatable               :: bytes(:) !< The elements of the attribute.
    integer(I8P)                            :: rank, k  !< Rank, counter.
    integer(I8P)                            :: o        !< Bytes of an address.
+   logical                                 :: is_listed !< The scales list their datasets (one rank).
+   integer(I8P), parameter                 :: ENTRIES_MAX = 4000_I8P !< Most datasets of a scale: REFERENCE_LIST in one message.
 
    call check_writing(self, failure, path)
    if (.not.failure%failed()) call self%dims(path, dims, failure)
@@ -151,6 +154,18 @@
             ' is not a scale: set_scale makes it one')
       endif
    enddo
+   is_listed = .false.
+   if (.not.failure%failed()) is_listed = self%writer%store%ranks() == 1_I4P
+   if (is_listed) then
+      do k = 1_I8P, size(list, kind=I8P)
+         if (failure%failed()) exit
+         if (len_trim(list(k)) == 0) cycle
+         call check_writing(self, failure, trim(list(k)), attribute='REFERENCE_LIST') ! a scale there before: its attributes
+         if (.not.failure%failed()) call keep_listed(trim(list(k)))
+         if (.not.failure%failed() .and. self%writer%scale_entries(trim(list(k))) + 1_I8P > ENTRIES_MAX) &
+            call failure%set(HDF5_ERROR_ARGUMENT, trim(list(k))//': a scale of more than '//text_of(ENTRIES_MAX)//' datasets')
+      enddo
+   endif
    if (failure%failed()) then
       call conclude(failure, error)
       return
@@ -182,7 +197,67 @@
          if (sizes(k) > 0_I8P) call self%writer%add_fixup(places(k), trim(list(rank + 1_I8P - k)))
       enddo
    endif
+   if (.not.failure%failed() .and. is_listed) then
+      do k = 1_I8P, rank ! list(k), the fastest first; the library counts the slowest 0
+         if (len_trim(list(k)) > 0) call self%writer%add_scale_entry(trim(list(k)), trim(path), rank - k)
+      enddo
+   endif
    call conclude(failure, error)
+   contains
+      subroutine keep_listed(scale)
+      !< Keep the entries of the REFERENCE_LIST of a scale there before, the first time it is attached: by the path of each
+      !< dataset, else by its address.
+      character(*), intent(in)  :: scale     !< Path of the scale.
+      type(data_source)         :: source    !< The attribute.
+      integer(I1P), allocatable :: entries(:) !< Its bytes.
+      integer(I8P), allocatable :: addresses(:) !< Addresses of the objects of the file.
+      character(:), allocatable :: paths(:)  !< Their paths.
+      integer(I8P)              :: address, dim, e, q !< An entry, counters.
+      integer(I4P)              :: i         !< The scale.
+      logical                   :: is_named  !< A path names its dataset.
+
+      if (.not.self%is_changing .or. self%writer%scale_entries(scale) > 0_I8P) return
+      i = self%writer%find(scale)
+      if (i == 0_I4P) return
+      if (.not.self%writer%nodes(i)%is_kept) return
+      if (index(self%writer%nodes(i)%attribute_names, achar(0)//'REFERENCE_LIST'//achar(0)) == 0) return
+      call self%prepare(scale, '', -1_I4P, source, failure, 'REFERENCE_LIST')
+      if (failure%failed()) return
+      if (trim(source%element%name) /= 'compound' .or. source%element%n < 12_I8P) then
+         call failure%set(HDF5_ERROR_UNSUPPORTED, scale//': a REFERENCE_LIST that is not a list of a reference and a dimension')
+         return
+      endif
+      call source_bytes(self%context, source, entries, failure)
+      if (.not.failure%failed()) call object_map(self, addresses, paths, failure)
+      if (failure%failed()) return
+      do e = 0_I8P, source%shape%n - 1_I8P
+         address = number(entries(e*source%element%n+1:e*source%element%n+self%context%osize)) ! the reference, then the
+         dim = number(entries(e*source%element%n+8_I8P+1:e*source%element%n+8_I8P+4))            ! dimension at 8, as written
+         is_named = .false.
+         do q = 1_I8P, size(addresses, kind=I8P)
+            if (addresses(q) == address) then
+               if (self%writer%find(trim(paths(q))) == 0_I4P) call check_writing(self, failure, trim(paths(q))) ! its groups read
+               if (failure%failed()) return
+               call self%writer%add_scale_entry(scale, trim(paths(q)), dim)
+               is_named = .true.
+               exit
+            endif
+         enddo
+         if (.not.is_named) call self%writer%add_scale_entry(scale, '', dim, address)
+      enddo
+      endsubroutine keep_listed
+
+      pure function number(b) result(v)
+      !< Return a number, little-endian.
+      integer(I1P), intent(in) :: b(:) !< Its bytes.
+      integer(I8P)             :: v    !< The number.
+      integer                  :: p    !< Counter.
+
+      v = 0_I8P
+      do p = size(b), 1, -1
+         v = ior(ishft(v, 8), iand(int(b(p), I8P), 255_I8P))
+      enddo
+      endfunction number
    endsubroutine attach_scales
 
    subroutine put_text_attribute(self, path, name, text, error)

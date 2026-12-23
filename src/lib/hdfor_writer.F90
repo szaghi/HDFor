@@ -129,6 +129,15 @@ type :: address_fixup
    character(:), allocatable :: target     !< Path of the object.
 endtype address_fixup
 
+type :: scale_entry
+   !< A dataset attached to a dimension scale, by one of its dimensions: an entry of the REFERENCE_LIST of the scale.
+   character(:), allocatable :: scale                       !< Path of the scale.
+   character(:), allocatable :: dataset                     !< Path of the dataset; blank if kept by its address.
+   integer(I8P)              :: address = UNDEFINED_ADDRESS !< Address of a dataset there before that no path names.
+   integer(I8P)              :: dim = 0_I8P                 !< Its dimension, the slowest 0.
+   logical                   :: is_new = .true.             !< Kept since the last commit.
+endtype scale_entry
+
 type :: hdf5_writer
    !< A file being written.
    class(byte_store), allocatable :: store       !< The bytes of the file.
@@ -145,6 +154,8 @@ type :: hdf5_writer
    integer(I8P)                   :: mark = 0_I8P !< Hash of what was declared so far: groups, datasets, attributes.
    type(address_fixup), allocatable :: fixups(:) !< The places that hold the addresses of objects: references.
    integer(I4P)                   :: fixups_number = 0_I4P !< Places in use.
+   type(scale_entry), allocatable :: entries(:) !< The datasets attached to scales: their REFERENCE_LIST (one rank).
+   integer(I4P)                   :: entries_number = 0_I4P !< Entries in use.
    contains
       procedure, pass(self) :: add_group   !< Add a group, and those above it.
       procedure, pass(self) :: add_link    !< Add a soft link, and the groups above it.
@@ -158,6 +169,10 @@ type :: hdf5_writer
       procedure, pass(self) :: append_texts !< Append texts of variable length to a dataset of them that grows.
       procedure, pass(self) :: put_objects !< Put objects of variable length in the global heap: sequences, references.
       procedure, pass(self) :: add_fixup   !< Keep a place that holds the address of an object, written at every commit.
+      procedure, pass(self) :: add_scale_entry !< Keep that a dataset is attached to a scale: its REFERENCE_LIST.
+      procedure, pass(self) :: scale_entries !< Return the datasets attached to a scale so far.
+      procedure, pass(self), private :: build_reference_lists !< Write again the REFERENCE_LIST of the scales, before the layout.
+      procedure, pass(self), private :: patch_reference_lists !< Put the addresses in the REFERENCE_LIST of the scales laid out.
       procedure, pass(self) :: extend      !< Make a dataset that grows larger: its last dimension.
       procedure, pass(self) :: find        !< Find an object.
       procedure, pass(self) :: finish      !< Write the metadata and the superblock.
@@ -219,6 +234,7 @@ contains
    self%mark = 0_I8P
    ! nothing of a file written before by the same object: its references were put, at their places, into this one
    self%fixups_number = 0_I4P
+   self%entries_number = 0_I4P
    self%chunks_number = 0_I4P
    if (allocated(self%chunks)) deallocate(self%chunks) ! their chunks held, if any, with them
    self%extension = UNDEFINED_ADDRESS
@@ -2142,7 +2158,9 @@ contains
    ! out): never on the page of the data of another rank (szaghi/HDFor#6)
    base = self%store%place((self%n + 7_I8P) / 8_I8P * 8_I8P, huge(1_I8P))
    if (self%store%ranks() == 1_I4P) then
+      if (self%entries_number > 0_I4P) call self%build_reference_lists(error) ! before the layout: they change headers
       call lay_out
+      if (self%entries_number > 0_I4P) call self%patch_reference_lists(w, base) ! the addresses, now that they are known
       if (.not.error%failed() .and. w%n > 0_I8P) call self%store%write_I1P(base, w%b, w%n, error) ! none if nothing changed
       call write_anchors
       bytes = w%n
@@ -3479,4 +3497,6 @@ contains
 #define WRITER_BOX writer_box_R8P
 #define STORE_WRITE write_R8P
 #include "hdfor_writer_box.INC"
+
+#include "hdfor_writer_scales.INC"
 endmodule hdfor_writer

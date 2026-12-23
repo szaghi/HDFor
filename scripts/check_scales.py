@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Check, with h5py and with netCDF4-python, the dimension scales that hdfor_test_write_scales writes (szaghi/HDFor#4 4.2).
 
-h5py: each dimension of each dataset has the scale HDFor gave it (`dims`), each scale is one (`is_scale`) with its name.
+h5py: each dimension of each dataset has the scale HDFor gave it (`dims`), each scale is one (`is_scale`) with its name; the
+library's `H5DSis_attached` finds each pair, and the REFERENCE_LIST of each scale lists as many datasets as are attached to it.
 netCDF4-python (the netCDF-C library): the file opens as netCDF-4, with the dimensions time (3), lat (4), lon (5) and, in the
 group forecast, step (2); each variable has its dimensions, in C order; the values are those written.
 
@@ -20,6 +21,7 @@ WANTED = {  # variable: its dimensions, in C order (the slowest first)
     "/mask": ["lat", "lon"],
     "/forecast/wind": ["step", "lat"],
     "/profile": ["nz"],
+    "/humidity": ["lat"],
 }
 
 
@@ -42,6 +44,18 @@ def with_h5py(path: str) -> list[str]:
                 wrong.append(f"h5py: {name} named {h5py.h5ds.get_scale_name(f[name].id)!r}, not {label}")
         if len(f["/station"].dims[0]) != 0:
             wrong.append("h5py: /station has a scale")
+        attached: dict[str, int] = {}
+        for name, dims in WANTED.items():
+            d = f[name]
+            for k in range(len(dims)):
+                for s in d.dims[k].values():
+                    attached[s.name] = attached.get(s.name, 0) + 1
+                    if not h5py.h5ds.is_attached(d.id, s.id, k):
+                        wrong.append(f"h5py: H5DSis_attached({name}, {s.name}, {k}) is false")
+        for scale, n in attached.items():
+            listed = f[scale].attrs.get("REFERENCE_LIST")
+            if listed is None or len(listed) != n:
+                wrong.append(f"h5py: {scale}: REFERENCE_LIST of {0 if listed is None else len(listed)}, not {n}")
     return wrong
 
 

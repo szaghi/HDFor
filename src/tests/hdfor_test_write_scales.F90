@@ -82,6 +82,8 @@ contains
    call f%write('/temperature', 'K', error, attribute='units')
    call f%attach_scales('/temperature', ['/lon ', '/lat ', '/time'], error)
    call check(.not.error%failed(), 'scales of /temperature attached '//trim(error%message))
+   call f%flush(error) ! the REFERENCE_LIST of /lat, /lon, /time written now; written again at close, with more datasets
+   call check(.not.error%failed(), 'flushed '//trim(error%message))
    call f%write('/mask', mask, error)
    call f%attach_scales('/mask', ['/lon', '/lat'], error)
    call f%write('/station', [1._R8P, 2._R8P, 3._R8P, 4._R8P, 5._R8P], error)
@@ -125,6 +127,23 @@ contains
    call check(.not.error%failed() .and. text == 'DIMENSION_SCALE', '/time is a scale: ['//text//']')
    call f%read_allocatable('/temperature', back, error)
    call check(.not.error%failed() .and. all(back == temperature), '/temperature read back')
+   call f%close
+
+   ! changed: a dataset attached to a scale there before (its REFERENCE_LIST keeps the datasets it had), a dataset and a scale
+   ! with an attribute more (they get new headers: the references to them follow)
+   call f%open(filename, error, action='readwrite')
+   call f%write('/humidity', [0.1_R4P, 0.2_R4P, 0.3_R4P, 0.4_R4P], error)
+   call f%attach_scales('/humidity', ['/lat'], error)
+   call f%write('/mask', 'none', error, attribute='units')
+   call f%write('/lon', 'degrees_east', error, attribute='units')
+   call f%close(error)
+   call check(.not.error%failed(), 'changed '//trim(error%message))
+   call f%open(filename, error)
+   call f%scales('/humidity', list, error)
+   call check(.not.error%failed() .and. size(list) == 1, '/humidity: 1 scale '//trim(error%message))
+   if (size(list) == 1) call check(list(1) == '/lat', '/humidity: lat')
+   call f%scales('/mask', list, error)
+   if (size(list) == 2) call check(list(1) == '/lon' .and. list(2) == '/lat', '/mask, changed: lon, lat')
    call f%close
    endsubroutine test_written
 
