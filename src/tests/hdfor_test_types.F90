@@ -49,6 +49,7 @@ integer(I4P)              :: failures = 0 !< Checks failed.
 call get_environment_variable('HDFOR_TEST_OUTPUT', argument)
 output = ''
 if (argument /= '') output = trim(argument)//'/'
+call kind_names
 call read_unsigned
 call write_unsigned(output//'hdfor_written_types_unsigned.h5')
 call read_enums('enums')
@@ -870,6 +871,52 @@ contains
               trim(error%message))
    call f%close(error)
    endsubroutine read_times
+
+   subroutine kind_names
+   !< The names `kind_of` gives, part of the API (docs/reference): one object of the reference files for each.
+   call kind_is('chunks_grow', '/btree2', '', 'group')
+   call kind_is('chunks_grow', '/btree2/all/I1P_2', '', 'I1P')
+   call kind_is('arrays', '/triples_be', '', 'I2P')
+   call kind_is('arrays', '/nested', '', 'I4P')
+   call kind_is('chunks_grow', '/btree2/all/I8P_2', '', 'I8P')
+   call kind_is('enums', '/bits8', '', 'U1P')
+   call kind_is('enums', '/bits16_be', '', 'U2P')
+   call kind_is('enums', '/bits32', '', 'U4P')
+   call kind_is('filters', '/expected/scaleoffset_le_u8', '', 'U8P')
+   call kind_is('reals', '/half', '', 'R2P')
+   call kind_is('chunks_grow', '/btree2/all/R4P_2', '', 'R4P')
+   call kind_is('arrays', '/vectors', '', 'R8P')
+   call kind_is('reals', '/quad', '', 'R16P')
+   call kind_is('complex_class', '/complex_f4', '', 'C4P')
+   call kind_is('complex_class', '/complex_f8', '', 'C8P')
+   call kind_is('chunks_layout5', '/all/text', '', 'text')
+   call kind_is('compounds', '/mixed_be', '', 'compound')
+   call kind_is('sequences', '/bytes', '', 'sequence')
+   call kind_is('references', '/objects', '', 'reference')
+   call kind_is('arrays', '/opaque', '', 'opaque')
+   call kind_is('shared_version1', '/kind', '', 'other')
+   call kind_is('superblock0', '/links/dangling', '', '')
+   call kind_is('scales', '/field', 'DIMENSION_LIST', 'sequence')
+   call kind_is('scales', '/group/z', 'REFERENCE_LIST', 'compound')
+   endsubroutine kind_names
+
+   subroutine kind_is(label, path, attribute, expected)
+   !< Check what `kind_of` gives for an object, or an attribute of it, of a reference file.
+   character(*), intent(in) :: label, path, attribute, expected !< The file, the object, its attribute (blank: none), the name.
+   type(hdf5_file)          :: f                                 !< The file.
+   type(hdf5_error)         :: error                             !< The error.
+   character(16)            :: found                             !< What kind_of gives.
+
+   call f%open(REFERENCE//label//'.h5', error)
+   if (len_trim(attribute) > 0) then
+      found = f%kind_of(path, error, attribute=attribute)
+   else
+      found = f%kind_of(path, error)
+   endif
+   call check(.not.error%failed() .and. found == expected, 'kind_of '//label//' '//path//' '//attribute//': ['//trim(found)// &
+              '], not ['//expected//'] '//trim(error%message))
+   call f%close
+   endsubroutine kind_is
 
    subroutine write_reused(first, second)
    !< One object writes a file with references, then another: the second gets nothing of the first (its references were put,

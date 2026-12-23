@@ -244,7 +244,7 @@ read again after `close`. A box through a handle (`read(d, x, start=)`) is read 
 
 ## Errors
 
-Every method takes an optional last argument, `error`:
+Every method takes an optional argument, `error`, right after the arguments it needs:
 
 ```fortran
 use hdfor, only : hdf5_error, hdf5_file

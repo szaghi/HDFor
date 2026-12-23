@@ -21,9 +21,9 @@ are each opened, used and closed. HDFor keeps what they do and drops the model (
   and writes it; `f%read(path, x)` reads it back. An attribute is the same call with `attribute=name`.
 - **A handle where there is a state.** `d = f%dataset(path)` finds a dataset once; the file then reads and writes its
   parts through it, `f%read(d, x, start=, count=, stride=)`, grows it (`f%extend(d, dims)`,
-  `f%append(d, x)`), and in a later step writes it collectively (2.7). It is a value, with nothing to close, and serves the file it
+  `f%append(d, x)`), and writes a shared dataset collectively (2.7). It is a value, with nothing to close, and serves the file it
   came from while that file stays open.
-- **Keywords, not property lists.** `compression=`, `chunks=`, `action=`, `store=`: what a list would set is an
+- **Keywords, not property lists.** `compression=`, `chunk_dims=`, `action=`, `store=`: what a list would set is an
   optional argument of the call that uses it, with the default most callers want.
 - **The kind is the type.** A Fortran kind (`R8P`, `R4P`, `I8P`, `I4P`, `I2P`, `I1P`, `character`) is the HDF5
   type it is written as; `f%kind_of(path)` says what an object holds.
@@ -55,25 +55,25 @@ An attribute is named by the `attribute=` keyword of the call on its object.
 | `h5aread_f` | `f%read(path, x, attribute=name)` | today |  |
 | `h5acreate_f` | `f%write(path, x, attribute=name)` | today | created and written in one call |
 | `h5acreate_async_f` | `f%write(path, x, attribute=name)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5aopen_name_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); an attribute is named in the call that reads it |
-| `h5aopen_idx_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); an attribute is named in the call that reads it |
+| `h5aopen_name_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); an attribute is named in the call that reads it |
+| `h5aopen_idx_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); an attribute is named in the call that reads it |
 | `h5aget_space_f` | `f%dims(path, attribute=name)` | today |  |
 | `h5aget_type_f` | `f%kind_of(path, attribute=name)` | today |  |
 | `h5aget_name_f` | `f%attribute_names(path)` | today | the names, so their number; in creation order in 2.5 |
 | `h5aget_name_by_idx_f` | `f%attribute_names(path)` | today | the names, so their number; in creation order in 2.5 |
 | `h5aget_num_attrs_f` | `f%attribute_names(path)` | today | the names, so their number; in creation order in 2.5 |
 | `h5adelete_f` | `f%delete(path, attribute=name)` | today |  |
-| `h5aclose_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); an attribute is named in the call that reads it |
+| `h5aclose_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); an attribute is named in the call that reads it |
 | `h5aclose_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5aget_storage_size_f` | `f%info(path, attribute=name)` | step 6.3 |  |
 | `h5aget_create_plist_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `h5arename_by_name_f` | `f%move(path, to, attribute=name)` | step 6.1 |  |
 | `h5arename_by_name_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5aopen_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); an attribute is named in the call that reads it |
+| `h5aopen_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); an attribute is named in the call that reads it |
 | `h5aopen_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5adelete_by_idx_f` | `f%delete(path, attribute=name)` | today |  |
 | `h5adelete_by_name_f` | `f%delete(path, attribute=name)` | today |  |
-| `h5aopen_by_idx_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); an attribute is named in the call that reads it |
+| `h5aopen_by_idx_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); an attribute is named in the call that reads it |
 | `h5aopen_by_idx_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5aget_info_f` | `f%info(path, attribute=name)` | step 6.3 | kind and dimensions today (`f%kind_of`, `f%dims`) |
 | `h5aget_info_by_idx_f` | `f%info(path, attribute=name)` | step 6.3 | kind and dimensions today (`f%kind_of`, `f%dims`) |
@@ -84,7 +84,7 @@ An attribute is named by the `attribute=` keyword of the call on its object.
 | `h5aexists_async_f` | `f%has(path, attribute=name)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5aexists_by_name_f` | `f%has(path, attribute=name)` | today |  |
 | `h5aexists_by_name_async_f` | `f%has(path, attribute=name)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5aopen_by_name_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); an attribute is named in the call that reads it |
+| `h5aopen_by_name_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); an attribute is named in the call that reads it |
 | `h5aopen_by_name_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5arename_f` | `f%move(path, to, attribute=name)` | step 6.1 |  |
 | `h5arename_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
@@ -105,7 +105,7 @@ Paths for whole datasets; a handle, `d = f%dataset(path)`, for parts, growth and
 | `h5dfill_f` | — | none | Fortran fills its arrays (`x = value`); fill values in the file are 4.5's |
 | `h5dcreate_f` | `f%write(path, x)`; `f%declare(path, mold, dims)` | today | created with its data, or declared and written later (by one rank in parallel) |
 | `h5dcreate_async_f` | `f%write(path, x)`; `f%declare(path, mold, dims)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5dclose_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
+| `h5dclose_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
 | `h5dclose_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5dget_type_f` | `f%kind_of(path)` | today |  |
 | `h5dget_create_plist_f` | `f%info(path)` | step 6.3 | the chunk shape and filters it was made with |
@@ -181,14 +181,14 @@ Every call returns its error in an optional `type(hdf5_error)` argument: a code,
 
 | Routine | HDFor | Status | Note |
 |---|---|---|---|
-| `h5escreate_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); the non-blocking writes of a file are completed by `f%wait` (5.5) |
+| `h5escreate_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); the non-blocking writes of a file are completed by `f%wait` (5.5) |
 | `h5esget_count_f` | — | none | event sets are the asynchronous VOL's (out of scope, #4 §7): `f%wait` returns one error (5.5) |
 | `h5esget_op_counter_f` | — | none | event sets are the asynchronous VOL's (out of scope, #4 §7): `f%wait` returns one error (5.5) |
 | `h5eswait_f` | `f%wait(error)` | step 5.5 | completes the non-blocking writes, returns their error |
 | `h5escancel_f` | — | none | event sets are the asynchronous VOL's (out of scope, #4 §7): `f%wait` returns one error (5.5) |
 | `h5esget_err_status_f` | — | none | event sets are the asynchronous VOL's (out of scope, #4 §7): `f%wait` returns one error (5.5) |
 | `h5esget_err_count_f` | — | none | event sets are the asynchronous VOL's (out of scope, #4 §7): `f%wait` returns one error (5.5) |
-| `h5esclose_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); the non-blocking writes of a file are completed by `f%wait` (5.5) |
+| `h5esclose_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); the non-blocking writes of a file are completed by `f%wait` (5.5) |
 | `h5eset_auto_f` | — | none | HDFor never prints: every call returns its error in `error=` |
 | `h5eset_current_stack_f` | — | none | one error per call, returned as a value (`type(hdf5_error)`: code, byte, message); no stack, no classes |
 
@@ -205,7 +205,7 @@ Every call returns its error in an optional `type(hdf5_error)` argument: a code,
 | `h5funmount_f` | — | none | a union of files at run time; external links (4.4) put it in the file, where every reader sees it |
 | `h5fopen_f` | `f%open(name, error[, action=, store=])` | today | `action='readwrite'` to add to it; `store=mpi_store(comm)` by the ranks |
 | `h5fopen_async_f` | `f%open(name, error)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5freopen_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
+| `h5freopen_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
 | `h5freopen_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5fget_create_plist_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `h5fget_access_plist_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
@@ -213,12 +213,12 @@ Every call returns its error in an optional `type(hdf5_error)` argument: a code,
 | `h5fis_hdf5_f` | `f%open(name, error)` | today | its error says why not: `HDF5_ERROR_OPEN`, `HDF5_ERROR_SIGNATURE` |
 | `h5fclose_f` | `f%close(error)` | today |  |
 | `h5fclose_async_f` | `f%close(error)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5fget_obj_count_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
-| `h5fget_obj_ids_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
+| `h5fget_obj_count_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
+| `h5fget_obj_ids_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
 | `h5fget_freespace_f` | `f%info('/')` | step 6.1 | the free space, with its reuse |
 | `h5fget_name_f` | — | none | the caller named the file |
 | `h5fget_filesize_f` | — | none | Fortran's `inquire(file=name, size=n)` |
-| `h5fget_fileno_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
+| `h5fget_fileno_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
 | `h5fget_file_image_f` | `f%close(error, image=bytes)` | today | the bytes of the file, of a file in memory (`memory_store()`) or of any other ([Files in memory](/guide/writing#files-in-memory)) |
 | `h5fget_dset_no_attrs_hint_f` | — | none | a layout hint: HDFor sizes each header to what its object holds |
 | `h5fset_dset_no_attrs_hint_f` | — | none | a layout hint: HDFor sizes each header to what its object holds |
@@ -236,9 +236,9 @@ Groups are named in the paths; writing at a path creates them.
 | `h5gget_info_by_name_f` | `f%names(path)`, `f%kind_of(path)` | today | what a group holds; in creation order in 2.5 |
 | `h5gcreate_f` | `f%create_group(path)` | today | and those above it; writing a dataset creates its groups too |
 | `h5gcreate_async_f` | `f%create_group(path)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5gopen_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); groups are named in the paths |
+| `h5gopen_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); groups are named in the paths |
 | `h5gopen_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5gclose_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); groups are named in the paths |
+| `h5gclose_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); groups are named in the paths |
 | `h5gclose_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5gget_obj_info_idx_f` | `f%names(path)`, `f%kind_of(path)` | today | what a group holds; in creation order in 2.5 |
 | `h5gn_members_f` | `f%names(path)`, `f%kind_of(path)` | today | what a group holds; in creation order in 2.5 |
@@ -266,13 +266,13 @@ HDFor has none.
 
 | Routine | HDFor | Status | Note |
 |---|---|---|---|
-| `h5iget_type_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
+| `h5iget_type_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
 | `h5iget_name_f` | — | none | the path is what the caller gave |
-| `h5iinc_ref_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
-| `h5idec_ref_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
-| `h5iget_ref_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
-| `h5iget_file_id_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
-| `h5iis_valid_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
+| `h5iinc_ref_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
+| `h5idec_ref_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
+| `h5iget_ref_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
+| `h5iget_file_id_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
+| `h5iis_valid_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
 
 ### H5IM: Images (high level)
 
@@ -350,11 +350,11 @@ HDFor's own calls are the lite interface.
 | Routine | HDFor | Status | Note |
 |---|---|---|---|
 | `h5olink_f` | `f%link(path, target, hard=.true.)` | step 6.1 | hard links wait for an order of the headers by dependency (a group may be written before what it links to) |
-| `h5oopen_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); a dataset with a state has a handle |
+| `h5oopen_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); a dataset with a state has a handle |
 | `h5oopen_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5oclose_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); a dataset with a state has a handle |
+| `h5oclose_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); a dataset with a state has a handle |
 | `h5oclose_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5oopen_by_token_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); a dataset with a state has a handle |
+| `h5oopen_by_token_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); a dataset with a state has a handle |
 | `h5ocopy_f` | `f%copy(path, to)`; from another file `f%copy(path, to, from=g)` | today | a dataset in the same file; a dataset or a group from another file (6.3: groups in the same file) |
 | `h5ocopy_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5odecr_refcount_f` | — | none | link counts are kept by HDFor as it links and deletes (2.5, 6.1) |
@@ -362,7 +362,7 @@ HDFor's own calls are the lite interface.
 | `h5oget_comment_f` | — | none | object comments: an attribute holds the same, and every reader shows attributes |
 | `h5oget_comment_by_name_f` | — | none | object comments: an attribute holds the same, and every reader shows attributes |
 | `h5oincr_refcount_f` | — | none | link counts are kept by HDFor as it links and deletes (2.5, 6.1) |
-| `h5oopen_by_idx_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer); a dataset with a state has a handle |
+| `h5oopen_by_idx_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); a dataset with a state has a handle |
 | `h5oopen_by_idx_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5oset_comment_f` | — | none | object comments: an attribute holds the same, and every reader shows attributes |
 | `h5oset_comment_by_name_f` | — | none | object comments: an attribute holds the same, and every reader shows attributes |
@@ -734,16 +734,16 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 
 | Routine | HDFor | Status | Note |
 |---|---|---|---|
-| `H5Aclose` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
+| `H5Aclose` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
 | `H5Acreate2` | `f%write(path, x, attribute=name)` | today |  |
 | `H5Adelete` | `f%delete(path, attribute=name)` | today |  |
 | `H5Aexists` | `f%has(path, attribute=name)` | today |  |
 | `H5Aget_space` | `f%dims(path, attribute=name)` | today |  |
 | `H5Aget_type` | `f%kind_of(path, attribute=name)` | today |  |
-| `H5Aopen` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
+| `H5Aopen` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
 | `H5Aread` | `f%read(path, x, attribute=name)` | today |  |
 | `H5Awrite` | `f%write(path, x, attribute=name)` | today |  |
-| `H5Dclose` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
+| `H5Dclose` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
 | `H5Dcreate2` | `f%write(path, x)`; `f%declare(path, mold, dims)` | today |  |
 | `H5Dget_create_plist` | `f%chunk_dims(path, list)` | today | VTKFortran reads it for the chunk shape |
 | `H5Dget_space` | `f%dims(path)` | today |  |
@@ -757,9 +757,9 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 | `H5Fcreate` | `f%create(name, error[, store])` | today |  |
 | `H5Fflush` | `f%flush(error)` | today |  |
 | `H5Fopen` | `f%open(name, error, action='readwrite'[, store=mpi_store(comm)])` | today | VTKFortran continues a series, serial or by its ranks |
-| `H5Gclose` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
+| `H5Gclose` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
 | `H5Gcreate2` | `f%create_group(path)` | today |  |
-| `H5Gopen2` | — | none | an identifier: HDFor has none to open or close (paths; a handle is freed by its finalizer) |
+| `H5Gopen2` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
 | `H5Lcreate_soft` | `f%link(path, target)` | today |  |
 | `H5Lexists` | `f%has(path)` | today |  |
 | `H5Lget_name_by_idx` | `f%names(path, list, order='creation')` | today | every name, in the order of creation or by name |

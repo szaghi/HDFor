@@ -4,7 +4,8 @@ title: Errors
 
 # Errors
 
-Every public procedure that can fail has an optional last argument `error`, of type `hdf5_error`:
+Every public procedure that can fail has an optional argument `error`, of type `hdf5_error`, right after the arguments it
+needs (the options after it are passed by keyword):
 
 | Component | What it holds |
 |---|---|
@@ -12,8 +13,10 @@ Every public procedure that can fail has an optional last argument `error`, of t
 | `message` | what happened, in words |
 | `position` | the address in the file where the fault was found, -1 when it is not about a place |
 | `failed()` | true if there is an error |
+| `set(code, message, position)` | sets the error, unless there is one already: the first error stays (a program's own errors too) |
 
-Without `error` a failure prints the message on the standard error and stops the program with status 1.
+`message` holds 256 characters: a longer one is cut. Without `error` a failure prints the message on the standard error and
+stops the program with status 1; `is_hdf5` is the one call that never stops it, `error` or not.
 
 | Code | When |
 |---|---|

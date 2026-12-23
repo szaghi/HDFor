@@ -5,7 +5,7 @@ title: Input you cannot trust
 # 6. Input you cannot trust
 
 So far an error stopped the program, with a message. A program that takes its file from a user wants to go on. Every
-call has a last argument, `error`, which holds a code and a message:
+call has an argument, `error`, right after the ones it needs, which holds a code and a message:
 
 <<< @/examples/snippets/t06_robust_input-read.F90{fortran}
 
