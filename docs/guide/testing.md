@@ -97,6 +97,52 @@ reads are equal to h5py's; it refuses 1,751 by name, most of them compound, unsi
 which the script follows without end. This comparison found that datasets able to grow up to a limit were read wrongly: that is what
 `chunks_limits.h5` is for.
 
+## The corpus
+
+What the ecosystem writes, made again at every push (the `corpus` job of the Judges workflow) by `scripts/make_corpus.py`,
+each writer in an environment of its own with pinned versions, the way its users write files: groups, attributes,
+numbers of every width and byte order, chunked and compressed datasets, datasets that grow, text, compounds and
+enumerations, and the files of the ecosystem's own conventions:
+
+```bash
+python3 scripts/make_corpus.py --check       # make the files again: the same bytes as scripts/corpus.json
+python3 scripts/make_corpus.py               # into build/corpus, the manifest written anew
+build/judges/h5py-3.16/bin/python scripts/compare_h5py.py build/corpus
+```
+
+| Writer | Versions | Files |
+|---|---|---|
+| h5py, by default and with `libver='latest'` | h5py 3.11.0, HDF5 1.14.2 | `h5py-3.11/default.h5`, `latest.h5` |
+| h5py, by default and with `libver='latest'` | h5py 3.16.0, HDF5 2.0.0 | `h5py-3.16/default.h5`, `latest.h5` |
+| netCDF4-python, netCDF-4 and its classic model | netCDF4 1.7.6, netCDF 4.10.1, HDF5 2.2.0 | `netcdf4/netcdf4.nc`, `netcdf4_classic.nc` |
+| PyTables, compressed by zlib and by Blosc | PyTables 3.11.1, HDF5 1.14.6 | `pytables/pytables.h5`, `pytables_blosc.h5` |
+| VTK's VTKHDF writer (image data, unstructured grid) | VTK 9.7.3 | `vtk/image.vtkhdf`, `unstructured.vtkhdf` |
+| h5py with hdf5plugin: LZF, szip, scale-offset, n-bit, zstd, Blosc, bitshuffle | h5py 3.16.0, hdf5plugin 7.1.0 | `filters/filters.h5` |
+| JLD2, in Docker | Julia 1.11.7, JLD2 0.6.3 | `jld2/jld2.jld2` |
+
+Timestamps are turned off where the writer allows it, so that each file is the same, byte for byte, every time it is
+made. VTK's writer keeps a modification time: its two files are kept in the repository (`src/tests/files/corpus/vtk`, made
+anew with `--refresh --writers vtk`).
+
+What HDFor reads of the corpus: every dataset, by `compare_h5py.py`: numbers read
+equal to h5py's, bit for bit; text, compounds, enumerations, complex numbers and sequences read without error, which
+the script does not compare; and those HDFor refuses, by name.
+
+| File | Equal to h5py | Read, not compared | Refused |
+|---|---|---|---|
+| `h5py-3.11/default.h5`, `latest.h5` | 12, 12 | 5, 5 | — |
+| `h5py-3.16/default.h5` | 12 | 5 | — |
+| `h5py-3.16/latest.h5` | 10 | 5 | 2: a data layout of version 5 (HDF5 2.0 with `libver='latest'`, filtered chunks) |
+| `netcdf4/netcdf4.nc`, `netcdf4_classic.nc` | 7, 5 | 1, 0 | — |
+| `pytables/pytables.h5` | 3 | 2 | — |
+| `pytables/pytables_blosc.h5` | 1 | 1 | 3: the filter 32001 (Blosc) |
+| `vtk/image.vtkhdf`, `unstructured.vtkhdf` | 1, 9 | 0, 1 | — |
+| `filters/filters.h5` | 0 | 0 | 8: LZF, szip, scale-offset (2), n-bit, zstd, Blosc, bitshuffle |
+| `jld2/jld2.jld2` | 4 | 1 | — |
+
+In all, 76 datasets equal, 26 read and not compared, 13 refused, none read otherwise than h5py reads it: the start of
+the steps of the [plan](https://github.com/szaghi/HDFor/issues/4) that read what the ecosystem writes (4.2 to 4.6, G4).
+
 ## Damaged files
 
 ```bash
@@ -150,6 +196,7 @@ The scripts, in `scripts/`:
 | `check_killed.sh`, `check_killed_change.sh`, `check_killed_change.py` | a program killed while it writes or changes a file: the file refused, or read as at its last step |
 | `check_large.sh` | files above 4 GB and transfers above 2 GB (9 GB of memory) |
 | `compare_h5py.py` | every dataset of many files read by HDFor and by h5py, bit by bit ([Files nobody made](#files-nobody-made-for-the-tests)) |
+| `make_corpus.py` | the corpus: files of h5py, netCDF-4, PyTables, VTK, hdf5plugin and JLD2, made again, against their manifest ([The corpus](#the-corpus)) |
 | `fuzz.py` | damaged files read: no crash, no hang ([Damaged files](#damaged-files)) |
 | `check_api_map.py` | [the map of the official API](/reference/api-map) against the sources it maps |
 | `bench.sh`, `bench_lookup.sh` | HDFor against the HDF5 library and h5py, serial ([Performance](./performance)) |
