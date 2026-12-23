@@ -332,6 +332,20 @@ call f%close(error)
 `image=` gives the bytes of any file as it is closed, read or written, on disk or not. A file built in memory is the same, byte
 for byte, as the file written to disk from the same calls (`hdfor_test_memory`).
 
+## For older readers
+
+HDFor writes the structures of the format that HDF5 1.8 brought (2008): superblock 2 (3 for a file of several ranks), object
+headers of version 2, links and their fractal heaps, attributes of version 3. Every version of the library from 1.8 on reads
+them, and so the tools built on it: `scripts/check_old_readers.sh` dumps, data and all, every file of the tests that write
+with the h5dump of HDF5 1.8.20 (from conda-forge), as the plan's gate for older readers asks:
+
+```bash
+mamba create -p ~/hdf5-1.8 -c conda-forge "hdf5=1.8"
+OLD_HDF5=~/hdf5-1.8/bin bash scripts/check_old_readers.sh   # check_old_readers: h5dump 1.8.20 read 16 files whole, 0 not
+```
+
+The readers before 1.8 need superblock 0 and groups in symbol tables: HDFor reads such files, it does not write them.
+
 ## What is in the file
 
 The data go to the file as they come, each dataset one piece, aligned to 8 bytes, little-endian. The metadata (names, kinds,

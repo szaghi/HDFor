@@ -198,6 +198,8 @@ The scripts, in `scripts/`:
 | `check_large.sh` | files above 4 GB and transfers above 2 GB (9 GB of memory) |
 | `compare_h5py.py` | every dataset of many files read by HDFor and by h5py, bit by bit ([Files nobody made](#files-nobody-made-for-the-tests)) |
 | `make_corpus.py` | the corpus: files of h5py, netCDF-4, PyTables, VTK, hdf5plugin and JLD2, made again, against their manifest ([The corpus](#the-corpus)) |
+| `check_scales.py` | the dimension scales that `hdfor_test_write_scales` writes, read by h5py and by netCDF4-python (netCDF-C) |
+| `check_old_readers.sh` | the files of the tests that write, dumped whole by the h5dump of an older HDF5 (1.8.20) |
 | `fuzz.py` | damaged files read: no crash, no hang ([Damaged files](#damaged-files)) |
 | `check_api_map.py` | [the map of the official API](/reference/api-map) against the sources it maps |
 | `bench.sh`, `bench_lookup.sh` | HDFor against the HDF5 library and h5py, serial ([Performance](./performance)) |
