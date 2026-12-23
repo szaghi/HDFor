@@ -97,6 +97,9 @@ type :: hdf5_file
       procedure, pass(self) :: enumeration !< Return the names and values of the members of an enumeration.
       procedure, pass(self) :: members !< Return the paths of the members of a compound.
       procedure, pass(self) :: read_references  !< Read references: the paths of their objects.
+      procedure, pass(self) :: scales           !< Return the paths of the dimension scales of a dataset.
+      procedure, pass(self) :: set_scale        !< Make a dataset of rank 1 a dimension scale.
+      procedure, pass(self) :: attach_scales    !< Give the dimensions of a dataset their scales.
       procedure, pass(self) :: read_regions     !< Read references to regions: paths and boxes.
       procedure, pass(self) :: write_references !< Write references to objects.
       procedure, pass(self) :: write_regions    !< Write references to regions.
@@ -3070,6 +3073,7 @@ contains
 #include "hdfor_file_complex.INC"
 #include "hdfor_file_sequences.INC"
 #include "hdfor_file_references.INC"
+#include "hdfor_file_scales.INC"
 #define KIND_NAME "R8P"
 #define VARTYPE real(R8P)
 #define BOX_VALUES box_values_R8P

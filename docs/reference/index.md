@@ -44,6 +44,9 @@ Everything public comes from one module, `hdfor`. The [API pages](/api/) are gen
 | `attribute_names(path, list, error)` | reading, writing | the names of the attributes of an object, sorted |
 | `dims(path, list, attribute, error)` | reading, writing | the dimensions, the fastest first |
 | `chunk_dims(path, list, error)` | reading, writing | the dimensions of a chunk, the fastest first; none for a dataset in one piece |
+| `scales(path, list, error)` | reading, writing | the path of the dimension scale of each dimension of a dataset, the fastest first; blank for none ([Dimension scales](/guide/ecosystem#dimension-scales)) |
+| `set_scale(path, error, name)` | writing | makes a dataset of rank 1 a dimension scale: its attributes CLASS and NAME (the last part of its path, else `name`) |
+| `attach_scales(path, list, error)` | writing | gives every dimension of a dataset its scale, the fastest first, blank for none: netCDF-4 reads them as its dimensions ([netCDF-4](/guide/ecosystem#netcdf-4)) |
 | `has(path, attribute)` | reading, writing | true if it is there |
 | `kind_of(path, attribute)` | reading, writing | `group`, `R8P`, `R4P`, `I8P`, `I4P`, `I2P`, `I1P`, `text`, the name of what is not read, or blank |
 

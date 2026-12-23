@@ -79,6 +79,7 @@ export default withMermaid({
           { text: 'Compression',    link: '/guide/compression' },
           { text: 'Parallel files', link: '/guide/parallel' },
           { text: 'MPI-IO and file systems', link: '/guide/mpi-io' },
+          { text: 'The ecosystem', link: '/guide/ecosystem' },
         ] },
         { text: 'Tutorial', collapsed: true, link: '/tutorial/', items: [
           { text: '1. A first file',             link: '/tutorial/01-first-file' },

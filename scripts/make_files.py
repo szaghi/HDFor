@@ -2,7 +2,7 @@
 """Write the reference HDF5 files of the tests, src/tests/files/*.h5, and that of the documentation, with h5py.
 
 Usage: build/judges/h5py-3.16/bin/python scripts/make_files.py [grow|ordered]   (the environment is made by
-       scripts/judge.py; grow: only chunks_grow.h5; layout5: only chunks_layout5.h5 (by h5py-3.16, HDF5 2.0); filters: only filters.h5
+       scripts/judge.py; grow: only chunks_grow.h5; layout5: only chunks_layout5.h5 (by h5py-3.16, HDF5 2.0); scales: only scales.h5; virtual: only virtual.h5 and its other files; filters: only filters.h5
        (by build/corpus_venvs/filters/bin/python, which has hdf5plugin); ordered: only ordered.h5; vlen: only vlen.h5 and vlen_superblock0.h5; types: only the files of phase 3; pytables: only
        pytables.h5, by build/judges/tables/bin/python, which has PyTables)
 
@@ -670,6 +670,77 @@ def filters_file() -> None:
     print(f"{path.name}: h5py {h5py.version.version}, HDF5 {h5py.version.hdf5_version}, {path.stat().st_size} bytes")
 
 
+def scales_file() -> None:
+    """scales.h5: dimension scales attached by h5py (the library's H5DS): /field (y, x in C order) with the scales /x and /y;
+    /partly (z, none, x), a scale in a group; /two_on_one, two scales on its one dimension; /plain, none."""
+    path = FILES / "scales.h5"
+    with h5py.File(path, "w", libver=BOUNDS["superblock3"]) as f:
+        x = f.create_dataset("x", data=np.arange(4, dtype="<f8"))
+        y = f.create_dataset("y", data=np.arange(3, dtype="<f8") * 10)
+        z = f.create_dataset("group/z", data=np.arange(2, dtype="<i4"))
+        w = f.create_dataset("w", data=np.arange(4, dtype="<f4"))
+        for scale, name in ((x, "x"), (y, "y"), (z, "z"), (w, "w")):
+            scale.make_scale(name)
+        d = f.create_dataset("field", data=np.arange(12, dtype="<f8").reshape(3, 4))
+        d.dims[0].attach_scale(y)
+        d.dims[1].attach_scale(x)
+        p = f.create_dataset("partly", data=np.arange(24, dtype="<i4").reshape(2, 3, 4))
+        p.dims[0].attach_scale(z)
+        p.dims[2].attach_scale(x)
+        t = f.create_dataset("two_on_one", data=np.arange(4, dtype="<i2"))
+        t.dims[0].attach_scale(x)
+        t.dims[0].attach_scale(w)
+        f.create_dataset("plain", data=np.arange(5, dtype="<i8"))
+    print(f"{path.name}: {path.stat().st_size} bytes")
+
+
+def virtual_file() -> None:
+    """virtual.h5: data kept elsewhere; external links /linked (to /a of virtual_sources.h5), /linked_group (to its root),
+    /nowhere (to a file that is not there). /external in two raw files of its directory (virtual_external_0.bin, _1.bin, named
+    relative to it); /same, a virtual dataset of 4 rows mapped from /sources/a..d of this file; /other, from
+    virtual_sources.h5; /partly, two rows mapped, the rest its fill value; /strided, every other element of a source."""
+    import os
+
+    here = os.getcwd()
+    os.chdir(FILES)  # the external files are written where the names say, from the current directory
+    try:
+        values = np.arange(40, dtype="<f8").reshape(4, 10) * 0.5
+        with h5py.File("virtual_sources.h5", "w", libver=BOUNDS["superblock3"]) as g:
+            for i, name in enumerate("abcd"):
+                g.create_dataset(name, data=values[i] + 100)
+            g["a"].attrs["units"] = np.bytes_("m")
+        with h5py.File("virtual.h5", "w", libver=BOUNDS["superblock3"]) as f:
+            f.create_dataset("external", data=np.arange(30, dtype="<i4").reshape(3, 10) - 7,
+                             external=[("virtual_external_0.bin", 16, 40), ("virtual_external_1.bin", 0, 80)])
+            for i, name in enumerate("abcd"):
+                f.create_dataset(f"sources/{name}", data=values[i])
+            same = h5py.VirtualLayout(shape=(4, 10), dtype="<f8")
+            other = h5py.VirtualLayout(shape=(4, 10), dtype="<f8")
+            for i, name in enumerate("abcd"):
+                same[i] = h5py.VirtualSource(".", f"/sources/{name}", shape=(10,))
+                other[i] = h5py.VirtualSource("virtual_sources.h5", f"/{name}", shape=(10,))
+            f.create_virtual_dataset("same", same, fillvalue=-1)
+            f.create_virtual_dataset("other", other, fillvalue=-1)
+            partly = h5py.VirtualLayout(shape=(4, 10), dtype="<f8")
+            partly[1] = h5py.VirtualSource(".", "/sources/b", shape=(10,))
+            partly[3, 2:7] = h5py.VirtualSource(".", "/sources/d", shape=(10,))[0:5]
+            f.create_virtual_dataset("partly", partly, fillvalue=-9.5)
+            strided = h5py.VirtualLayout(shape=(5,), dtype="<f8")
+            strided[:] = h5py.VirtualSource(".", "/sources/c", shape=(10,))[::2]
+            f.create_virtual_dataset("strided", strided, fillvalue=0)
+            f.create_dataset("expected/same", data=f["same"][()])
+            f.create_dataset("expected/other", data=f["other"][()])
+            f.create_dataset("expected/partly", data=f["partly"][()])
+            f.create_dataset("expected/strided", data=f["strided"][()])
+            f.create_dataset("expected/external", data=f["external"][()])
+            f["linked"] = h5py.ExternalLink("virtual_sources.h5", "/a")  # external links: to a dataset, to a group
+            f["linked_group"] = h5py.ExternalLink("virtual_sources.h5", "/")
+            f["nowhere"] = h5py.ExternalLink("no_such_file.h5", "/a")
+    finally:
+        os.chdir(here)
+    print("virtual.h5, virtual_sources.h5, virtual_external_0.bin, virtual_external_1.bin")
+
+
 def layout5_file() -> None:
     """chunks_layout5.h5: the datasets in chunks of the other files, by HDF5 2.0 at its own bound, whose filtered ones have
     a layout message of version 5 (the size of a filtered chunk in 8 bytes in the index)."""
@@ -719,5 +790,9 @@ if __name__ == "__main__":
         layout5_file()
     elif sys.argv[1:] == ["filters"]:
         filters_file()
+    elif sys.argv[1:] == ["scales"]:
+        scales_file()
+    elif sys.argv[1:] == ["virtual"]:
+        virtual_file()
     else:
         main()

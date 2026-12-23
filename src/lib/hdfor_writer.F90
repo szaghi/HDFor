@@ -162,7 +162,7 @@ type :: hdf5_writer
       procedure, pass(self) :: delete_attribute !< Delete an attribute of an object.
       procedure, pass(self) :: adopt_growth !< Make a dataset there before one that grows, its chunks as they are.
       procedure, pass(self) :: open_chunk  !< Open again the last chunk of a dataset there before, filled in part.
-      procedure, pass(self), private :: add_attribute !< Add an attribute to an object.
+      procedure, pass(self)          :: add_attribute !< Add an attribute to an object (also of hdfor_file: dimension scales).
       procedure, pass(self), private :: add_dataset   !< Add a dataset.
       procedure, pass(self), private :: check_declared !< Check a write into a declared dataset.
       procedure, pass(self), private :: check_box     !< Check a write of a box into a declared dataset.
