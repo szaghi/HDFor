@@ -1413,21 +1413,21 @@ contains
    if (.not.error%failed()) call self%writer%take(i, messages, names)
    endsubroutine take_attributes
 
-   subroutine copy(self, path, to, error, from)
+   subroutine copy(self, path, to, error, source)
    !< Copy a dataset to `to`, in the same file: a dataset of its own, its data copied (compressed chunks as they are), its
    !< attributes too, compact. The groups above `to` are made. What was added before is written first, as by `flush`. The
    !< dataset is reached by its own path, not through a soft link. Not yet in a file written through another store than a file
    !< of the system (as by several ranks), nor a group.
-   !< With `from`, another file open to be read: the object at `path` there, a dataset or a group with all it holds (its
+   !< With `source`, another file open to be read: the object at `path` there, a dataset or a group with all it holds (its
    !< groups, datasets, soft links and attributes; the order of creation of its groups kept), copied to `to` here.
    class(hdf5_file), intent(inout)         :: self       !< The file.
    character(*),     intent(in)            :: path       !< Path of the dataset.
    character(*),     intent(in)            :: to         !< Path of the copy.
    type(hdf5_error), intent(out), optional :: error      !< The error.
-   class(hdf5_file), intent(inout), optional :: from     !< The file copied from, open to be read.
+   class(hdf5_file), intent(inout), optional :: source   !< The file copied from, open to be read.
    type(hdf5_error)                        :: failure    !< The error, local var.
    type(object_header), target             :: header     !< Header of the dataset.
-   type(data_source)                       :: source     !< Its data.
+   type(data_source)                       :: held     !< Its data.
    type(chunk_list)                        :: list       !< Its chunks.
    type(byte_writer)                       :: messages   !< The messages of the copy.
    type(byte_writer)                       :: attributes !< Its attributes.
@@ -1447,9 +1447,9 @@ contains
    integer(I4P)                            :: m          !< A message.
    integer(I4P)                            :: r          !< Rank.
 
-   if (present(from)) then
+   if (present(source)) then
       call check_writing(self, failure, to)
-      if (.not.failure%failed() .and. from%state /= READING) call failure%set(HDF5_ERROR_STATE, 'the file copied from '// &
+      if (.not.failure%failed() .and. source%state /= READING) call failure%set(HDF5_ERROR_STATE, 'the file copied from '// &
                                                                                'is not open to be read')
       if (.not.failure%failed()) then
          select type(store => self%writer%store)
@@ -1459,7 +1459,7 @@ contains
                              'not yet')
          endselect
       endif
-      if (.not.failure%failed()) call copy_across(self, from, trim(path), trim(to), failure)
+      if (.not.failure%failed()) call copy_across(self, source, trim(path), trim(to), failure)
       call conclude(failure, error)
       return
    endif
@@ -1496,34 +1496,34 @@ contains
    self%context%n = max(self%context%n, self%writer%n)
    end_ = self%writer%n
    call read_header(self%context, self%writer%nodes(i)%address, header, failure)
-   if (.not.failure%failed()) call dataset_source(self%context, header, source, failure)
-   if (.not.failure%failed() .and. (allocated(source%virtual) .or. allocated(source%external_names))) &
+   if (.not.failure%failed()) call dataset_source(self%context, header, held, failure)
+   if (.not.failure%failed() .and. (allocated(held%virtual) .or. allocated(held%external_names))) &
       call failure%set(HDF5_ERROR_UNSUPPORTED, 'a virtual dataset, or one in other files, is read but not kept: it is not changed')
    if (.not.failure%failed()) call attribute_messages(self%context, header, attributes, names, failure)
    if (.not.failure%failed()) call keep_messages
    if (.not.failure%failed()) call check_attributes
-   r = source%shape%rank
+   r = held%shape%rank
    copied = 0_I8P
    allocate(address(0), bytes(0), mask(0), first(max(1_I4P, r),0), final(max(1_I4P, r)))
    final = 0_I8P
    if (.not.failure%failed()) then
-      select case(source%layout)
+      select case(held%layout)
       case(0_I4P) ! compact: the data in the layout
-         n = size(source%bytes, kind=I8P)
+         n = size(held%bytes, kind=I8P)
          call layout%put(3_I8P, 1)
          call layout%put(0_I8P, 1)
          call layout%put(n, 2)
-         if (n > 0_I8P) call layout%put_bytes(source%bytes, n)
+         if (n > 0_I8P) call layout%put_bytes(held%bytes, n)
       case(1_I4P) ! one piece
-         n = source%element%n * product(source%shape%dims(1:r))
+         n = held%element%n * product(held%shape%dims(1:r))
          root = UNDEFINED_ADDRESS
-         if (source%address /= UNDEFINED_ADDRESS) call copy_bytes(source%address, n, root)
+         if (held%address /= UNDEFINED_ADDRESS) call copy_bytes(held%address, n, root)
          call layout%put(3_I8P, 1)
          call layout%put(1_I8P, 1)
          call layout%put(root, 8)
          call layout%put(n, 8)
       case(2_I4P) ! chunks: each copied as it is, a B-tree of version 1 lists them
-         call list_chunks(self%context, source%chunks, source%shape%dims(1:r), source%element%n, list, failure)
+         call list_chunks(self%context, held%chunks, held%shape%dims(1:r), held%element%n, list, failure)
          if (.not.failure%failed()) then ! the chunks written, those never written (holes) left out
             deallocate(address, bytes, mask, first)
             allocate(address(list%n), bytes(list%n), mask(list%n), first(r,list%n))
@@ -1535,7 +1535,7 @@ contains
                bytes(copied) = list%bytes(j)
                mask(copied) = list%mask(j)
                first(:,copied) = list%first(1:r,j)
-               final = max(final, list%first(1:r,j) + source%chunks%dims(1:r))
+               final = max(final, list%first(1:r,j) + held%chunks%dims(1:r))
                if (failure%failed()) exit
             enddo
          endif
@@ -1543,7 +1543,7 @@ contains
    endif
    call move_alloc(from=self%context%store, to=self%writer%store)
    self%writer%n = max(self%writer%n, end_) ! what was copied is not written over, even after an error
-   if (.not.failure%failed() .and. source%layout == 2_I4P) then
+   if (.not.failure%failed() .and. held%layout == 2_I4P) then
       call self%writer%put_chunk_tree(first(:,1:copied), address(1:copied), bytes(1:copied), mask(1:copied), final, root, &
                                       failure)
       call layout%put(3_I8P, 1)
@@ -1551,9 +1551,9 @@ contains
       call layout%put(int(r + 1_I4P, I8P), 1)
       call layout%put(root, 8)
       do m = r, 1_I4P, -1_I4P
-         call layout%put(source%chunks%dims(m), 4)
+         call layout%put(held%chunks%dims(m), 4)
       enddo
-      call layout%put(source%element%n, 4)
+      call layout%put(held%element%n, 4)
    endif
    if (.not.failure%failed()) then
       call messages%put(int(MESSAGE_LAYOUT, I8P), 1)

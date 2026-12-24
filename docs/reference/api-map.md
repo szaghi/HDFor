@@ -355,7 +355,7 @@ HDFor's own calls are the lite interface.
 | `h5oclose_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); a dataset with a state has a handle |
 | `h5oclose_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5oopen_by_token_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); a dataset with a state has a handle |
-| `h5ocopy_f` | `f%copy(path, to)`; from another file `f%copy(path, to, from=g)` | today | a dataset in the same file; a dataset or a group from another file (6.3: groups in the same file) |
+| `h5ocopy_f` | `f%copy(path, to)`; from another file `f%copy(path, to, source=g)` | today | a dataset in the same file; a dataset or a group from another file (6.3: groups in the same file) |
 | `h5ocopy_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5odecr_refcount_f` | — | none | link counts are kept by HDFor as it links and deletes (2.5, 6.1) |
 | `h5oexists_by_name_f` | `f%has(path)` | today |  |
@@ -764,7 +764,7 @@ step 2.8 ports them to HDFor. Each row has a call today or a step of phases 1 an
 | `H5Lexists` | `f%has(path)` | today |  |
 | `H5Lget_name_by_idx` | `f%names(path, list, order='creation')` | today | every name, in the order of creation or by name |
 | `H5Lget_val` | `f%link_target(path, target)` | today |  |
-| `H5Ocopy` | `f%copy(path, to, from=g)` | today | the /VTKHDF group of a file into a block of a multiblock file; a dataset in the same file without `from` |
+| `H5Ocopy` | `f%copy(path, to, source=g)` | today | the /VTKHDF group of a file into a block of a multiblock file; a dataset in the same file without `source` |
 | `H5P_CLS_DATASET_CREATE_ID_g` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `H5P_CLS_GROUP_CREATE_ID_g` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `H5Pclose` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |

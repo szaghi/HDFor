@@ -2,7 +2,7 @@
 program hdfor_test_copy_across
 !< HDFor test: copies from another file.
 !<
-!< `copy(path, to, error, from=)` copies the object at `path` of another file open to be read: a group with all it holds, as
+!< `copy(path, to, error, source=)` copies the object at `path` of another file open to be read: a group with all it holds, as
 !< VTKFortran copies the `/VTKHDF` group of a file into a block of a multiblock file (H5Ocopy). A file of HDFor (groups that
 !< keep the order of creation, attributes of text and numbers, a dataset in one piece, compressed, growing, a soft link) and the
 !< datasets of every kind of a file of the library are copied, read back equal to their sources (scripts/judge.py and h5diff
@@ -83,22 +83,22 @@ contains
    call g%open(source, error)
    call f%create(filename, error)
    call f%create_group('/VTKHDF', error, track_order=.true.)
-   call f%copy('/VTKHDF', '/VTKHDF/Block_1', error, from=g)
+   call f%copy('/VTKHDF', '/VTKHDF/Block_1', error, source=g)
    call check(.not.error%failed(), 'a group copied from another file '//trim(error%message))
-   call f%copy('/VTKHDF/Points', '/single', error, from=g)
+   call f%copy('/VTKHDF/Points', '/single', error, source=g)
    call check(.not.error%failed(), 'a dataset copied from another file '//trim(error%message))
-   call f%copy('/VTKHDF/Points', '/single', error, from=g)
+   call f%copy('/VTKHDF/Points', '/single', error, source=g)
    call check(error%code == HDF5_ERROR_EXISTS, 'a copy where there is one: '//trim(error%message))
-   call f%copy('/VTKHDF/nothing', '/none', error, from=g)
+   call f%copy('/VTKHDF/nothing', '/none', error, source=g)
    call check(error%code == HDF5_ERROR_NOT_FOUND, 'a copy of nothing: '//trim(error%message))
    call g%close(error)
    call g%open(LIBRARY, error)
-   call f%copy('/kinds', '/library', error, from=g)
+   call f%copy('/kinds', '/library', error, source=g)
    call check(.not.error%failed(), 'the kinds of a file of the library copied '//trim(error%message))
-   call f%copy('/outside/text_variable', '/text', error, from=g)
+   call f%copy('/outside/text_variable', '/text', error, source=g)
    call check(error%code == HDF5_ERROR_UNSUPPORTED, 'text of variable length, not copied yet: '//trim(error%message))
    call g%close(error)
-   call f%copy('/VTKHDF/Points', '/closed', error, from=g)
+   call f%copy('/VTKHDF/Points', '/closed', error, source=g)
    call check(error%code == HDF5_ERROR_STATE, 'a copy from a file closed: '//trim(error%message))
    call f%names('/VTKHDF/Block_1/Assembly', list, error, order='creation')
    call check(.not.error%failed() .and. size(list) == 2, 'read while written: the assembly copied '//trim(error%message))

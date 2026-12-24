@@ -13,7 +13,7 @@ are not supported. The [API pages](/api/) are generated from the sources, with e
 |---|---|
 | `hdf5_file` | a file, being read or being written |
 | `hdf5_dataset` | the handle of a dataset of an open file ([Parts of a dataset](/guide/writing#parts-of-a-dataset)): a value, with nothing to close |
-| `hdf5_error` | the outcome of a call: `code`, `position`, `message` (256 characters, a longer one cut), `failed()`, `set(code, message, position)` (the first error set stays) |
+| `hdf5_error` | the outcome of a call: `code`, `position`, `message` (1,024 characters, a longer one cut; blank without an error), `failed()`, `set(code, message, position)` (the first error set stays) |
 | `hdf5_table` | the columns of a table, `add(name, x, unsigned)`, written by `write(path, t)` as a compound dataset ([Tables](/guide/writing#tables)) |
 | `hdf5_region` | a region of a dataset: `path`, `start(rank, boxes)`, `count(rank, boxes)`, `is_all` ([References](/guide/writing#references)) |
 | `is_hdf5(filename, error)` | true if a file has the signature of HDF5; it never stops the program, `error` or not |
@@ -47,7 +47,7 @@ through an external link is followed, into the other file.
 | `append(d, x, error, start)` | writing | appends to a dataset that grows: a slice, or as many as the last dimension of `x` ([Datasets that grow](/guide/writing#datasets-that-grow)); of a shared dataset, every rank its part, at `start`, one entry for each dimension that does not grow (`start` given to a dataset that is not shared is an error) ([Shared datasets](/guide/parallel#shared-datasets)); texts to a dataset of text of variable length declared to grow ([Text](/guide/writing#text)) |
 | `extend(d, dims, error)` | writing | makes a dataset that grows larger, or smaller (the slices past the end dropped), along its last dimension ([Datasets that grow](/guide/writing#datasets-that-grow)) |
 | `delete(path, error, attribute)` | writing | deletes an attribute of an object, of a file written or changed (`attribute` is needed: objects are not deleted) |
-| `copy(path, to, error, from)` | writing | copies a dataset, its data and attributes, in the same file; with `from`, another file (`type(hdf5_file)`) open to be read, a dataset or a group with all it holds ([Copies](/guide/writing#copies)) |
+| `copy(path, to, error, source)` | writing | copies a dataset, its data and attributes, in the same file; with `source`, another file (`type(hdf5_file)`) open to be read, a dataset or a group with all it holds ([Copies](/guide/writing#copies)) |
 | `link(path, target, error, file)` | writing | makes a soft link: `path` stands for `target`; with `file`, an external link, to `target` of that file ([Links](/guide/writing#links)) |
 | `link_target(path, target, error, file)` | reading, writing | the path a soft link stands for; of an external link, the path and its `file` |
 | `write_references(path, targets, error)` | writing | references to the objects at `targets`, a dataset of rank 1; blank, a null reference ([References](/guide/writing#references)) |

@@ -36,7 +36,7 @@ type :: hdf5_error
    !< What went wrong, and where.
    integer(I4P)   :: code = HDF5_OK      !< One of the `HDF5_ERROR_*`, or `HDF5_OK`.
    integer(I8P)   :: position = -1_I8P   !< Byte of the file where it was found, -1 if it is not about a byte.
-   character(256) :: message = ''        !< What happened, for a person.
+   character(1024) :: message = ''       !< What happened, for a person (the longest name tested, 1,024 characters, fits).
    contains
       procedure, pass(self) :: failed !< Return true if there is an error.
       procedure, pass(self) :: set    !< Set the error, unless there is one already.

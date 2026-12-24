@@ -15,7 +15,8 @@ needs (the options after it are passed by keyword):
 | `failed()` | true if there is an error |
 | `set(code, message, position)` | sets the error, unless there is one already: the first error stays (a program's own errors too) |
 
-`message` holds 256 characters: a longer one is cut. Without `error` a failure prints the message on the standard error and
+`message` holds 1,024 characters (a path of the longest tested fits; a longer message is cut), always defined: it is blank
+when there is no error. Without `error` a failure prints the message on the standard error and
 stops the program with status 1; `is_hdf5` is the one call that never stops it, `error` or not.
 
 | Code | When |
