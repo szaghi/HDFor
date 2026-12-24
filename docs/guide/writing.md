@@ -310,7 +310,8 @@ call f%create_group('/VTKHDF/Assembly', error, track_order=.true.) ! this group 
 ## Changing a file
 
 A file that exists, written by HDFor or by the HDF5 library, is opened with `action='readwrite'` to add to it: groups, datasets,
-attributes, anywhere in its tree; an attribute is deleted with `delete`, and replaced by deleting it and writing it again.
+attributes, anywhere in its tree; an attribute is deleted with `delete`, and replaced by deleting it and writing it again;
+objects are deleted and moved ([Deleting, moving, compacting](#deleting-moving-compacting)).
 
 ```fortran
 call f%open('run.h5', error, action='readwrite')
@@ -339,8 +340,36 @@ reference of another kind points to (written by `write_references`, or by the li
 dataset is read: it gets a new header when it changes, and those references keep leading to the old one.
 
 A group with an external link, a shared attribute, an attribute larger than 64 kB and a file with a
-user block are not changed; the objects themselves are not deleted (they come with a next step of the
-[plan](https://github.com/szaghi/HDFor/issues/4)).
+user block are not changed.
+
+### Deleting, moving, compacting
+
+```fortran
+call f%delete('/results/step_100', error)                    ! a group, with all it holds
+call f%move('/results/step_200', '/archive/step_200', error)  ! the groups above it made
+call f%move('/results', 'final', error, attribute='last')     ! an attribute renamed
+call compact('run.h5', 'run_compact.h5', error)              ! the file written again without the space nothing uses
+```
+
+- `delete(path)` deletes the link to an object: a group with all it holds. The root is not deleted.
+- `move(path, to)` moves an object, with all it holds, to another path, in the same group or another (the groups above it
+  made; not into itself). It keeps its header, and its address: the references to it stay right. With `attribute`, it
+  renames the attribute to `to`.
+- What an object deleted took, and the old headers of what changed, are not used again: HDFor never writes over what the
+  last `flush` or `close` left, so that a program killed while it changes a file leaves it whole. `compact(filename,
+  compacted)` writes the file again into another, every object copied (as `copy` copies them), the links of the root and
+  its attributes, as h5repack does; `filename` is not changed: rename `compacted` over it.
+
+In a file of one rank. `hdfor_test_changes_random` changes a file 1,000 times at random (datasets added, deleted, moved;
+groups deleted; attributes written, renamed), in 100 sessions: the file holds what its model holds, and compacted it is no
+larger than 1.2 times the same content written once:
+
+| | Bytes |
+|---|---|
+| after the 1,000 changes | 902,982 |
+| compacted | 12,434 |
+| the same content written once | 12,434 |
+
 
 A dataset there before grows through its handle, as one written by HDFor: `d = f%dataset(path)`, then `f%append(d, x)` or
 `f%extend(d, dims)`, if it is in chunks with room along its last dimension in its `max_dims`, of a kind HDFor writes, and its

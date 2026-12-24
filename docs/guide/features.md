@@ -55,6 +55,7 @@ the format, one by one.
 | The filters of the ecosystem read: szip, n-bit, scale-offset, LZF, zstd | done: [Compression](./compression#reading) |
 | n-bit and scale-offset written (`nbit=`, `scale_offset=`), read by h5py as the library's own | done: [Compression](./compression#keeping-only-the-bits-that-matter) |
 | Data kept elsewhere written: raw in another file (`external=`), virtual datasets (`virtual`) | done: [Writing](./writing#data-kept-elsewhere) |
+| Objects deleted and moved, attributes renamed; a file written again without the space nothing uses (`compact`) | done: [Deleting, moving, compacting](./writing#deleting-moving-compacting) |
 | Files in memory (HDF5's file images): built in memory (`memory_store()`), their bytes at `close(error, image=...)`, read from bytes (`memory_store(bytes)`) | done: [Writing](./writing#files-in-memory) |
 | Data kept elsewhere read: external links followed (and written), data in other files, virtual datasets | done: [Reading](./reading#data-kept-elsewhere) |
 | Files read by HDF5 1.8 and later, and their tools: checked by the h5dump of 1.8.20 (`scripts/check_old_readers.sh`) | done: [Writing](./writing#for-older-readers) |
@@ -64,4 +65,3 @@ the format, one by one.
 - The API of the C library (`h5dopen_f` and its family).
 - Writing for readers older than HDF5 1.8 (superblock 0); the filters of plugins other than LZF and zstd (Blosc,
   bitshuffle...): HDFor reports them by name.
-- Changing what a file has: HDFor adds to a file, it does not delete nor rewrite what is there.

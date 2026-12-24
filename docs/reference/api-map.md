@@ -67,7 +67,7 @@ An attribute is named by the `attribute=` keyword of the call on its object.
 | `h5aclose_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5aget_storage_size_f` | `f%info(path, about, attribute=name)` | today | `about%storage`: the bytes of its data |
 | `h5aget_create_plist_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
-| `h5arename_by_name_f` | `f%move(path, to, attribute=name)` | step 6.1 |  |
+| `h5arename_by_name_f` | `f%move(path, to, attribute=name)` | today |  |
 | `h5arename_by_name_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5aopen_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); an attribute is named in the call that reads it |
 | `h5aopen_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
@@ -86,7 +86,7 @@ An attribute is named by the `attribute=` keyword of the call on its object.
 | `h5aexists_by_name_async_f` | `f%has(path, attribute=name)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5aopen_by_name_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); an attribute is named in the call that reads it |
 | `h5aopen_by_name_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5arename_f` | `f%move(path, to, attribute=name)` | step 6.1 |  |
+| `h5arename_f` | `f%move(path, to, attribute=name)` | today |  |
 | `h5arename_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5aread_async_f` | `f%read(path, x, attribute=name)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5awrite_async_f` | `f%write(path, x, attribute=name)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
@@ -215,7 +215,7 @@ Every call returns its error in an optional `type(hdf5_error)` argument: a code,
 | `h5fclose_async_f` | `f%close(error)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5fget_obj_count_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
 | `h5fget_obj_ids_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
-| `h5fget_freespace_f` | `f%info('/')` | step 6.1 | the free space, with its reuse |
+| `h5fget_freespace_f` | — | none | HDFor keeps no record of the space nothing uses: `compact` writes the file again without it |
 | `h5fget_name_f` | — | none | the caller named the file |
 | `h5fget_filesize_f` | — | none | Fortran's `inquire(file=name, size=n)` |
 | `h5fget_fileno_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
@@ -244,9 +244,9 @@ Groups are named in the paths; writing at a path creates them.
 | `h5gn_members_f` | `f%names(path)`, `f%kind_of(path)` | today | what a group holds; in creation order in 2.5 |
 | `h5glink_f` | `f%link(path, target)` | today | deprecated in the library for `h5lcreate_*`: the soft link |
 | `h5glink2_f` | `f%link(path, target)` | today | deprecated in the library for `h5lcreate_*`: the soft link |
-| `h5gunlink_f` | `f%delete(path)` | step 6.1 |  |
-| `h5gmove_f` | `f%move(path, to)` | step 6.1 |  |
-| `h5gmove2_f` | `f%move(path, to)` | step 6.1 |  |
+| `h5gunlink_f` | `f%delete(path)` | today | the link deleted; the space is not used again (`compact`) |
+| `h5gmove_f` | `f%move(path, to)` | today | the object keeps its address |
+| `h5gmove2_f` | `f%move(path, to)` | today | the object keeps its address |
 | `h5gget_linkval_f` | `f%link_target(path, target)` | today |  |
 | `h5gset_comment_f` | — | none | object comments: an attribute holds the same, and every reader shows attributes |
 | `h5gget_comment_f` | — | none | object comments: an attribute holds the same, and every reader shows attributes |
@@ -295,22 +295,22 @@ HDFor has none.
 
 | Routine | HDFor | Status | Note |
 |---|---|---|---|
-| `h5lcopy_f` | `f%link(path, target, hard=.true.)` | step 6.1 | a second link to what a link leads to; hard links wait for an order of the headers by dependency (a group may be written before what it links to) |
-| `h5ldelete_f` | `f%delete(path)` | step 6.1 |  |
+| `h5lcopy_f` | — | none | one link to each object (hard links: none) |
+| `h5ldelete_f` | `f%delete(path)` | today | the link deleted; the space is not used again (`compact`) |
 | `h5ldelete_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5lcreate_soft_f` | `f%link(path, target)` | today |  |
 | `h5lcreate_soft_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5lcreate_hard_f` | `f%link(path, target, hard=.true.)` | step 6.1 | hard links wait for an order of the headers by dependency (a group may be written before what it links to) |
+| `h5lcreate_hard_f` | — | none | one link to each object: HDFor's tree gives each object one group; a hard link would need the count of links in its header and an order of the headers by dependency |
 | `h5lcreate_hard_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5lcreate_external_f` | `f%link(path, target, error, file)` | today | an external link; HDFor follows them when it reads ([Data kept elsewhere](/guide/reading#data-kept-elsewhere)) |
-| `h5ldelete_by_idx_f` | `f%delete(path)` | step 6.1 |  |
+| `h5ldelete_by_idx_f` | `f%delete(path)` | today | by name: `f%names` lists them |
 | `h5ldelete_by_idx_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5lexists_f` | `f%has(path)` | today |  |
 | `h5lexists_async_f` | `f%has(path)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5lget_info_f` | `f%link_target(path, target)` | today | tells a soft link (its path) from a hard one (an error) |
 | `h5lget_info_by_idx_f` | `f%link_target(path, target)` | today | tells a soft link (its path) from a hard one (an error) |
 | `h5lis_registered_f` | — | none | user-defined link classes need the library's plug-in loader (out of scope, #4 §7) |
-| `h5lmove_f` | `f%move(path, to)` | step 6.1 |  |
+| `h5lmove_f` | `f%move(path, to)` | today | the object keeps its address |
 | `h5lget_name_by_idx_f` | `f%names(path)` | today | in creation order in 2.5 |
 | `h5literate_f` | `do` over `f%names(path)` | today | a loop of the caller, no callback |
 | `h5literate_async_f` | `do` over `f%names(path)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
@@ -349,7 +349,7 @@ HDFor's own calls are the lite interface.
 
 | Routine | HDFor | Status | Note |
 |---|---|---|---|
-| `h5olink_f` | `f%link(path, target, hard=.true.)` | step 6.1 | hard links wait for an order of the headers by dependency (a group may be written before what it links to) |
+| `h5olink_f` | — | none | one link to each object (hard links: none) |
 | `h5oopen_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); a dataset with a state has a handle |
 | `h5oopen_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5oclose_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); a dataset with a state has a handle |
@@ -545,10 +545,10 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pget_file_locking_f` | — | none | HDFor takes no lock on a file (WSL and network file systems refuse them); one writer is the caller's rule, SWMR is 6.2 |
 | `h5pset_file_locking_f` | — | none | HDFor takes no lock on a file (WSL and network file systems refuse them); one writer is the caller's rule, SWMR is 6.2 |
 | `h5pget_no_selection_io_cause_f` | — | none | diagnostics and switches of the library's I/O paths: HDFor has one path per call |
-| `h5pset_file_space_strategy_f` | — | step 6.1 | how free space is tracked comes with its reuse |
-| `h5pget_file_space_strategy_f` | — | step 6.1 | how free space is tracked comes with its reuse |
-| `h5pset_file_space_page_size_f` | — | step 6.1 | how free space is tracked comes with its reuse |
-| `h5pget_file_space_page_size_f` | — | step 6.1 | how free space is tracked comes with its reuse |
+| `h5pset_file_space_strategy_f` | — | none | no space is used again in a file changed (a program killed leaves it whole): `compact` |
+| `h5pget_file_space_strategy_f` | — | none | no space is used again in a file changed (a program killed leaves it whole): `compact` |
+| `h5pset_file_space_page_size_f` | — | none | no space is used again in a file changed (a program killed leaves it whole): `compact` |
+| `h5pget_file_space_page_size_f` | — | none | no space is used again in a file changed (a program killed leaves it whole): `compact` |
 | `h5pget_actual_selection_io_mode_f` | — | none | diagnostics and switches of the library's I/O paths: HDFor has one path per call |
 
 ### H5R: References

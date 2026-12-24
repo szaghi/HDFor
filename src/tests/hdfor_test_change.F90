@@ -232,12 +232,14 @@ contains
    call f%write('/field', 'changed', error, attribute='note')
    call f%write('/extra', [1._R8P, 2._R8P, 3._R8P, 4._R8P], error)
    call f%attach_scales('/extra', ['/x'], error)
+   call f%move('/y', '/coords/y', error) ! a scale moved: it keeps its address, DIMENSION_LIST of /field still leads to it
+   call check(.not.error%failed(), label//': a scale moved '//trim(error%message))
    call f%close(error)
    call check(.not.error%failed(), label//': scales and datasets changed '//trim(error%message))
    call g%open(output//'hdfor_changed_'//label//'.h5', error)
    call g%scales('/field', list, error)
    call check(.not.error%failed() .and. size(list) == 2, label//': /field, 2 scales '//trim(error%message))
-   if (size(list) == 2) call check(list(1) == '/x' .and. list(2) == '/y', label//': /field, x and y')
+   if (size(list) == 2) call check(list(1) == '/x' .and. list(2) == '/coords/y', label//': /field, x and the scale moved')
    call g%scales('/partly', list, error)
    if (size(list) == 3) call check(list(1) == '/x' .and. len_trim(list(2)) == 0 .and. list(3) == '/group/z', &
                                    label//': /partly, x, none, group/z')
@@ -293,8 +295,8 @@ contains
    call check(error%code == HDF5_ERROR_EXISTS, 'a dataset there before, written again: '//trim(error%message))
    call f%delete('/tree/a/x', error, attribute='nothing')
    call check(error%code == HDF5_ERROR_NOT_FOUND, 'an attribute that is not there, deleted: '//trim(error%message))
-   call f%delete('/tree/a/x', error)
-   call check(error%code == HDF5_ERROR_ARGUMENT, 'an object deleted, not yet: '//trim(error%message))
+   call f%delete('/', error) ! objects are deleted (6.1), not the root
+   call check(error%code == HDF5_ERROR_ARGUMENT, 'the root deleted: refused: '//trim(error%message))
    d = f%dataset('/top', error)
    call check(error%code == HDF5_ERROR_UNSUPPORTED, 'a dataset there before, in one piece, does not grow: '// &
               trim(error%message))

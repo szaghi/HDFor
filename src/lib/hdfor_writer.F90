@@ -109,6 +109,7 @@ type :: writer_node
    integer(I8P)              :: data = UNDEFINED_ADDRESS !< Address of its data, if they are in one piece.
    integer(I4P)              :: level = 0_I4P         !< Level of compression; 0, in one piece.
    integer(I4P)              :: bits = 0_I4P          !< n-bit (5) or scale-offset (6) before deflate; 0, none (6.4).
+   logical                   :: is_gone = .false.     !< Deleted, or held by a group deleted: no header is written (6.1).
    type(byte_writer)         :: extra                 !< Messages of its header, encoded by its maker, with their heads:
                                                       !< the list of the other files of its data (6.5).
    integer(I4P)              :: bits_value = 0_I4P    !< Its parameter: bits kept, or decimal digits of reals.
@@ -155,6 +156,7 @@ type :: hdf5_writer
    logical                        :: is_abandoned = .false. !< The program gave the file up, on this rank.
    integer(I8P)                   :: extension = UNDEFINED_ADDRESS !< The extension of the superblock of a file changed.
    logical                        :: is_adopting = .false. !< Objects there before are being added to the tree.
+   logical                        :: is_moved = .false.    !< An object was moved: the layout follows the groups (6.1).
    integer(I8P)                   :: mark = 0_I8P !< Hash of what was declared so far: groups, datasets, attributes.
    type(address_fixup), allocatable :: fixups(:) !< The places that hold the addresses of objects: references.
    integer(I4P)                   :: fixups_number = 0_I4P !< Places in use.
@@ -175,6 +177,9 @@ type :: hdf5_writer
       procedure, pass(self) :: add_fixup   !< Keep a place that holds the address of an object, written at every commit.
       procedure, pass(self) :: add_scale_entry !< Keep that a dataset is attached to a scale: its REFERENCE_LIST.
       procedure, pass(self) :: add_elsewhere !< Add a dataset whose data are elsewhere: its layout and messages given.
+      procedure, pass(self) :: remove_node !< Delete the link to an object, and what it holds.
+      procedure, pass(self) :: move_node   !< Move the link to an object to another path.
+      procedure, pass(self) :: rename_attribute !< Rename an attribute of an object.
       procedure, pass(self) :: put_block   !< Put a block after the end of the file: a heap of names.
       procedure, pass(self) :: scale_entries !< Return the datasets attached to a scale so far.
       procedure, pass(self), private :: build_reference_lists !< Write again the REFERENCE_LIST of the scales, before the layout.
@@ -245,6 +250,7 @@ contains
    if (allocated(self%chunks)) deallocate(self%chunks) ! their chunks held, if any, with them
    self%extension = UNDEFINED_ADDRESS
    self%is_adopting = .false.
+   self%is_moved = .false.
    endsubroutine start
 
    subroutine start_from(self, root, end_, extension)
@@ -2252,8 +2258,14 @@ contains
       !< 7 times slower than one rank (szaghi/HDFor#4 5.4). There the headers that their owners encoded (`encode_own`) are
       !< copied as they came, in the same order: the file is the same, byte for byte, as when rank 0 encoded them all.
 
-      do i = self%nodes_number, 1_I4P, -1_I4P ! what a group holds comes before it
+      integer(I4P), allocatable :: order(:) !< The objects in the order they are laid out.
+      integer(I4P)              :: o        !< Counter.
+
+      call order_of(order)
+      do o = 1_I4P, size(order, kind=I4P) ! what a group holds comes before it
+         i = order(o)
          if (self%nodes(i)%link_kind /= 0_I4P) cycle ! a soft or external link: no header, only a link in its group
+         if (self%nodes(i)%is_gone) cycle             ! deleted: no link leads to it
          if (self%nodes(i)%is_kept .and. .not.self%nodes(i)%is_changed) cycle ! there before, as it was: it stays where it is
          if (allocated(next)) then
             if (encoder(i) > 0_I4P) then ! encoded by its owner: its header as it came
@@ -2273,6 +2285,44 @@ contains
          if (error%failed()) exit
       enddo
       endsubroutine lay_out
+
+      subroutine order_of(order)
+      !< Return the order of the layout, what a group holds before it: the objects from the last added to the first (an object is
+      !< added after its group); after a move (a group may then hold an object added before it), what each group holds, depth
+      !< first, then the group.
+      integer(I4P), allocatable, intent(out) :: order(:) !< The objects.
+      integer(I4P), allocatable              :: stack(:), child(:) !< Groups on the way, and the next object of each.
+      integer(I4P)                           :: n, top, j !< Objects ordered, groups on the way, an object.
+
+      if (.not.self%is_moved) then
+         order = [(j, j=self%nodes_number, 1_I4P, -1_I4P)]
+         return
+      endif
+      allocate(order(self%nodes_number), stack(self%nodes_number), child(self%nodes_number))
+      n = 0_I4P
+      top = 1_I4P
+      stack(1) = 1_I4P
+      child(1) = self%nodes(1)%first
+      do while (top > 0_I4P)
+         j = child(top)
+         if (j > 0_I4P) then
+            child(top) = self%nodes(j)%next
+            if (self%nodes(j)%first > 0_I4P) then ! a group holding objects: they first
+               top = top + 1_I4P
+               stack(top) = j
+               child(top) = self%nodes(j)%first
+            else
+               n = n + 1_I4P
+               order(n) = j
+            endif
+         else ! what the group holds is ordered: the group
+            n = n + 1_I4P
+            order(n) = stack(top)
+            top = top - 1_I4P
+         endif
+      enddo
+      order = order(1:n)
+      endsubroutine order_of
 
       pure function encoder(j) result(rank)
       !< Return the rank that encodes the header of an object, in a file of several ranks: the owner of a dataset added in
@@ -3554,4 +3604,6 @@ contains
 #include "hdfor_writer_scales.INC"
 
 #include "hdfor_writer_elsewhere.INC"
+
+#include "hdfor_writer_change.INC"
 endmodule hdfor_writer

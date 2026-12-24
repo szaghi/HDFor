@@ -21,6 +21,7 @@ are not supported. The [API pages](/api/) are generated from the sources, with e
 | `HDF5_UNLIMITED` | in `max_dims`, a last dimension without limit |
 | `HDF5_OK`, `HDF5_ERROR_*` | the [codes](/guide/errors) |
 | `mpi_store(comm, info, align, threshold, gather, size_at_close)` | the store of the ranks of `comm`, from `hdfor_mpi` (MPI modes only): give it to `create` or `open`; its options, all optional, set MPI-IO's hints, the alignment of the pieces, the gathering of writes and the size set at `close` ([MPI-IO and file systems](/guide/mpi-io#the-store-s-options)) |
+| `compact(filename, compacted, error)` | writes a file again into another without the space no object uses, as h5repack ([Deleting, moving, compacting](/guide/writing#deleting-moving-compacting)) |
 | `memory_store(bytes)` | a store in memory, from `hdfor`: empty, to build a file in memory; with `bytes`, the file they are, to read it ([Files in memory](/guide/writing#files-in-memory)) |
 
 ## hdf5_file
@@ -47,7 +48,8 @@ through an external link is followed, into the other file.
 | `write(d, x, error, start, count, stride)` | writing | writes a box of a declared dataset through its handle `d`; of a shared dataset, every rank together ([Shared datasets](/guide/parallel#shared-datasets)) |
 | `append(d, x, error, start)` | writing | appends to a dataset that grows: a slice, or as many as the last dimension of `x` ([Datasets that grow](/guide/writing#datasets-that-grow)); of a shared dataset, every rank its part, at `start`, one entry for each dimension that does not grow (`start` given to a dataset that is not shared is an error) ([Shared datasets](/guide/parallel#shared-datasets)); texts to a dataset of text of variable length declared to grow ([Text](/guide/writing#text)) |
 | `extend(d, dims, error)` | writing | makes a dataset that grows larger, or smaller (the slices past the end dropped), along its last dimension ([Datasets that grow](/guide/writing#datasets-that-grow)) |
-| `delete(path, error, attribute)` | writing | deletes an attribute of an object, of a file written or changed (`attribute` is needed: objects are not deleted) |
+| `delete(path, error, attribute)` | writing | deletes an object (a group with all it holds), or with `attribute` an attribute of it, of a file written or changed |
+| `move(path, to, error, attribute)` | writing | moves an object to another path, with all it holds; it keeps its address; with `attribute`, renames the attribute to `to` |
 | `copy(path, to, error, source)` | writing | copies a dataset, its data and attributes, in the same file; with `source`, another file (`type(hdf5_file)`) open to be read, a dataset or a group with all it holds ([Copies](/guide/writing#copies)) |
 | `link(path, target, error, file)` | writing | makes a soft link: `path` stands for `target`; with `file`, an external link, to `target` of that file ([Links](/guide/writing#links)) |
 | `link_target(path, target, error, file)` | reading, writing | the path a soft link stands for; of an external link, the path and its `file` |

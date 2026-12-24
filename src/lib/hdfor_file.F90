@@ -44,6 +44,7 @@ private
 public :: hdf5_dataset
 public :: hdf5_file
 public :: assemble_source
+public :: compact
 public :: HDF5_UNLIMITED
 
 integer(I8P), parameter :: HDF5_UNLIMITED = -1_I8P !< In `max_dims`, a dimension without limit.
@@ -91,7 +92,8 @@ type :: hdf5_file
       procedure, pass(self) :: create_group !< Create a group, and those above it.
       procedure, pass(self) :: dataset !< Return the handle of a dataset, to read or write its parts.
       procedure, pass(self) :: declare !< Add a dataset whose data are written later, by one rank.
-      procedure, pass(self) :: delete  !< Delete an attribute of an object.
+      procedure, pass(self) :: delete  !< Delete an object, or an attribute of it.
+      procedure, pass(self) :: move    !< Move an object to another path, or rename an attribute of it.
       procedure, pass(self) :: copy    !< Copy a dataset, its data and attributes, in the file.
       procedure, pass(self) :: link    !< Add a soft link: a name for a path.
       procedure, pass(self) :: link_target !< Return the path a soft link stands for.
@@ -1714,6 +1716,8 @@ contains
       associate(link => links(by(j)))
          if (link%kind == LINK_SOFT) then
             call self%writer%add_link(join(to, link%name), link%path, error)
+         elseif (link%kind == LINK_EXTERNAL) then ! a link still, to the object of its file
+            call self%writer%add_link(join(to, link%name), link%path, error, file=link%file)
          elseif (link%kind == LINK_HARD) then
             call copy_across(self, source, join(path, link%name), join(to, link%name), error)
          else
@@ -2005,23 +2009,6 @@ contains
    call conclude(failure, error)
    endsubroutine link_target
 
-   subroutine delete(self, path, error, attribute)
-   !< Delete an attribute of an object. The objects themselves are not deleted (szaghi/HDFor#4, 6.1).
-   class(hdf5_file), intent(inout)         :: self      !< The file.
-   character(*),     intent(in)            :: path      !< Path of the object.
-   type(hdf5_error), intent(out), optional :: error     !< The error.
-   character(*),     intent(in),  optional :: attribute !< Name of the attribute.
-   type(hdf5_error)                        :: failure   !< The error, local var.
-
-   if (.not.present(attribute)) then
-      call failure%set(HDF5_ERROR_ARGUMENT, 'only attributes are deleted: give attribute (the objects in 6.1 of '// &
-                       'szaghi/HDFor#4)')
-   else
-      call check_writing(self, failure, path, attribute)
-      if (.not.failure%failed()) call self%writer%delete_attribute(path, attribute, failure)
-   endif
-   call conclude(failure, error)
-   endsubroutine delete
 
    subroutine adopt_path(self, path, is_whole, error)
    !< Read the groups there before along a path, and the object at its end if `is_whole`.
@@ -3318,6 +3305,7 @@ contains
 #include "hdfor_file_virtual.INC"
 #include "hdfor_file_walk.INC"
 #include "hdfor_file_elsewhere.INC"
+#include "hdfor_file_change.INC"
 #define KIND_NAME "R8P"
 #define VARTYPE real(R8P)
 #define BOX_VALUES box_values_R8P

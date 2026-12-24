@@ -9,13 +9,14 @@ use hdfor_error, only : hdf5_error, HDF5_OK, &
                         HDF5_ERROR_UNSUPPORTED, HDF5_ERROR_NOT_FOUND, HDF5_ERROR_KIND, HDF5_ERROR_RANK, HDF5_ERROR_SHAPE, &
                         HDF5_ERROR_STATE, HDF5_ERROR_ARGUMENT, HDF5_ERROR_EXISTS, HDF5_ERROR_MEMORY
 use hdfor_compound, only : hdf5_table
-use hdfor_file, only : hdf5_dataset, hdf5_file, HDF5_UNLIMITED
+use hdfor_file, only : compact, hdf5_dataset, hdf5_file, HDF5_UNLIMITED
 use hdfor_info, only : hdf5_info
 use hdfor_reference, only : hdf5_region
 use hdfor_signature, only : is_hdf5
 use hdfor_store_memory, only : memory_store
 implicit none
 private
+public :: compact
 public :: hdf5_dataset
 public :: hdf5_error
 public :: hdf5_file
