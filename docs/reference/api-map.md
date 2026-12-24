@@ -431,9 +431,9 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pget_gc_references_f` | — | none | no library state: nothing to start, stop, collect or tune |
 | `h5pset_layout_f` | — | none | HDFor chooses the chunks: about 1 MB, 64 kB for a dataset that grows; the reader takes any |
 | `h5pget_layout_f` | `f%chunk_dims(path, list)` | today | in chunks if it has some, in one piece (or compact) if not |
-| `h5pset_filter_f` | `compression=`, `filters=` | step 4.3 | the filters HDFor has, chosen by keyword; `f%compression(d)` |
-| `h5pget_nfilters_f` | `compression=`, `filters=` | step 4.3 | the filters HDFor has, chosen by keyword; `f%compression(d)` |
-| `h5pget_filter_f` | `compression=`, `filters=` | step 4.3 | the filters HDFor has, chosen by keyword; `f%compression(d)` |
+| `h5pset_filter_f` | `compression=`, `nbit=`, `scale_offset=` | today | the filters HDFor writes, chosen by keyword; others are not written (Outside its scope) |
+| `h5pget_nfilters_f` | `f%info(path, about)` | today | `size(about%filters)` |
+| `h5pget_filter_f` | `f%info(path, about)` | today | `about%filters`, by name, in the order applied |
 | `h5pset_external_f` | `external=` of `declare` | step 4.4 | raw data in other files |
 | `h5pget_external_count_f` | `external=` of `declare` | step 4.4 | raw data in other files |
 | `h5pget_external_f` | `external=` of `declare` | step 4.4 | raw data in other files |
@@ -474,10 +474,10 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pset_family_offset_f` | — | none | a file driver of the library: HDFor has one store per kind of I/O (`stream_store`, `mpi_store`) |
 | `h5pget_fapl_multi_f` | — | none | a file driver of the library: HDFor has one store per kind of I/O (`stream_store`, `mpi_store`) |
 | `h5pset_szip_f` | — | none | writing szip: readers would need a plug-in (out of scope, #4 §7); read in 4.3 |
-| `h5pall_filters_avail_f` | `compression=`, `filters=` | step 4.3 | the filters HDFor has, chosen by keyword; `f%compression(d)` |
-| `h5pget_filter_by_id_f` | `compression=`, `filters=` | step 4.3 | the filters HDFor has, chosen by keyword; `f%compression(d)` |
-| `h5pmodify_filter_f` | `compression=`, `filters=` | step 4.3 | the filters HDFor has, chosen by keyword; `f%compression(d)` |
-| `h5premove_filter_f` | `compression=`, `filters=` | step 4.3 | the filters HDFor has, chosen by keyword; `f%compression(d)` |
+| `h5pall_filters_avail_f` | — | none | the filters HDFor reads are in the code, every one of them, always: [Compression](../guide/compression#reading) |
+| `h5pget_filter_by_id_f` | `f%info(path, about)` | today | `about%filters`, by name |
+| `h5pmodify_filter_f` | — | none | a dataset's filters are chosen when it is made; a dataset there before keeps its own |
+| `h5premove_filter_f` | — | none | a dataset's filters are chosen when it is made; a dataset there before keeps its own |
 | `h5pget_attr_phase_change_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
 | `h5pset_attr_creation_order_f` | — | none | attributes are listed by name; HDFor's writer keeps no order of creation of attributes (that of links is kept, `track_order`) |
 | `h5pset_shared_mesg_nindexes_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
@@ -505,8 +505,8 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pset_fapl_direct_f` | — | none | a file driver of the library: HDFor has one store per kind of I/O (`stream_store`, `mpi_store`) |
 | `h5pget_fapl_direct_f` | — | none | a file driver of the library: HDFor has one store per kind of I/O (`stream_store`, `mpi_store`) |
 | `h5pset_attr_phase_change_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
-| `h5pset_nbit_f` | `filters='nbit'` | step 4.3 |  |
-| `h5pset_scaleoffset_f` | `filters='scaleoffset'` | step 4.3 |  |
+| `h5pset_nbit_f` | `nbit=` of `write` and `declare` | today | integers kept in fewer bits |
+| `h5pset_scaleoffset_f` | `scale_offset=` of `write` and `declare` | today | reals by decimal digits, integers by bits |
 | `h5pset_nlinks_f` | — | none | soft links are followed to a fixed depth, a loop is an error |
 | `h5pget_nlinks_f` | — | none | soft links are followed to a fixed depth, a loop is an error |
 | `h5pget_create_inter_group_f` | always on | today |  |

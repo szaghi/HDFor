@@ -168,8 +168,8 @@ contains
       call w%put(16_I8P, 1)                       ! version 1, class 0
       call w%put(merge(0_I8P, 8_I8P, element%is_unsigned), 3) ! unsigned, or signed
       call w%put(element%n, 4)
-      call w%put(0_I8P, 2)                        ! first bit
-      call w%put(8_I8P * element%n, 2)            ! bits
+      call w%put(element%first, 2)                ! first bit
+      call w%put(merge(element%used, 8_I8P * element%n, element%used > 0_I8P), 2) ! bits: fewer for n-bit (`nbit=`)
    case('R')
       call w%put(17_I8P, 1)                       ! version 1, class 1
       call w%put(32_I8P, 1)                       ! the first bit of the mantissa is not stored

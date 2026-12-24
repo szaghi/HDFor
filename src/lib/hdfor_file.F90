@@ -1060,7 +1060,8 @@ contains
    call conclude(failure, error)
    endsubroutine create
 
-   subroutine declare(self, path, mold, dims, error, owner, compression, max_dims, unsigned, shared, chunk_dims, variable)
+   subroutine declare(self, path, mold, dims, error, owner, compression, max_dims, unsigned, shared, chunk_dims, variable, &
+                      nbit, scale_offset)
    !< Add a dataset whose data are written later by `write`, by the rank `owner` (0 by default). Its kind is that of `mold`, its
    !< dimensions `dims`, the fastest first. In a file written by several ranks every rank declares every dataset, in the same
    !< order and with the same arguments; then the owner alone writes the data, when it likes, and no copy of them is kept.
@@ -1080,9 +1081,13 @@ contains
                                                           !< whole, that one divided, those after it of one element.
    logical,          intent(in),  optional :: variable    !< Text of variable length (`mold` a text of any length): with
                                                           !< `max_dims`, of rank 1, it grows by `append`.
+   integer(I4P),     intent(in),  optional :: nbit        !< Integers kept in as many bits (n-bit): their values must fit.
+   integer(I4P),     intent(in),  optional :: scale_offset !< Scale-offset: reals rounded to as many decimal digits; integers
+                                                          !< kept in as many bits, 0 as many as their spread needs.
    type(hdf5_error)                        :: failure     !< The error, local var.
    type(element_type)                      :: element     !< What an element is.
    integer(I4P)                            :: owner_      !< The rank that writes its data, local var.
+   integer(I4P)                            :: bits, bits_value !< The filter of the bits, its parameter.
 
    call check_writing(self, failure, path)
    if (.not.failure%failed()) then
@@ -1139,8 +1144,15 @@ contains
       if (shared_text()) call failure%set(HDF5_ERROR_UNSUPPORTED, trim(path)//': text is not shared yet: declare it with '// &
                                           'an owner')
    endif
-   if (.not.failure%failed()) call self%writer%declare(path, element, shape_of(dims), owner_, failure, compression, max_dims, &
-                                                       chunk_dims)
+   bits = 0_I4P
+   bits_value = 0_I4P
+   if (.not.failure%failed()) call bits_filter(path, element, size(dims), nbit, scale_offset, bits, bits_value, failure)
+   if (.not.failure%failed() .and. bits > 0_I4P) then
+      call self%writer%declare(path, element, shape_of(dims), owner_, failure, compression, max_dims, chunk_dims, bits, &
+                               bits_value)
+   elseif (.not.failure%failed()) then
+      call self%writer%declare(path, element, shape_of(dims), owner_, failure, compression, max_dims, chunk_dims)
+   endif
    call conclude(failure, error)
    contains
       function shared_text()
@@ -2491,6 +2503,94 @@ contains
    if (failure%failed()) kind_ = ''
    call conclude(failure, error)
    endfunction kind_of
+
+   elemental function as_bits(x, unsigned) result(v)
+   !< Return a number as n-bit sees it: an integer, of its bits if it is written unsigned (a real is never given n-bit).
+   class(*),          intent(in) :: x        !< The number.
+   logical, optional, intent(in) :: unsigned !< Written unsigned.
+   integer(I8P)                  :: v        !< Its value.
+   logical                       :: u        !< Unsigned, local var.
+
+   u = .false.
+   if (present(unsigned)) u = unsigned
+   v = 0_I8P
+   select type(x)
+   type is(integer(I1P))
+      v = merge(iand(int(x, I8P), 255_I8P), int(x, I8P), u)
+   type is(integer(I2P))
+      v = merge(iand(int(x, I8P), 65535_I8P), int(x, I8P), u)
+   type is(integer(I4P))
+      v = merge(iand(int(x, I8P), 4294967295_I8P), int(x, I8P), u)
+   type is(integer(I8P))
+      v = x
+   endselect
+   endfunction as_bits
+
+   pure function lowest(bits, unsigned) result(v)
+   !< Return the least integer of `bits` bits, signed or not.
+   integer(I4P),      intent(in) :: bits     !< The bits.
+   logical, optional, intent(in) :: unsigned !< Unsigned.
+   integer(I8P)                  :: v        !< The least.
+
+   v = -ishft(1_I8P, bits - 1_I4P)
+   if (present(unsigned)) then
+      if (unsigned) v = 0_I8P
+   endif
+   endfunction lowest
+
+   pure function highest(bits, unsigned) result(v)
+   !< Return the greatest integer of `bits` bits, signed or not.
+   integer(I4P),      intent(in) :: bits     !< The bits.
+   logical, optional, intent(in) :: unsigned !< Unsigned.
+   integer(I8P)                  :: v        !< The greatest.
+
+   v = ishft(1_I8P, bits - 1_I4P) - 1_I8P
+   if (present(unsigned)) then
+      if (unsigned) v = ishft(1_I8P, min(bits, 62_I4P)) - 1_I8P
+   endif
+   endfunction highest
+
+   subroutine bits_filter(path, element, rank, nbit, scale_offset, bits, bits_value, error)
+   !< Check the n-bit or scale-offset asked of a dataset (`nbit`, `scale_offset`), and return the filter and its parameter.
+   character(*),       intent(in)           :: path         !< Path of the dataset.
+   type(element_type), intent(in)           :: element      !< What an element is.
+   integer,            intent(in)           :: rank         !< Its rank.
+   integer(I4P),       intent(in), optional :: nbit         !< Bits of n-bit.
+   integer(I4P),       intent(in), optional :: scale_offset !< Digits, or bits, of scale-offset.
+   integer(I4P),       intent(out)          :: bits         !< The filter: 5, n-bit; 6, scale-offset; 0, none.
+   integer(I4P),       intent(out)          :: bits_value   !< Its parameter.
+   type(hdf5_error),   intent(inout)        :: error        !< The error.
+
+   bits = 0_I4P
+   bits_value = 0_I4P
+   if (present(nbit) .and. present(scale_offset)) then
+      call error%set(HDF5_ERROR_ARGUMENT, trim(path)//': n-bit or scale-offset, not both')
+   elseif (present(nbit)) then
+      if (element%name(1:1) /= 'I') then
+         call error%set(HDF5_ERROR_ARGUMENT, trim(path)//': n-bit keeps the bits of integers, not of '//trim(element%name)// &
+                        ' (reals: scale_offset)')
+      elseif (nbit < 1_I4P .or. nbit >= 8_I4P * int(element%n, I4P)) then
+         call error%set(HDF5_ERROR_ARGUMENT, trim(path)//': n-bit of '//text_of(int(nbit, I8P))//' bits for integers of '// &
+                        text_of(8_I8P * element%n)//' (1 to '//text_of(8_I8P * element%n - 1_I8P)//')')
+      else
+         bits = 5_I4P
+         bits_value = nbit
+      endif
+   elseif (present(scale_offset)) then
+      if (element%name(1:1) /= 'I' .and. element%name(1:1) /= 'R') then
+         call error%set(HDF5_ERROR_ARGUMENT, trim(path)//': scale-offset is of numbers, not of '//trim(element%name))
+      elseif (scale_offset < 0_I4P .or. (element%name(1:1) == 'I' .and. scale_offset >= 8_I4P * int(element%n, I4P)) .or. &
+              (element%name(1:1) == 'R' .and. scale_offset > merge(7_I4P, 15_I4P, element%n == 4_I8P))) then
+         call error%set(HDF5_ERROR_ARGUMENT, trim(path)//': scale-offset of '//text_of(int(scale_offset, I8P))// &
+                        merge(' digits', ' bits  ', element%name(1:1) == 'R')//' for '//trim(element%name))
+      else
+         bits = 6_I4P
+         bits_value = scale_offset
+      endif
+   endif
+   if (bits > 0_I4P .and. rank < 1) call error%set(HDF5_ERROR_ARGUMENT, trim(path)//': n-bit and scale-offset are of '// &
+                                                    'arrays, in chunks: not of a single number')
+   endsubroutine bits_filter
 
    subroutine write_table(self, path, t, error, attribute, compression)
    !< Write a table as a compound dataset, or attribute, of one dimension, a row an element: its members packed in the order

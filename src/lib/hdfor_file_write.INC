@@ -28,7 +28,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_0D
 
-   subroutine WRITE_1D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy)
+   subroutine WRITE_1D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset)
    !< Write a dataset, or an attribute, rank 1.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -39,11 +39,31 @@
    logical,          intent(in),  optional :: unsigned  !< An integer written unsigned, its bits as they are (VTKHDF).
    logical,          intent(in),  optional :: nonblocking !< Start the write, and return: `wait`, `flush` or `close` completes it.
    logical,          intent(in),  optional :: copy      !< With `nonblocking`: x is copied, free to change at once (D18 A).
+   integer(I4P),     intent(in),  optional :: nbit      !< Integers kept in as many bits (n-bit): in chunks; the values fit.
+   integer(I4P),     intent(in),  optional :: scale_offset !< Scale-offset: reals rounded to as many decimal digits, integers
+                                                        !< in as many bits (0, as their spread needs); in chunks.
+   type(hdf5_dataset)                         :: d         !< The dataset, declared, if n-bit or scale-offset.
+   VARTYPE                                    :: mold      !< Of its kind.
    type(hdf5_error)                           :: failure   !< The error, local var.
    type(c_ptr)                                :: origin    !< Where x is, if it is written in place.
    VARTYPE, allocatable                       :: packed(:) !< x packed, if it is not contiguous.
 
    call check_writing(self, failure, path, attribute)
+   if (present(nbit) .or. present(scale_offset)) then ! in chunks through n-bit or scale-offset: declared, then written whole
+      mold = 0
+      if (present(attribute)) call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': n-bit and scale-offset are of datasets, '// &
+                                               'not of attributes')
+      if (present(nbit) .and. .not.failure%failed() .and. size(x) > 0) then
+         if (any(as_bits(x, unsigned) < lowest(nbit, unsigned)) .or. any(as_bits(x, unsigned) > highest(nbit, unsigned))) &
+            call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': values that do not fit in '//text_of(int(nbit, I8P))//' bits')
+      endif
+      if (.not.failure%failed()) call self%declare(path, mold, shape(x, kind=I8P), failure, compression=compression, &
+                                                   unsigned=unsigned, nbit=nbit, scale_offset=scale_offset)
+      if (.not.failure%failed()) d = self%dataset(path, failure)
+      if (.not.failure%failed()) call self%write(d, x, failure)
+      call conclude(failure, error)
+      return
+   endif
    origin = c_null_ptr
    if (is_in_place(nonblocking, copy) .and. is_contiguous(x) .and. size(x) > 0) origin = c_loc(x)
    if (is_contiguous(x)) then
@@ -57,7 +77,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_1D
 
-   subroutine WRITE_2D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy)
+   subroutine WRITE_2D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset)
    !< Write a dataset, or an attribute, rank 2.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -68,11 +88,31 @@
    logical,          intent(in),  optional :: unsigned  !< An integer written unsigned, its bits as they are (VTKHDF).
    logical,          intent(in),  optional :: nonblocking !< Start the write, and return: `wait`, `flush` or `close` completes it.
    logical,          intent(in),  optional :: copy      !< With `nonblocking`: x is copied, free to change at once (D18 A).
+   integer(I4P),     intent(in),  optional :: nbit      !< Integers kept in as many bits (n-bit): in chunks; the values fit.
+   integer(I4P),     intent(in),  optional :: scale_offset !< Scale-offset: reals rounded to as many decimal digits, integers
+                                                        !< in as many bits (0, as their spread needs); in chunks.
+   type(hdf5_dataset)                         :: d         !< The dataset, declared, if n-bit or scale-offset.
+   VARTYPE                                    :: mold      !< Of its kind.
    type(hdf5_error)                           :: failure   !< The error, local var.
    type(c_ptr)                                :: origin    !< Where x is, if it is written in place.
    VARTYPE, allocatable                       :: packed(:,:) !< x packed, if it is not contiguous.
 
    call check_writing(self, failure, path, attribute)
+   if (present(nbit) .or. present(scale_offset)) then ! in chunks through n-bit or scale-offset: declared, then written whole
+      mold = 0
+      if (present(attribute)) call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': n-bit and scale-offset are of datasets, '// &
+                                               'not of attributes')
+      if (present(nbit) .and. .not.failure%failed() .and. size(x) > 0) then
+         if (any(as_bits(x, unsigned) < lowest(nbit, unsigned)) .or. any(as_bits(x, unsigned) > highest(nbit, unsigned))) &
+            call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': values that do not fit in '//text_of(int(nbit, I8P))//' bits')
+      endif
+      if (.not.failure%failed()) call self%declare(path, mold, shape(x, kind=I8P), failure, compression=compression, &
+                                                   unsigned=unsigned, nbit=nbit, scale_offset=scale_offset)
+      if (.not.failure%failed()) d = self%dataset(path, failure)
+      if (.not.failure%failed()) call self%write(d, x, failure)
+      call conclude(failure, error)
+      return
+   endif
    origin = c_null_ptr
    if (is_in_place(nonblocking, copy) .and. is_contiguous(x) .and. size(x) > 0) origin = c_loc(x)
    if (is_contiguous(x)) then
@@ -86,7 +126,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_2D
 
-   subroutine WRITE_3D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy)
+   subroutine WRITE_3D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset)
    !< Write a dataset, or an attribute, rank 3.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -97,11 +137,31 @@
    logical,          intent(in),  optional :: unsigned  !< An integer written unsigned, its bits as they are (VTKHDF).
    logical,          intent(in),  optional :: nonblocking !< Start the write, and return: `wait`, `flush` or `close` completes it.
    logical,          intent(in),  optional :: copy      !< With `nonblocking`: x is copied, free to change at once (D18 A).
+   integer(I4P),     intent(in),  optional :: nbit      !< Integers kept in as many bits (n-bit): in chunks; the values fit.
+   integer(I4P),     intent(in),  optional :: scale_offset !< Scale-offset: reals rounded to as many decimal digits, integers
+                                                        !< in as many bits (0, as their spread needs); in chunks.
+   type(hdf5_dataset)                         :: d         !< The dataset, declared, if n-bit or scale-offset.
+   VARTYPE                                    :: mold      !< Of its kind.
    type(hdf5_error)                           :: failure   !< The error, local var.
    type(c_ptr)                                :: origin    !< Where x is, if it is written in place.
    VARTYPE, allocatable                       :: packed(:,:,:) !< x packed, if it is not contiguous.
 
    call check_writing(self, failure, path, attribute)
+   if (present(nbit) .or. present(scale_offset)) then ! in chunks through n-bit or scale-offset: declared, then written whole
+      mold = 0
+      if (present(attribute)) call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': n-bit and scale-offset are of datasets, '// &
+                                               'not of attributes')
+      if (present(nbit) .and. .not.failure%failed() .and. size(x) > 0) then
+         if (any(as_bits(x, unsigned) < lowest(nbit, unsigned)) .or. any(as_bits(x, unsigned) > highest(nbit, unsigned))) &
+            call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': values that do not fit in '//text_of(int(nbit, I8P))//' bits')
+      endif
+      if (.not.failure%failed()) call self%declare(path, mold, shape(x, kind=I8P), failure, compression=compression, &
+                                                   unsigned=unsigned, nbit=nbit, scale_offset=scale_offset)
+      if (.not.failure%failed()) d = self%dataset(path, failure)
+      if (.not.failure%failed()) call self%write(d, x, failure)
+      call conclude(failure, error)
+      return
+   endif
    origin = c_null_ptr
    if (is_in_place(nonblocking, copy) .and. is_contiguous(x) .and. size(x) > 0) origin = c_loc(x)
    if (is_contiguous(x)) then
@@ -115,7 +175,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_3D
 
-   subroutine WRITE_4D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy)
+   subroutine WRITE_4D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset)
    !< Write a dataset, or an attribute, rank 4.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -126,11 +186,31 @@
    logical,          intent(in),  optional :: unsigned  !< An integer written unsigned, its bits as they are (VTKHDF).
    logical,          intent(in),  optional :: nonblocking !< Start the write, and return: `wait`, `flush` or `close` completes it.
    logical,          intent(in),  optional :: copy      !< With `nonblocking`: x is copied, free to change at once (D18 A).
+   integer(I4P),     intent(in),  optional :: nbit      !< Integers kept in as many bits (n-bit): in chunks; the values fit.
+   integer(I4P),     intent(in),  optional :: scale_offset !< Scale-offset: reals rounded to as many decimal digits, integers
+                                                        !< in as many bits (0, as their spread needs); in chunks.
+   type(hdf5_dataset)                         :: d         !< The dataset, declared, if n-bit or scale-offset.
+   VARTYPE                                    :: mold      !< Of its kind.
    type(hdf5_error)                           :: failure   !< The error, local var.
    type(c_ptr)                                :: origin    !< Where x is, if it is written in place.
    VARTYPE, allocatable                       :: packed(:,:,:,:) !< x packed, if it is not contiguous.
 
    call check_writing(self, failure, path, attribute)
+   if (present(nbit) .or. present(scale_offset)) then ! in chunks through n-bit or scale-offset: declared, then written whole
+      mold = 0
+      if (present(attribute)) call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': n-bit and scale-offset are of datasets, '// &
+                                               'not of attributes')
+      if (present(nbit) .and. .not.failure%failed() .and. size(x) > 0) then
+         if (any(as_bits(x, unsigned) < lowest(nbit, unsigned)) .or. any(as_bits(x, unsigned) > highest(nbit, unsigned))) &
+            call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': values that do not fit in '//text_of(int(nbit, I8P))//' bits')
+      endif
+      if (.not.failure%failed()) call self%declare(path, mold, shape(x, kind=I8P), failure, compression=compression, &
+                                                   unsigned=unsigned, nbit=nbit, scale_offset=scale_offset)
+      if (.not.failure%failed()) d = self%dataset(path, failure)
+      if (.not.failure%failed()) call self%write(d, x, failure)
+      call conclude(failure, error)
+      return
+   endif
    origin = c_null_ptr
    if (is_in_place(nonblocking, copy) .and. is_contiguous(x) .and. size(x) > 0) origin = c_loc(x)
    if (is_contiguous(x)) then
@@ -144,7 +224,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_4D
 
-   subroutine WRITE_5D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy)
+   subroutine WRITE_5D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset)
    !< Write a dataset, or an attribute, rank 5.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -155,11 +235,31 @@
    logical,          intent(in),  optional :: unsigned  !< An integer written unsigned, its bits as they are (VTKHDF).
    logical,          intent(in),  optional :: nonblocking !< Start the write, and return: `wait`, `flush` or `close` completes it.
    logical,          intent(in),  optional :: copy      !< With `nonblocking`: x is copied, free to change at once (D18 A).
+   integer(I4P),     intent(in),  optional :: nbit      !< Integers kept in as many bits (n-bit): in chunks; the values fit.
+   integer(I4P),     intent(in),  optional :: scale_offset !< Scale-offset: reals rounded to as many decimal digits, integers
+                                                        !< in as many bits (0, as their spread needs); in chunks.
+   type(hdf5_dataset)                         :: d         !< The dataset, declared, if n-bit or scale-offset.
+   VARTYPE                                    :: mold      !< Of its kind.
    type(hdf5_error)                           :: failure   !< The error, local var.
    type(c_ptr)                                :: origin    !< Where x is, if it is written in place.
    VARTYPE, allocatable                       :: packed(:,:,:,:,:) !< x packed, if it is not contiguous.
 
    call check_writing(self, failure, path, attribute)
+   if (present(nbit) .or. present(scale_offset)) then ! in chunks through n-bit or scale-offset: declared, then written whole
+      mold = 0
+      if (present(attribute)) call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': n-bit and scale-offset are of datasets, '// &
+                                               'not of attributes')
+      if (present(nbit) .and. .not.failure%failed() .and. size(x) > 0) then
+         if (any(as_bits(x, unsigned) < lowest(nbit, unsigned)) .or. any(as_bits(x, unsigned) > highest(nbit, unsigned))) &
+            call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': values that do not fit in '//text_of(int(nbit, I8P))//' bits')
+      endif
+      if (.not.failure%failed()) call self%declare(path, mold, shape(x, kind=I8P), failure, compression=compression, &
+                                                   unsigned=unsigned, nbit=nbit, scale_offset=scale_offset)
+      if (.not.failure%failed()) d = self%dataset(path, failure)
+      if (.not.failure%failed()) call self%write(d, x, failure)
+      call conclude(failure, error)
+      return
+   endif
    origin = c_null_ptr
    if (is_in_place(nonblocking, copy) .and. is_contiguous(x) .and. size(x) > 0) origin = c_loc(x)
    if (is_contiguous(x)) then
@@ -173,7 +273,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_5D
 
-   subroutine WRITE_6D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy)
+   subroutine WRITE_6D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset)
    !< Write a dataset, or an attribute, rank 6.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -184,11 +284,31 @@
    logical,          intent(in),  optional :: unsigned  !< An integer written unsigned, its bits as they are (VTKHDF).
    logical,          intent(in),  optional :: nonblocking !< Start the write, and return: `wait`, `flush` or `close` completes it.
    logical,          intent(in),  optional :: copy      !< With `nonblocking`: x is copied, free to change at once (D18 A).
+   integer(I4P),     intent(in),  optional :: nbit      !< Integers kept in as many bits (n-bit): in chunks; the values fit.
+   integer(I4P),     intent(in),  optional :: scale_offset !< Scale-offset: reals rounded to as many decimal digits, integers
+                                                        !< in as many bits (0, as their spread needs); in chunks.
+   type(hdf5_dataset)                         :: d         !< The dataset, declared, if n-bit or scale-offset.
+   VARTYPE                                    :: mold      !< Of its kind.
    type(hdf5_error)                           :: failure   !< The error, local var.
    type(c_ptr)                                :: origin    !< Where x is, if it is written in place.
    VARTYPE, allocatable                       :: packed(:,:,:,:,:,:) !< x packed, if it is not contiguous.
 
    call check_writing(self, failure, path, attribute)
+   if (present(nbit) .or. present(scale_offset)) then ! in chunks through n-bit or scale-offset: declared, then written whole
+      mold = 0
+      if (present(attribute)) call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': n-bit and scale-offset are of datasets, '// &
+                                               'not of attributes')
+      if (present(nbit) .and. .not.failure%failed() .and. size(x) > 0) then
+         if (any(as_bits(x, unsigned) < lowest(nbit, unsigned)) .or. any(as_bits(x, unsigned) > highest(nbit, unsigned))) &
+            call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': values that do not fit in '//text_of(int(nbit, I8P))//' bits')
+      endif
+      if (.not.failure%failed()) call self%declare(path, mold, shape(x, kind=I8P), failure, compression=compression, &
+                                                   unsigned=unsigned, nbit=nbit, scale_offset=scale_offset)
+      if (.not.failure%failed()) d = self%dataset(path, failure)
+      if (.not.failure%failed()) call self%write(d, x, failure)
+      call conclude(failure, error)
+      return
+   endif
    origin = c_null_ptr
    if (is_in_place(nonblocking, copy) .and. is_contiguous(x) .and. size(x) > 0) origin = c_loc(x)
    if (is_contiguous(x)) then
@@ -202,7 +322,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_6D
 
-   subroutine WRITE_7D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy)
+   subroutine WRITE_7D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset)
    !< Write a dataset, or an attribute, rank 7.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -213,11 +333,31 @@
    logical,          intent(in),  optional :: unsigned  !< An integer written unsigned, its bits as they are (VTKHDF).
    logical,          intent(in),  optional :: nonblocking !< Start the write, and return: `wait`, `flush` or `close` completes it.
    logical,          intent(in),  optional :: copy      !< With `nonblocking`: x is copied, free to change at once (D18 A).
+   integer(I4P),     intent(in),  optional :: nbit      !< Integers kept in as many bits (n-bit): in chunks; the values fit.
+   integer(I4P),     intent(in),  optional :: scale_offset !< Scale-offset: reals rounded to as many decimal digits, integers
+                                                        !< in as many bits (0, as their spread needs); in chunks.
+   type(hdf5_dataset)                         :: d         !< The dataset, declared, if n-bit or scale-offset.
+   VARTYPE                                    :: mold      !< Of its kind.
    type(hdf5_error)                           :: failure   !< The error, local var.
    type(c_ptr)                                :: origin    !< Where x is, if it is written in place.
    VARTYPE, allocatable                       :: packed(:,:,:,:,:,:,:) !< x packed, if it is not contiguous.
 
    call check_writing(self, failure, path, attribute)
+   if (present(nbit) .or. present(scale_offset)) then ! in chunks through n-bit or scale-offset: declared, then written whole
+      mold = 0
+      if (present(attribute)) call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': n-bit and scale-offset are of datasets, '// &
+                                               'not of attributes')
+      if (present(nbit) .and. .not.failure%failed() .and. size(x) > 0) then
+         if (any(as_bits(x, unsigned) < lowest(nbit, unsigned)) .or. any(as_bits(x, unsigned) > highest(nbit, unsigned))) &
+            call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': values that do not fit in '//text_of(int(nbit, I8P))//' bits')
+      endif
+      if (.not.failure%failed()) call self%declare(path, mold, shape(x, kind=I8P), failure, compression=compression, &
+                                                   unsigned=unsigned, nbit=nbit, scale_offset=scale_offset)
+      if (.not.failure%failed()) d = self%dataset(path, failure)
+      if (.not.failure%failed()) call self%write(d, x, failure)
+      call conclude(failure, error)
+      return
+   endif
    origin = c_null_ptr
    if (is_in_place(nonblocking, copy) .and. is_contiguous(x) .and. size(x) > 0) origin = c_loc(x)
    if (is_contiguous(x)) then

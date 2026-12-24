@@ -53,6 +53,7 @@ the format, one by one.
 | Writing while computing: the write of a dataset of one rank started (`nonblocking=.true.`), its array read in place (or copied, `copy=.true.`), completed by `wait` | done: [Parallel files](./parallel#writing-while-computing) |
 | Dimension scales, as netCDF-4 and h5py's `dims` read them: written (`set_scale`, `attach_scales`) and read (`scales`); a file netCDF-C opens with its dimensions | done: [The ecosystem](./ecosystem) |
 | The filters of the ecosystem read: szip, n-bit, scale-offset, LZF, zstd | done: [Compression](./compression#reading) |
+| n-bit and scale-offset written (`nbit=`, `scale_offset=`), read by h5py as the library's own | done: [Compression](./compression#keeping-only-the-bits-that-matter) |
 | Files in memory (HDF5's file images): built in memory (`memory_store()`), their bytes at `close(error, image=...)`, read from bytes (`memory_store(bytes)`) | done: [Writing](./writing#files-in-memory) |
 | Data kept elsewhere read: external links followed (and written), data in other files, virtual datasets | done: [Reading](./reading#data-kept-elsewhere) |
 | Files read by HDF5 1.8 and later, and their tools: checked by the h5dump of 1.8.20 (`scripts/check_old_readers.sh`) | done: [Writing](./writing#for-older-readers) |

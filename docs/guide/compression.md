@@ -35,6 +35,40 @@ In a file written by all the ranks of an MPI program, each rank compresses the d
 dataset that its boxes fill; the chunks that several ranks fill are gathered to one of them first: [Parallel
 files](./parallel#compression).
 
+### Keeping only the bits that matter
+
+Two filters of the HDF5 library store fewer bits of each number; every HDF5 tool reads them, with no plugin:
+
+```fortran
+call file%write('/material', material, nbit=12)              ! integers of 12 bits (they must fit), in their 2 or 4 bytes
+call file%write('/temperature', t, scale_offset=3)           ! reals rounded to 3 decimal digits, each less the least
+call file%write('/ids', ids, scale_offset=0, compression=6)  ! integers in the bits their spread needs; then deflate
+call file%declare('/field', 0._R8P, dims, scale_offset=4)    ! declared, written by boxes or whole
+```
+
+- `nbit=n` keeps `n` bits of each integer (signed: from -2^(n-1); with `unsigned=.true.`, from 0): the datatype of the
+  dataset says so, and the values must fit, else the write is refused. Not of reals.
+- `scale_offset=d` keeps of each element, less the least of its chunk, the bits that the greatest needs: integers exactly
+  (`d` bits, or as many as needed with 0), reals rounded to `d` decimal digits first (lossy: within half a unit of the last
+  digit).
+- With `compression=`, deflate follows (no shuffle: the bits are packed already), then Fletcher-32. A chunk that a filter
+  does not shrink goes without it.
+
+Of the arrays of numbers, written whole or declared; in a file of one rank, or by the owner of a dataset of several ranks (not
+shared). On the test's data (`hdfor_test_filters`, `info(path)%storage`):
+
+| Dataset | As it is | Written |
+|---|---|---|
+| 300 integers of 2 bytes, `nbit=12` | 600 bytes | 454 |
+| 2,000 integers of 4 bytes, `scale_offset=0` | 8,000 | 4,275 |
+| 1,000 reals of 8 bytes, `scale_offset=3` | 8,000 | 2,650 |
+| 600 reals of 4 bytes, `scale_offset=2`, `compression=6` | 2,400 | 431 |
+
+Each, read by h5py, equals what h5py reads of the same values written by the library with the same filter
+(`scripts/check_bits.py`, HDF5 1.14 and 2.0), but for one choice: HDFor declares no fill value. With the default fill value
+defined, the library writes a real that rounds to it as the fill value (0.004 at 2 digits becomes 0.0); HDFor keeps its
+rounding (2.5e-5 for that value of the test).
+
 ## Reading
 
 A dataset in chunks is read like any other: `read` and `read_allocatable` find the chunks, decompress them and put each where it
@@ -48,8 +82,8 @@ HDFor takes back the filters that HDF5 has, and two of the plugins that the ecos
 | deflate | compresses, as gzip | yes | yes |
 | Fletcher-32 | adds a checksum to each chunk | yes | yes |
 | szip | Adaptive Entropy Coding (CCSDS 121.0-B), as libaec decodes it: every width, either byte order, with and without its predictor | yes | no |
-| n-bit | keeps the bits of the precision of each element (an integer of 12 bits in 2 bytes) | yes, of numbers | no |
-| scale-offset | keeps of each element, less the least of its chunk, the bits that the greatest needs; reals rounded to decimal digits first: lossy | yes | no |
+| n-bit | keeps the bits of the precision of each element (an integer of 12 bits in 2 bytes) | yes, of numbers | yes, of integers (`nbit=`) |
+| scale-offset | keeps of each element, less the least of its chunk, the bits that the greatest needs; reals rounded to decimal digits first: lossy | yes | yes (`scale_offset=`) |
 | LZF (32000) | compresses, fast: h5py's and PyTables' | yes | no |
 | zstd (32015) | Zstandard, of hdf5plugin and the HDF Group's plugins | yes | no |
 

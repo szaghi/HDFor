@@ -7,7 +7,7 @@ module hdfor_filter
 use hdfor_bytes, only : byte_cursor, byte_writer, to_i1p
 use hdfor_checksum, only : fletcher32
 use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_CHECKSUM, HDF5_ERROR_FORMAT, HDF5_ERROR_UNSUPPORTED
-use hdfor_filter_bits, only : nbit_decode, scaleoffset_decode
+use hdfor_filter_bits, only : nbit_decode, nbit_encode, scaleoffset_decode, scaleoffset_encode
 use hdfor_lzf, only : lzf_decompress
 use hdfor_szip, only : szip_decompress
 use hdfor_zlib, only : zlib_compress, zlib_decompress
@@ -127,18 +127,66 @@ contains
    endselect
    endfunction name_of
 
-   subroutine encode_filters(w, element, level)
-   !< Append the filter message of the datasets HDFor compresses: shuffle, deflate, Fletcher-32.
-   type(byte_writer), intent(inout) :: w       !< The message.
-   integer(I8P),      intent(in)    :: element !< Bytes of an element.
-   integer(I4P),      intent(in)    :: level   !< Level of compression.
+   subroutine encode_filters(w, element, level, bits, value, elements, is_real, is_unsigned)
+   !< Append the filter message of the datasets HDFor filters: shuffle, deflate, Fletcher-32; with `bits` (n-bit or
+   !< scale-offset, szaghi/HDFor#4 6.4), that filter, then deflate if `level` > 0, then Fletcher-32. Each but Fletcher-32 may be
+   !< left out of a chunk it does not shrink.
+   type(byte_writer), intent(inout)        :: w           !< The message.
+   integer(I8P),      intent(in)           :: element     !< Bytes of an element.
+   integer(I4P),      intent(in)           :: level       !< Level of compression.
+   integer(I4P),      intent(in), optional :: bits        !< NBIT or SCALEOFFSET; none if absent or 0.
+   integer(I4P),      intent(in), optional :: value       !< Of n-bit, the bits kept; of scale-offset, the decimal digits of
+                                                          !< reals, the bits of integers (0: as many as they need).
+   integer(I8P),      intent(in), optional :: elements    !< Elements of a chunk.
+   logical,           intent(in), optional :: is_real     !< Reals, else integers.
+   logical,           intent(in), optional :: is_unsigned !< Unsigned integers.
+   integer(I4P)                            :: bits_       !< The filter of the bits, local var.
+   integer(I4P)                            :: k           !< Counter.
 
+   bits_ = 0_I4P
+   if (present(bits)) bits_ = bits
    call w%put(2_I8P, 1)                   ! version
-   call w%put(3_I8P, 1)                   ! filters
-   call w%put(int(SHUFFLE, I8P), 2)
-   call w%put(1_I8P, 2)                   ! a chunk may go without it
-   call w%put(1_I8P, 2)                   ! parameters
-   call w%put(element, 4)
+   if (bits_ == 0_I4P) then
+      call w%put(3_I8P, 1)                ! filters
+      call w%put(int(SHUFFLE, I8P), 2)
+      call w%put(1_I8P, 2)                ! a chunk may go without it
+      call w%put(1_I8P, 2)                ! parameters
+      call w%put(element, 4)
+   else
+      call w%put(merge(3_I8P, 2_I8P, level > 0_I4P), 1)
+      call w%put(int(bits_, I8P), 2)
+      call w%put(1_I8P, 2)                ! a chunk may go without it
+      if (bits_ == NBIT) then             ! the parameters the library computes: their count, nothing to do (0), the
+         call w%put(8_I8P, 2)             ! elements of a chunk, atomic (1), the size, little-endian (0), precision, offset
+         call w%put(8_I8P, 4)
+         call w%put(0_I8P, 4)
+         call w%put(elements, 4)
+         call w%put(1_I8P, 4)
+         call w%put(element, 4)
+         call w%put(0_I8P, 4)
+         call w%put(int(value, I8P), 4)
+         call w%put(0_I8P, 4)
+      else                                ! scale-offset: the scale type (0, reals by decimal digits; 2, integers), the factor,
+         call w%put(20_I8P, 2)            ! the elements, the class, the size, the sign, the order, no fill value, 12 zeros
+         call w%put(merge(0_I8P, 2_I8P, is_real), 4)
+         call w%put(int(value, I8P), 4)
+         call w%put(elements, 4)
+         call w%put(merge(1_I8P, 0_I8P, is_real), 4)
+         call w%put(element, 4)
+         call w%put(merge(0_I8P, 1_I8P, is_unsigned .and. .not.is_real), 4)
+         call w%put(0_I8P, 4)
+         call w%put(0_I8P, 4)
+         do k = 1_I4P, 12_I4P
+            call w%put(0_I8P, 4)
+         enddo
+      endif
+      if (level == 0_I4P) then
+         call w%put(int(FLETCHER, I8P), 2)
+         call w%put(0_I8P, 2)
+         call w%put(0_I8P, 2)
+         return
+      endif
+   endif
    call w%put(int(DEFLATE, I8P), 2)
    call w%put(1_I8P, 2)
    call w%put(1_I8P, 2)
@@ -299,8 +347,10 @@ contains
    other(elements*element+1:n) = bytes(elements*element+1:n) ! what is left of an element stays at the end
    endsubroutine gather
 
-   subroutine apply_filters(bytes, n, element, level, packed, m, mask)
-   !< Take a chunk through shuffle, deflate and Fletcher-32. One that does not shrink goes without the first two.
+   subroutine apply_filters(bytes, n, element, level, packed, m, mask, bits, value, is_real, is_unsigned)
+   !< Take a chunk through shuffle, deflate and Fletcher-32 (one that does not shrink goes without the first two); with `bits`,
+   !< through n-bit or scale-offset, then deflate if `level` > 0, then Fletcher-32, each but the last left out of a chunk that
+   !< it does not shrink.
    integer(I8P),                     intent(in)    :: n         !< Bytes of the chunk.
    integer(I1P),                     intent(in)    :: bytes(n)  !< Its data.
    integer(I8P),                     intent(in)    :: element   !< Bytes of an element.
@@ -308,18 +358,48 @@ contains
    integer(I1P), target, contiguous, intent(inout) :: packed(:) !< The chunk as it goes to the file: room for `n` + 4 bytes.
    integer(I8P),                     intent(out)   :: m         !< Its bytes.
    integer(I8P),                     intent(out)   :: mask      !< The filters left out, by bits.
-   integer(I1P), allocatable, target               :: other(:)  !< The data, shuffled.
+   integer(I4P),           optional, intent(in)    :: bits      !< NBIT or SCALEOFFSET; none if absent or 0.
+   integer(I4P),           optional, intent(in)    :: value     !< Its parameter (`encode_filters`).
+   logical,                optional, intent(in)    :: is_real   !< Reals, else integers.
+   logical,                optional, intent(in)    :: is_unsigned !< Unsigned integers.
+   integer(I1P), allocatable, target               :: other(:)  !< The data, shuffled, or their bits packed.
    integer(I8P)                                    :: checksum  !< Fletcher-32 of the chunk.
+   integer(I8P)                                    :: o         !< Bytes of the bits packed.
+   integer(I4P)                                    :: bits_     !< The filter of the bits, local var.
    integer(I4P)                                    :: i         !< Counter.
 
-   allocate(other(n))
-   call gather(bytes, n, element, other, .true.)
+   bits_ = 0_I4P
+   if (present(bits)) bits_ = bits
    mask = 0_I8P
-   call zlib_compress(other, level, packed(1:n-1), m)
-   if (m == 0_I8P) then
-      mask = 3_I8P
-      m = n
-      packed(1:n) = bytes
+   if (bits_ == 0_I4P) then
+      allocate(other(n))
+      call gather(bytes, n, element, other, .true.)
+      call zlib_compress(other, level, packed(1:n-1), m)
+      if (m == 0_I8P) then
+         mask = 3_I8P
+         m = n
+         packed(1:n) = bytes
+      endif
+   else
+      if (bits_ == NBIT) then
+         call nbit_encode(element, .false., int(value, I8P), 0_I8P, bytes, other, o)
+      else
+         call scaleoffset_encode(element, .false., is_real, is_unsigned, value, bytes, other, o)
+      endif
+      if (o >= n) then ! it does not shrink the chunk: left out of it
+         mask = 1_I8P
+         deallocate(other)
+         allocate(other(n))
+         other = bytes
+         o = n
+      endif
+      m = 0_I8P
+      if (level > 0_I4P) call zlib_compress(other(1:o), level, packed(1:o-1), m)
+      if (m == 0_I8P) then ! deflate, if asked, does not shrink it either
+         if (level > 0_I4P) mask = ior(mask, 2_I8P)
+         m = o
+         packed(1:o) = other(1:o)
+      endif
    endif
    checksum = fletcher32(packed, m)
    do i = 0_I4P, 3_I4P

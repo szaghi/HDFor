@@ -108,6 +108,8 @@ type :: writer_node
    integer(I4P)              :: owner = 0_I4P         !< The rank that writes its data.
    integer(I8P)              :: data = UNDEFINED_ADDRESS !< Address of its data, if they are in one piece.
    integer(I4P)              :: level = 0_I4P         !< Level of compression; 0, in one piece.
+   integer(I4P)              :: bits = 0_I4P          !< n-bit (5) or scale-offset (6) before deflate; 0, none (6.4).
+   integer(I4P)              :: bits_value = 0_I4P    !< Its parameter: bits kept, or decimal digits of reals.
    integer(I4P)              :: chunked = 0_I4P       !< Its chunks: the place of their plan in `chunks` of the file; 0 if it is
                                                       !< not in chunks (held apart: 360 bytes a record, szaghi/HDFor#4 5.7).
    ! an object there before keeps its address when it changes: its first block, rewritten in place, leads to its new messages
@@ -1361,7 +1363,7 @@ contains
 
    ! the metadata
    ! datasets declared, and the ranks
-   subroutine declare(self, path, element, shape_, owner, error, compression, most, chunks)
+   subroutine declare(self, path, element, shape_, owner, error, compression, most, chunks, bits, bits_value)
    !< Add a dataset whose data are written later, by the rank `owner`. In a file written by several ranks, every rank declares
    !< every dataset, in the same order and with the same arguments: each rank then knows where every dataset goes. With `most`,
    !< the dataset grows: its last dimension, up to `most` of it, or without limit if that is `UNDEFINED_ADDRESS`; it goes in
@@ -1375,6 +1377,8 @@ contains
    integer(I4P),       intent(in), optional :: compression !< Level of compression, 0 (none) to 9.
    integer(I8P),       intent(in), optional :: most(:)     !< What the dimensions can grow to: the last one only.
    integer(I8P),       intent(in), optional :: chunks(:)   !< The dimensions of a chunk, asked; it goes in chunks then.
+   integer(I4P),       intent(in), optional :: bits        !< n-bit (5) or scale-offset (6): it goes in chunks then.
+   integer(I4P),       intent(in), optional :: bits_value  !< Its parameter: bits kept, or decimal digits of reals.
    type(chunk_plan)                         :: plan        !< How it is divided, if it goes in chunks.
    type(byte_writer)                        :: record      !< What is declared, for the hash.
    type(data_shape)                         :: grown       !< Its shape, with what it can grow to.
@@ -1416,11 +1420,27 @@ contains
       self%is_broken = .true.
       return
    endif
-   if (is_chunked(shape_, compression) .or. grown%has_most .or. present(chunks)) then
+   if (present(bits)) then
+      if (bits > 0_I4P .and. owner == SHARED_OWNER) call error%set(HDF5_ERROR_UNSUPPORTED, trim(path)// &
+         ': a shared dataset with n-bit or scale-offset (a dataset of one rank has them)')
+      if (error%failed()) then
+         self%is_broken = .true.
+         return
+      endif
+   endif
+   if (is_chunked(shape_, compression) .or. grown%has_most .or. present(chunks) .or. present(bits)) then
       level = 0_I4P
       if (present(compression)) level = compression
       call self%start_chunks(path, element, grown, level, i, plan, error, grows=grown%has_most, chunks=chunks, &
                              shared=owner == SHARED_OWNER)
+      if (.not.error%failed() .and. present(bits)) then ! its filters, now that the elements of a chunk are known
+         self%nodes(i)%bits = bits
+         self%nodes(i)%bits_value = bits_value
+         self%nodes(i)%filters%n = 0_I8P
+         call encode_filters(self%nodes(i)%filters, element%n, level, bits, bits_value, plan%elements, &
+                             element%name(1:1) == 'R', element%is_unsigned)
+         if (element%name(1:1) /= 'R' .and. bits == 5_I4P) self%nodes(i)%element%used = int(bits_value, I8P) ! n-bit: its
+      endif                                                                       ! datatype tells the bits kept
       if (error%failed()) then
          self%is_broken = .true.
          return
@@ -1733,8 +1753,9 @@ contains
    integer(I1P), target, contiguous, intent(inout) :: packed(:) !< Room for the chunk compressed.
    integer(I8P)                                    :: m         !< Bytes of the chunk as it goes to the file.
 
-   if (node%level > 0_I4P) then
-      call apply_filters(bytes, size(bytes, kind=I8P), node%element%n, node%level, packed, m, part%plan%mask(c))
+   if (node%level > 0_I4P .or. node%bits > 0_I4P) then
+      call apply_filters(bytes, size(bytes, kind=I8P), node%element%n, node%level, packed, m, part%plan%mask(c), &
+                         node%bits, node%bits_value, node%element%name(1:1) == 'R', node%element%is_unsigned)
       part%held(c)%b = packed(1:m)
    else
       m = size(bytes, kind=I8P)
