@@ -2528,17 +2528,28 @@ contains
       endsubroutine frame
    endsubroutine put_anchored
 
-   subroutine put_header(node, messages, w, base)
-   !< Append an object header: the messages given, then the attributes.
+   subroutine put_header(node, given, w, base)
+   !< Append an object header: the messages given, then the attributes. An object with attributes lists them in an attribute
+   !< info message, if the messages have none: without it the library counts none (H5Oget_info, H5Aget_num_attrs), though
+   !< it finds them one by one.
    type(writer_node), intent(inout) :: node     !< The object; it gets its address.
-   type(byte_writer), intent(in)    :: messages !< The messages.
+   type(byte_writer), intent(in)    :: given    !< The messages.
    type(byte_writer), intent(inout) :: w        !< The metadata.
    integer(I8P),      intent(in)    :: base     !< Address of the metadata.
+   type(byte_writer)                :: messages !< Them, and the attribute info if needed.
    integer(I8P)                     :: n        !< Bytes of the messages.
    integer(I8P)                     :: first    !< Bytes before the header.
    integer(I8P)                     :: flags    !< Flags of the header.
    integer(I4P)                     :: wide     !< Bytes of the size.
 
+   messages = given
+   if (node%attributes%n > 0_I8P .and. .not.has_info()) then ! compact: version 0, nothing tracked, no heap, no index
+      call put_head(messages, MESSAGE_ATTRIBUTE_INFO, 18_I8P, 0_I8P)
+      call messages%put(0_I8P, 1)
+      call messages%put(0_I8P, 1)
+      call messages%put(UNDEFINED_ADDRESS, 8)
+      call messages%put(UNDEFINED_ADDRESS, 8)
+   endif
    if (node%is_kept .and. node%anchor_version > 0_I4P) then ! there before: it keeps its address, its first block leads here
       call put_anchored(node, messages, w, base)
       if (node%anchored%n > 0_I8P) return
@@ -2557,6 +2568,22 @@ contains
    call w%put_bytes(messages%b, messages%n)
    if (node%attributes%n > 0_I8P) call w%put_bytes(node%attributes%b, node%attributes%n)
    call seal(w, first)
+   contains
+      logical function has_info()
+      !< Return true if the messages given have an attribute info message.
+      integer(I8P) :: at, k !< A message: bytes before it, its bytes.
+
+      has_info = .false.
+      at = 0_I8P
+      do while (at + 4_I8P <= given%n)
+         if (iand(int(given%b(at+1), I4P), 255_I4P) == MESSAGE_ATTRIBUTE_INFO) then
+            has_info = .true.
+            return
+         endif
+         k = iand(int(given%b(at+2), I8P), 255_I8P) + 256_I8P * iand(int(given%b(at+3), I8P), 255_I8P)
+         at = at + 4_I8P + k
+      enddo
+      endfunction has_info
    endsubroutine put_header
 
    subroutine seal(w, first)

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Check, with the HDF5 library (h5py), the dimension scales of files: each scale of each dimension of each dataset is attached as
 the library sees it (`H5DSis_attached`, which reads the REFERENCE_LIST of the scale), and the REFERENCE_LIST of each scale lists
-as many datasets as are attached to it. Used on the files HDFor writes or changes (szaghi/HDFor#4 4.2).
+as many datasets as are attached to it. Used on the files HDFor writes or changes (szaghi/HDFor#4 4.2). And the attributes of
+every object counted by the library (`H5Oget_info`, as h5py's `len(attrs)`) as many as it finds one by one: an object header
+of version 2 without its attribute info message counts none.
 
 Usage: check_attached.py FILE [FILE ...]      (by a python with h5py: build/judges/h5py-3.16/bin/python)
 """
@@ -19,7 +21,13 @@ def check(path: str) -> list[str]:
     attached: dict[str, int] = {}
     with h5py.File(path, "r") as f:
         datasets: list[h5py.Dataset] = []
+        objects: list[object] = [f]
         f.visititems(lambda _name, obj: datasets.append(obj) if isinstance(obj, h5py.Dataset) else None)
+        f.visititems(lambda _name, obj: objects.append(obj))
+        for obj in objects:
+            counted, found = h5py.h5o.get_info(obj.id).num_attrs, len(list(obj.attrs))
+            if counted != found:
+                wrong.append(f"{path}: {obj.name}: {counted} attributes counted, {found} found")
         for d in datasets:
             if "DIMENSION_LIST" not in d.attrs:
                 continue
