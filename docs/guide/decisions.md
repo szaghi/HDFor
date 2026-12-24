@@ -205,3 +205,16 @@ Order after 4.1: 4.3 and 4.2 first, then 4.4 to 4.6.
 
 The corpus rebuilt by the Judges workflow at every push (venvs cached), not only locally. Recommended and
 outcome: **yes**; owner, 2026-12-22.
+
+## D25: Which objects keep their address when a file changes
+
+From the night of 2026-12-23, which found that an object HDFor changed got a new header elsewhere and every reference to it
+kept leading to the old one. Options: **A** every object that changes keeps its address (its first block written again in
+place, as the HDF5 library does): references of every kind stay right, but a program killed in the last few writes of a
+`flush` or `close` can leave a step half done, where today it never does (`scripts/check_killed_change.sh`); **B** only the
+objects known to be pointed to keep it: dimension scales, datasets with scales, scales with a `REFERENCE_LIST` (what netCDF
+and h5py's `dims` follow); the other objects move as before, nothing of theirs written over; **C** as B, and the datasets of
+references read at the first change, to know what they point to (a walk of the file). Recommended: **B**: what the
+ecosystem points to is covered, MOTIOn's restarts keep the guarantee of the kill test, and no consumer of HDFor writes
+references of other kinds; **C** if one does. Outcome: **B**; owner, 2026-12-23. What B leaves is told in [Changing a
+file](./writing#changing-a-file).
