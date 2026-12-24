@@ -236,6 +236,37 @@ With `file`, the link is external: it leads to a path of another file, which eve
 call f%link('/mesh', '/grid', error, file='mesh.h5')
 ```
 
+## Data kept elsewhere
+
+The data of a dataset may go raw into another file, as `H5Pset_external` keeps them, and a virtual dataset may be made of
+parts of other datasets, of this file or of others, as `H5Pset_virtual` maps them ([Reading](./reading#data-kept-elsewhere)
+reads both):
+
+```fortran
+type(hdf5_region) :: sources(2), places(2)
+call f%write('/raw', samples, error, external='samples.bin')  ! the array, raw, little-endian, in samples.bin
+sources(1)%path = '/day1/t'                                   ! a box of each source, and where it is seen
+sources(1)%start = reshape([1_I8P, 1_I8P], [2, 1])
+sources(1)%count = reshape([100_I8P, 24_I8P], [2, 1])
+places(1)%start = reshape([1_I8P, 1_I8P], [2, 1])
+places(1)%count = reshape([100_I8P, 24_I8P], [2, 1])
+sources(2) = sources(1)
+sources(2)%path = '/t'                                        ! of another file
+places(2)%start = reshape([1_I8P, 25_I8P], [2, 1])
+places(2)%count = reshape([100_I8P, 24_I8P], [2, 1])
+call f%virtual('/week', 0._R8P, [100_I8P, 48_I8P], sources, places, error, files=[character(8) :: '', 'day2.h5'])
+```
+
+- `external=` writes the array, whole, into its own file (created, or replaced), next to this one when its name is relative;
+  the dataset keeps the name as given. The HDF5 library looks for it from the directory the program runs in, unless
+  `HDF5_EXTFILE_PREFIX='${ORIGIN}'` (h5py too): HDFor looks in the directory of the file as well.
+- `virtual` maps the box of each source onto the box of its place, with as many elements; a blank file, or `.`, is this
+  file. What no source covers reads as the fill value (0). The sources need not be there when the dataset is written: they
+  are read when it is. HDF5 reads virtual datasets from 1.10 on (not 1.8).
+
+Each, read by h5py (HDF5 1.14 and 2.0), is read as its sources (`hdfor_test_virtual`, `scripts/compare_h5py.py`). Of numbers;
+in a file of one rank.
+
 ## Copies
 
 `copy` copies a dataset in the same file: a dataset of its own, its data copied (compressed chunks as they are), its
@@ -346,7 +377,7 @@ for byte, as the file written to disk from the same calls (`hdfor_test_memory`).
 
 HDFor writes the structures of the format that HDF5 1.8 brought (2008): superblock 2 (3 for a file of several ranks), object
 headers of version 2, links and their fractal heaps, attributes of version 3. Every version of the library from 1.8 on reads
-them, and so the tools built on it: `scripts/check_old_readers.sh` dumps, data and all, every file of the tests that write
+them, and so the tools built on it (but virtual datasets, from 1.10 on): `scripts/check_old_readers.sh` dumps, data and all, every file of the tests that write
 with the h5dump of HDF5 1.8.20 (from conda-forge), as the plan's gate for older readers asks:
 
 ```bash

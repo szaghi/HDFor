@@ -24,11 +24,12 @@ use hdfor_error, only : conclude, hdf5_error, text_of, HDF5_ERROR_ARGUMENT, HDF5
                         HDF5_ERROR_RANK, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE, HDF5_ERROR_UNSUPPORTED, HDF5_OK, &
                         HDF5_ERROR_IO, HDF5_ERROR_OPEN
 use hdfor_bytes, only : byte_cursor, byte_writer, is_host_little, UNDEFINED_ADDRESS
+use hdfor_checksum, only : lookup3
 use hdfor_info, only : hdf5_info
 use hdfor_group, only : group_link, group_links, is_group, link_info, link_names, resolve, LINK_EXTERNAL, LINK_HARD, LINK_SOFT
 use hdfor_header, only : object_header, read_header, MESSAGE_ATTRIBUTE, MESSAGE_ATTRIBUTE_INFO, MESSAGE_CONTINUATION, &
                          MESSAGE_DATATYPE, MESSAGE_GROUP_INFO, MESSAGE_LAYOUT, &
-                         MESSAGE_LINK, MESSAGE_LINK_INFO, MESSAGE_SYMBOL_TABLE
+                         MESSAGE_LINK, MESSAGE_LINK_INFO, MESSAGE_SYMBOL_TABLE, MESSAGE_EXTERNAL
 use hdfor_global_heap, only : global_heap, heap_bytes
 use hdfor_selection, only : box_of, data_box
 use hdfor_store, only : byte_store, stream_store
@@ -112,6 +113,7 @@ type :: hdf5_file
       procedure, pass(self) :: write_regions    !< Write references to regions.
       procedure, pass(self) :: names   !< Return the names of what a group holds.
       procedure, pass(self) :: visit   !< Return the path of every object below a group, once each.
+      procedure, pass(self) :: virtual => write_virtual !< Write a virtual dataset: parts of other datasets, of this file or of others.
       procedure, pass(self) :: info    !< Return what is known of an object, an attribute, or the file.
       procedure, pass(self) :: open    !< Open a file that exists, to read it.
       generic :: read => &
@@ -3315,6 +3317,7 @@ contains
 #include "hdfor_file_scales.INC"
 #include "hdfor_file_virtual.INC"
 #include "hdfor_file_walk.INC"
+#include "hdfor_file_elsewhere.INC"
 #define KIND_NAME "R8P"
 #define VARTYPE real(R8P)
 #define BOX_VALUES box_values_R8P

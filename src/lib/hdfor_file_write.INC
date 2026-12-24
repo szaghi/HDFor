@@ -28,7 +28,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_0D
 
-   subroutine WRITE_1D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset)
+   subroutine WRITE_1D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset, external)
    !< Write a dataset, or an attribute, rank 1.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -42,6 +42,7 @@
    integer(I4P),     intent(in),  optional :: nbit      !< Integers kept in as many bits (n-bit): in chunks; the values fit.
    integer(I4P),     intent(in),  optional :: scale_offset !< Scale-offset: reals rounded to as many decimal digits, integers
                                                         !< in as many bits (0, as their spread needs); in chunks.
+   character(*),     intent(in),  optional :: external  !< Its data written raw into this other file (`H5Pset_external`).
    type(hdf5_dataset)                         :: d         !< The dataset, declared, if n-bit or scale-offset.
    VARTYPE                                    :: mold      !< Of its kind.
    type(hdf5_error)                           :: failure   !< The error, local var.
@@ -49,6 +50,15 @@
    VARTYPE, allocatable                       :: packed(:) !< x packed, if it is not contiguous.
 
    call check_writing(self, failure, path, attribute)
+   if (present(external)) then ! its data raw in another file
+      mold = 0
+      if (present(attribute) .or. present(compression) .or. present(nbit) .or. present(scale_offset) .or. present(nonblocking)) &
+         call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': data in another file are of a dataset, raw, written at once')
+      if (.not.failure%failed()) call external_data(self, path, mold, shape(x, kind=I8P), transfer(x, [0_I1P]), external, &
+                                                    failure)
+      call conclude(failure, error)
+      return
+   endif
    if (present(nbit) .or. present(scale_offset)) then ! in chunks through n-bit or scale-offset: declared, then written whole
       mold = 0
       if (present(attribute)) call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': n-bit and scale-offset are of datasets, '// &
@@ -77,7 +87,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_1D
 
-   subroutine WRITE_2D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset)
+   subroutine WRITE_2D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset, external)
    !< Write a dataset, or an attribute, rank 2.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -91,6 +101,7 @@
    integer(I4P),     intent(in),  optional :: nbit      !< Integers kept in as many bits (n-bit): in chunks; the values fit.
    integer(I4P),     intent(in),  optional :: scale_offset !< Scale-offset: reals rounded to as many decimal digits, integers
                                                         !< in as many bits (0, as their spread needs); in chunks.
+   character(*),     intent(in),  optional :: external  !< Its data written raw into this other file (`H5Pset_external`).
    type(hdf5_dataset)                         :: d         !< The dataset, declared, if n-bit or scale-offset.
    VARTYPE                                    :: mold      !< Of its kind.
    type(hdf5_error)                           :: failure   !< The error, local var.
@@ -98,6 +109,15 @@
    VARTYPE, allocatable                       :: packed(:,:) !< x packed, if it is not contiguous.
 
    call check_writing(self, failure, path, attribute)
+   if (present(external)) then ! its data raw in another file
+      mold = 0
+      if (present(attribute) .or. present(compression) .or. present(nbit) .or. present(scale_offset) .or. present(nonblocking)) &
+         call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': data in another file are of a dataset, raw, written at once')
+      if (.not.failure%failed()) call external_data(self, path, mold, shape(x, kind=I8P), transfer(x, [0_I1P]), external, &
+                                                    failure)
+      call conclude(failure, error)
+      return
+   endif
    if (present(nbit) .or. present(scale_offset)) then ! in chunks through n-bit or scale-offset: declared, then written whole
       mold = 0
       if (present(attribute)) call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': n-bit and scale-offset are of datasets, '// &
@@ -126,7 +146,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_2D
 
-   subroutine WRITE_3D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset)
+   subroutine WRITE_3D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset, external)
    !< Write a dataset, or an attribute, rank 3.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -140,6 +160,7 @@
    integer(I4P),     intent(in),  optional :: nbit      !< Integers kept in as many bits (n-bit): in chunks; the values fit.
    integer(I4P),     intent(in),  optional :: scale_offset !< Scale-offset: reals rounded to as many decimal digits, integers
                                                         !< in as many bits (0, as their spread needs); in chunks.
+   character(*),     intent(in),  optional :: external  !< Its data written raw into this other file (`H5Pset_external`).
    type(hdf5_dataset)                         :: d         !< The dataset, declared, if n-bit or scale-offset.
    VARTYPE                                    :: mold      !< Of its kind.
    type(hdf5_error)                           :: failure   !< The error, local var.
@@ -147,6 +168,15 @@
    VARTYPE, allocatable                       :: packed(:,:,:) !< x packed, if it is not contiguous.
 
    call check_writing(self, failure, path, attribute)
+   if (present(external)) then ! its data raw in another file
+      mold = 0
+      if (present(attribute) .or. present(compression) .or. present(nbit) .or. present(scale_offset) .or. present(nonblocking)) &
+         call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': data in another file are of a dataset, raw, written at once')
+      if (.not.failure%failed()) call external_data(self, path, mold, shape(x, kind=I8P), transfer(x, [0_I1P]), external, &
+                                                    failure)
+      call conclude(failure, error)
+      return
+   endif
    if (present(nbit) .or. present(scale_offset)) then ! in chunks through n-bit or scale-offset: declared, then written whole
       mold = 0
       if (present(attribute)) call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': n-bit and scale-offset are of datasets, '// &
@@ -175,7 +205,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_3D
 
-   subroutine WRITE_4D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset)
+   subroutine WRITE_4D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset, external)
    !< Write a dataset, or an attribute, rank 4.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -189,6 +219,7 @@
    integer(I4P),     intent(in),  optional :: nbit      !< Integers kept in as many bits (n-bit): in chunks; the values fit.
    integer(I4P),     intent(in),  optional :: scale_offset !< Scale-offset: reals rounded to as many decimal digits, integers
                                                         !< in as many bits (0, as their spread needs); in chunks.
+   character(*),     intent(in),  optional :: external  !< Its data written raw into this other file (`H5Pset_external`).
    type(hdf5_dataset)                         :: d         !< The dataset, declared, if n-bit or scale-offset.
    VARTYPE                                    :: mold      !< Of its kind.
    type(hdf5_error)                           :: failure   !< The error, local var.
@@ -196,6 +227,15 @@
    VARTYPE, allocatable                       :: packed(:,:,:,:) !< x packed, if it is not contiguous.
 
    call check_writing(self, failure, path, attribute)
+   if (present(external)) then ! its data raw in another file
+      mold = 0
+      if (present(attribute) .or. present(compression) .or. present(nbit) .or. present(scale_offset) .or. present(nonblocking)) &
+         call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': data in another file are of a dataset, raw, written at once')
+      if (.not.failure%failed()) call external_data(self, path, mold, shape(x, kind=I8P), transfer(x, [0_I1P]), external, &
+                                                    failure)
+      call conclude(failure, error)
+      return
+   endif
    if (present(nbit) .or. present(scale_offset)) then ! in chunks through n-bit or scale-offset: declared, then written whole
       mold = 0
       if (present(attribute)) call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': n-bit and scale-offset are of datasets, '// &
@@ -224,7 +264,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_4D
 
-   subroutine WRITE_5D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset)
+   subroutine WRITE_5D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset, external)
    !< Write a dataset, or an attribute, rank 5.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -238,6 +278,7 @@
    integer(I4P),     intent(in),  optional :: nbit      !< Integers kept in as many bits (n-bit): in chunks; the values fit.
    integer(I4P),     intent(in),  optional :: scale_offset !< Scale-offset: reals rounded to as many decimal digits, integers
                                                         !< in as many bits (0, as their spread needs); in chunks.
+   character(*),     intent(in),  optional :: external  !< Its data written raw into this other file (`H5Pset_external`).
    type(hdf5_dataset)                         :: d         !< The dataset, declared, if n-bit or scale-offset.
    VARTYPE                                    :: mold      !< Of its kind.
    type(hdf5_error)                           :: failure   !< The error, local var.
@@ -245,6 +286,15 @@
    VARTYPE, allocatable                       :: packed(:,:,:,:,:) !< x packed, if it is not contiguous.
 
    call check_writing(self, failure, path, attribute)
+   if (present(external)) then ! its data raw in another file
+      mold = 0
+      if (present(attribute) .or. present(compression) .or. present(nbit) .or. present(scale_offset) .or. present(nonblocking)) &
+         call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': data in another file are of a dataset, raw, written at once')
+      if (.not.failure%failed()) call external_data(self, path, mold, shape(x, kind=I8P), transfer(x, [0_I1P]), external, &
+                                                    failure)
+      call conclude(failure, error)
+      return
+   endif
    if (present(nbit) .or. present(scale_offset)) then ! in chunks through n-bit or scale-offset: declared, then written whole
       mold = 0
       if (present(attribute)) call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': n-bit and scale-offset are of datasets, '// &
@@ -273,7 +323,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_5D
 
-   subroutine WRITE_6D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset)
+   subroutine WRITE_6D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset, external)
    !< Write a dataset, or an attribute, rank 6.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -287,6 +337,7 @@
    integer(I4P),     intent(in),  optional :: nbit      !< Integers kept in as many bits (n-bit): in chunks; the values fit.
    integer(I4P),     intent(in),  optional :: scale_offset !< Scale-offset: reals rounded to as many decimal digits, integers
                                                         !< in as many bits (0, as their spread needs); in chunks.
+   character(*),     intent(in),  optional :: external  !< Its data written raw into this other file (`H5Pset_external`).
    type(hdf5_dataset)                         :: d         !< The dataset, declared, if n-bit or scale-offset.
    VARTYPE                                    :: mold      !< Of its kind.
    type(hdf5_error)                           :: failure   !< The error, local var.
@@ -294,6 +345,15 @@
    VARTYPE, allocatable                       :: packed(:,:,:,:,:,:) !< x packed, if it is not contiguous.
 
    call check_writing(self, failure, path, attribute)
+   if (present(external)) then ! its data raw in another file
+      mold = 0
+      if (present(attribute) .or. present(compression) .or. present(nbit) .or. present(scale_offset) .or. present(nonblocking)) &
+         call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': data in another file are of a dataset, raw, written at once')
+      if (.not.failure%failed()) call external_data(self, path, mold, shape(x, kind=I8P), transfer(x, [0_I1P]), external, &
+                                                    failure)
+      call conclude(failure, error)
+      return
+   endif
    if (present(nbit) .or. present(scale_offset)) then ! in chunks through n-bit or scale-offset: declared, then written whole
       mold = 0
       if (present(attribute)) call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': n-bit and scale-offset are of datasets, '// &
@@ -322,7 +382,7 @@
    call conclude(failure, error)
    endsubroutine WRITE_6D
 
-   subroutine WRITE_7D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset)
+   subroutine WRITE_7D(self, path, x, error, attribute, compression, unsigned, nonblocking, copy, nbit, scale_offset, external)
    !< Write a dataset, or an attribute, rank 7.
    class(hdf5_file),    intent(inout)         :: self      !< The file.
    character(*),        intent(in)            :: path      !< Path of the object.
@@ -336,6 +396,7 @@
    integer(I4P),     intent(in),  optional :: nbit      !< Integers kept in as many bits (n-bit): in chunks; the values fit.
    integer(I4P),     intent(in),  optional :: scale_offset !< Scale-offset: reals rounded to as many decimal digits, integers
                                                         !< in as many bits (0, as their spread needs); in chunks.
+   character(*),     intent(in),  optional :: external  !< Its data written raw into this other file (`H5Pset_external`).
    type(hdf5_dataset)                         :: d         !< The dataset, declared, if n-bit or scale-offset.
    VARTYPE                                    :: mold      !< Of its kind.
    type(hdf5_error)                           :: failure   !< The error, local var.
@@ -343,6 +404,15 @@
    VARTYPE, allocatable                       :: packed(:,:,:,:,:,:,:) !< x packed, if it is not contiguous.
 
    call check_writing(self, failure, path, attribute)
+   if (present(external)) then ! its data raw in another file
+      mold = 0
+      if (present(attribute) .or. present(compression) .or. present(nbit) .or. present(scale_offset) .or. present(nonblocking)) &
+         call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': data in another file are of a dataset, raw, written at once')
+      if (.not.failure%failed()) call external_data(self, path, mold, shape(x, kind=I8P), transfer(x, [0_I1P]), external, &
+                                                    failure)
+      call conclude(failure, error)
+      return
+   endif
    if (present(nbit) .or. present(scale_offset)) then ! in chunks through n-bit or scale-offset: declared, then written whole
       mold = 0
       if (present(attribute)) call failure%set(HDF5_ERROR_ARGUMENT, trim(path)//': n-bit and scale-offset are of datasets, '// &

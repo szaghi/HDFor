@@ -84,6 +84,7 @@ call check(len_trim(what) == 0 .and. .not.error%failed(), 'kind_of: that link, b
 call f%close
 
 call test_written_link
+call test_written_elsewhere
 call copy_alone
 call f%open(ALONE, error)
 call f%read_allocatable('/external', k, error)
@@ -108,6 +109,84 @@ contains
    failures = failures + 1
    print '(A)', 'failed: '//what
    endsubroutine check
+
+   subroutine test_written_elsewhere()
+   !< Write data kept elsewhere (6.5): a dataset whose data are raw in another file; virtual datasets of parts of datasets of
+   !< this file and of another, one covering only part of it. Read back as their sources; the file stays with HDFOR_TEST_OUTPUT
+   !< (hdfor_written_elsewhere.h5, with hdfor_written_elsewhere_source.h5 and hdfor_written_elsewhere.bin) for h5py
+   !< (scripts/compare_h5py.py). Refused: as many places as sources, a place beyond the dataset, parts of other sizes.
+   type(hdf5_file)           :: g, h      !< The files.
+   type(hdf5_error)          :: e         !< The error.
+   type(hdf5_region)         :: src(2), dst(2) !< Sources and places.
+   real(R8P)                 :: p(4, 3), q(4, 3) !< Two datasets.
+   real(R8P), allocatable    :: v(:,:)    !< A virtual one read.
+   integer(I4P), allocatable :: n(:)      !< Integers read.
+   character(:), allocatable :: dir       !< Where the files go.
+   integer                   :: j         !< Counter.
+
+   dir = ''
+   if (len_trim(output) > 0) dir = trim(output)//'/'
+   p = reshape([(real(j, R8P), j=1, 12)], [4, 3])
+   q = -p
+   call h%create(dir//'hdfor_written_elsewhere_source.h5', e)
+   call h%write('/q', q, e)
+   call h%close(e)
+   call g%create(dir//'hdfor_written_elsewhere.h5', e)
+   call g%write('/p', p, e)
+   call g%write('/raw', [(int(j, I4P) * 3_I4P, j=1, 10)], e, external='hdfor_written_elsewhere.bin')
+   call check(.not.e%failed(), 'data written in another file '//trim(e%message))
+   src(1)%path = '/p'
+   src(1)%start = reshape([1_I8P, 1_I8P], [2, 1])
+   src(1)%count = reshape([4_I8P, 3_I8P], [2, 1])
+   dst(1)%start = reshape([1_I8P, 1_I8P], [2, 1])
+   dst(1)%count = reshape([4_I8P, 3_I8P], [2, 1])
+   src(2)%path = '/q'
+   src(2)%start = reshape([1_I8P, 1_I8P], [2, 1])
+   src(2)%count = reshape([4_I8P, 3_I8P], [2, 1])
+   dst(2)%start = reshape([1_I8P, 4_I8P], [2, 1])
+   dst(2)%count = reshape([4_I8P, 3_I8P], [2, 1])
+   call g%virtual('/joined', 0._R8P, [4_I8P, 6_I8P], src, dst, e, files=[character(64) :: '', &
+                  'hdfor_written_elsewhere_source.h5'])
+   call check(.not.e%failed(), 'a virtual dataset of this file and of another written '//trim(e%message))
+   src(1)%start = reshape([1_I8P, 2_I8P], [2, 1])
+   src(1)%count = reshape([2_I8P, 2_I8P], [2, 1])
+   dst(1)%start = reshape([2_I8P, 1_I8P], [2, 1])
+   dst(1)%count = reshape([2_I8P, 2_I8P], [2, 1])
+   call g%virtual('/partial', 0._R8P, [4_I8P, 4_I8P], src(1:1), dst(1:1), e)
+   call check(.not.e%failed(), 'a virtual dataset in part written '//trim(e%message))
+   call g%virtual('/refused', 0._R8P, [4_I8P, 4_I8P], src, dst(1:1), e)
+   call check(e%code == HDF5_ERROR_ARGUMENT, 'as many places as sources: '//trim(e%message))
+   dst(1)%start = reshape([4_I8P, 4_I8P], [2, 1])
+   call g%virtual('/refused', 0._R8P, [4_I8P, 4_I8P], src(1:1), dst(1:1), e)
+   call check(e%code == HDF5_ERROR_SHAPE, 'a place beyond the dataset: '//trim(e%message))
+   dst(1)%start = reshape([1_I8P, 1_I8P], [2, 1])
+   dst(1)%count = reshape([3_I8P, 2_I8P], [2, 1])
+   call g%virtual('/refused', 0._R8P, [4_I8P, 4_I8P], src(1:1), dst(1:1), e)
+   call check(e%code == HDF5_ERROR_SHAPE, 'parts of other sizes: '//trim(e%message))
+   call g%write('/refused', [1_I4P], e, external='x.bin', compression=6_I4P)
+   call check(e%code == HDF5_ERROR_ARGUMENT, 'data in another file compressed: '//trim(e%message))
+   call g%close(e)
+   call check(.not.e%failed(), 'closed '//trim(e%message))
+   call g%open(dir//'hdfor_written_elsewhere.h5', e)
+   call g%read_allocatable('/raw', n, e)
+   call check(.not.e%failed() .and. allocated(n), 'data in another file read back '//trim(e%message))
+   if (allocated(n)) call check(all(n == [(int(j, I4P) * 3_I4P, j=1, 10)]), 'their values')
+   call g%read_allocatable('/joined', v, e)
+   call check(.not.e%failed() .and. allocated(v), 'the virtual dataset read back '//trim(e%message))
+   if (allocated(v)) call check(all(v(:, 1:3) == p) .and. all(v(:, 4:6) == q), 'its values, of both files')
+   call g%read_allocatable('/partial', v, e)
+   if (allocated(v)) call check(all(v(2:3, 1:2) == p(1:2, 2:3)) .and. all(v(1, :) == 0._R8P) .and. all(v(4, :) == 0._R8P) &
+                                .and. all(v(:, 3:4) == 0._R8P), 'the virtual dataset in part: the rest the fill value')
+   call g%close
+   if (len_trim(output) == 0) then
+      open(newunit=j, file='hdfor_written_elsewhere.h5', status='old')
+      close(j, status='delete')
+      open(newunit=j, file='hdfor_written_elsewhere_source.h5', status='old')
+      close(j, status='delete')
+      open(newunit=j, file='hdfor_written_elsewhere.bin', status='old')
+      close(j, status='delete')
+   endif
+   endsubroutine test_written_elsewhere
 
    subroutine test_written_link()
    !< Write external links (to a dataset, to a group of another file), then read through them.

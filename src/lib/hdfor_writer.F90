@@ -109,6 +109,8 @@ type :: writer_node
    integer(I8P)              :: data = UNDEFINED_ADDRESS !< Address of its data, if they are in one piece.
    integer(I4P)              :: level = 0_I4P         !< Level of compression; 0, in one piece.
    integer(I4P)              :: bits = 0_I4P          !< n-bit (5) or scale-offset (6) before deflate; 0, none (6.4).
+   type(byte_writer)         :: extra                 !< Messages of its header, encoded by its maker, with their heads:
+                                                      !< the list of the other files of its data (6.5).
    integer(I4P)              :: bits_value = 0_I4P    !< Its parameter: bits kept, or decimal digits of reals.
    integer(I4P)              :: chunked = 0_I4P       !< Its chunks: the place of their plan in `chunks` of the file; 0 if it is
                                                       !< not in chunks (held apart: 360 bytes a record, szaghi/HDFor#4 5.7).
@@ -172,6 +174,8 @@ type :: hdf5_writer
       procedure, pass(self) :: put_objects !< Put objects of variable length in the global heap: sequences, references.
       procedure, pass(self) :: add_fixup   !< Keep a place that holds the address of an object, written at every commit.
       procedure, pass(self) :: add_scale_entry !< Keep that a dataset is attached to a scale: its REFERENCE_LIST.
+      procedure, pass(self) :: add_elsewhere !< Add a dataset whose data are elsewhere: its layout and messages given.
+      procedure, pass(self) :: put_block   !< Put a block after the end of the file: a heap of names.
       procedure, pass(self) :: scale_entries !< Return the datasets attached to a scale so far.
       procedure, pass(self), private :: build_reference_lists !< Write again the REFERENCE_LIST of the scales, before the layout.
       procedure, pass(self), private :: patch_reference_lists !< Put the addresses in the REFERENCE_LIST of the scales laid out.
@@ -2603,6 +2607,7 @@ contains
       call put_head(m, MESSAGE_FILTERS, node%filters%n, 1_I8P)
       call m%put_bytes(node%filters%b, node%filters%n)
    endif
+   if (node%extra%n > 0_I8P) call m%put_bytes(node%extra%b, node%extra%n) ! with their heads
    call put_head(m, MESSAGE_LAYOUT, node%layout%n, 0_I8P)
    call m%put_bytes(node%layout%b, node%layout%n)
    call put_header(node, m, w, base)
@@ -3520,4 +3525,6 @@ contains
 #include "hdfor_writer_box.INC"
 
 #include "hdfor_writer_scales.INC"
+
+#include "hdfor_writer_elsewhere.INC"
 endmodule hdfor_writer

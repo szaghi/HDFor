@@ -51,6 +51,10 @@ jobs:
         run: |
           HDFOR_TEST_OUTPUT=build/written ./exe/hdfor_test_filters
           for judge in h5py-3.11 h5py-3.16; do build/judges/$judge/bin/python scripts/check_bits.py build/written/hdfor_written_bits.h5; done
+      - name: Data kept elsewhere, read by h5py as their sources
+        run: |
+          HDFOR_TEST_OUTPUT=build/written ./exe/hdfor_test_virtual
+          HDF5_EXTFILE_PREFIX='${ORIGIN}' python3 scripts/judge.py --without pyfive build/written/hdfor_written_elsewhere.h5
       - name: Their twins written by the HDF5 library, by its h5diff
         run: |
           apt-get -qq update && apt-get -qq install -y hdf5-tools

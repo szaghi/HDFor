@@ -434,9 +434,9 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pset_filter_f` | `compression=`, `nbit=`, `scale_offset=` | today | the filters HDFor writes, chosen by keyword; others are not written (Outside its scope) |
 | `h5pget_nfilters_f` | `f%info(path, about)` | today | `size(about%filters)` |
 | `h5pget_filter_f` | `f%info(path, about)` | today | `about%filters`, by name, in the order applied |
-| `h5pset_external_f` | `external=` of `declare` | step 4.4 | raw data in other files |
-| `h5pget_external_count_f` | `external=` of `declare` | step 4.4 | raw data in other files |
-| `h5pget_external_f` | `external=` of `declare` | step 4.4 | raw data in other files |
+| `h5pset_external_f` | `external=` of `write` | today | the array raw in one other file, from its first byte |
+| `h5pget_external_count_f` | — | none | the files of a dataset kept elsewhere are not told (`f%info(path)%layout` says `external`): it is read as one array |
+| `h5pget_external_f` | — | none | the files of a dataset kept elsewhere are not told (`f%info(path)%layout` says `external`): it is read as one array |
 | `h5pset_btree_ratios_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
 | `h5pget_btree_ratios_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
 | `h5pget_fclose_degree_f` | — | none | `close` closes the file: there are no objects left open to wait for |
@@ -527,16 +527,16 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pget_all_coll_metadata_ops_f` | `f%open(name, error, store=mpi_store(comm))` | today | rank 0 reads the metadata once, at `open`, and sends it to every rank; no switch |
 | `h5pset_coll_metadata_write_f` | — | step 5.4 | metadata calls are collective by contract (D3); written by rank 0, or in parts (5.4) |
 | `h5pget_coll_metadata_write_f` | — | step 5.4 | metadata calls are collective by contract (D3); written by rank 0, or in parts (5.4) |
-| `h5pset_virtual_view_f` | `f%virtual(path, sources)` | step 4.4 | virtual datasets |
-| `h5pget_virtual_view_f` | `f%virtual(path, sources)` | step 4.4 | virtual datasets |
-| `h5pset_virtual_printf_gap_f` | `f%virtual(path, sources)` | step 4.4 | virtual datasets |
-| `h5pget_virtual_printf_gap_f` | `f%virtual(path, sources)` | step 4.4 | virtual datasets |
-| `h5pset_virtual_f` | `f%virtual(path, sources)` | step 4.4 | virtual datasets |
-| `h5pget_virtual_count_f` | `f%virtual(path, sources)` | step 4.4 | virtual datasets |
-| `h5pget_virtual_vspace_f` | `f%virtual(path, sources)` | step 4.4 | virtual datasets |
-| `h5pget_virtual_srcspace_f` | `f%virtual(path, sources)` | step 4.4 | virtual datasets |
-| `h5pget_virtual_filename_f` | `f%virtual(path, sources)` | step 4.4 | virtual datasets |
-| `h5pget_virtual_dsetname_f` | `f%virtual(path, sources)` | step 4.4 | virtual datasets |
+| `h5pset_virtual_view_f` | — | none | the view of a virtual dataset whose sources are missing: HDFor reads what is there, the rest as the fill value |
+| `h5pget_virtual_view_f` | — | none | the view of a virtual dataset whose sources are missing: HDFor reads what is there, the rest as the fill value |
+| `h5pset_virtual_printf_gap_f` | — | none | sources named by printf patterns are not written nor read (Outside its scope) |
+| `h5pget_virtual_printf_gap_f` | — | none | sources named by printf patterns are not written nor read (Outside its scope) |
+| `h5pset_virtual_f` | `f%virtual(path, mold, dims, sources, places)` | today | one box of each source onto one box of its place |
+| `h5pget_virtual_count_f` | — | none | the mappings of a virtual dataset are not told (`f%info(path)%layout` says `virtual`): it is read as its sources |
+| `h5pget_virtual_vspace_f` | — | none | the mappings of a virtual dataset are not told (`f%info(path)%layout` says `virtual`): it is read as its sources |
+| `h5pget_virtual_srcspace_f` | — | none | the mappings of a virtual dataset are not told (`f%info(path)%layout` says `virtual`): it is read as its sources |
+| `h5pget_virtual_filename_f` | — | none | the mappings of a virtual dataset are not told (`f%info(path)%layout` says `virtual`): it is read as its sources |
+| `h5pget_virtual_dsetname_f` | — | none | the mappings of a virtual dataset are not told (`f%info(path)%layout` says `virtual`): it is read as its sources |
 | `h5pget_dset_no_attrs_hint_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
 | `h5pset_dset_no_attrs_hint_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
 | `h5pset_vol_f` | — | none | VOL connectors: HDFor is one implementation of the format, no plug-in layer (out of scope, #4 §7) |
