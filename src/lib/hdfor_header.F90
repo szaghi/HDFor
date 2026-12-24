@@ -48,6 +48,7 @@ type :: object_header
    integer(I4P)                      :: version = 0_I4P  !< Its version: 1 or 2.
    integer(I8P)                      :: first = 0_I8P    !< Bytes of its first block, from its address (checksum included).
    integer(I8P)                      :: links = 1_I8P    !< Hard links to the object, as a header of version 1 tells them.
+   integer(I8P)                      :: mtime = -1_I8P   !< When it was changed, if a header of version 2 keeps its times.
    integer(I4P)                      :: messages_number = 0_I4P !< Messages.
    type(header_message), allocatable :: messages(:)      !< The messages.
    type(byte_writer)                 :: bytes            !< Their bytes, one after the other.
@@ -233,7 +234,11 @@ contains
    call c%skip(4_I8P)
    version = c%get(1)
    flags = c%get(1)
-   if (btest(flags, 5)) call c%skip(16_I8P) ! times
+   if (btest(flags, 5)) then ! times: of access, of modification, of change, of birth
+      call c%skip(4_I8P)
+      header%mtime = c%get(4)
+      call c%skip(8_I8P)
+   endif
    if (btest(flags, 4)) call c%skip(4_I8P)  ! when the attributes move to a heap
    n = c%get(int(ishft(1_I8P, iand(flags, 3_I8P)), I4P))
    start = c%at

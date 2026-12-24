@@ -15,6 +15,7 @@ are not supported. The [API pages](/api/) are generated from the sources, with e
 | `hdf5_dataset` | the handle of a dataset of an open file ([Parts of a dataset](/guide/writing#parts-of-a-dataset)): a value, with nothing to close |
 | `hdf5_error` | the outcome of a call: `code`, `position`, `message` (1,024 characters, a longer one cut; blank without an error), `failed()`, `set(code, message, position)` (the first error set stays) |
 | `hdf5_table` | the columns of a table, `add(name, x, unsigned)`, written by `write(path, t)` as a compound dataset ([Tables](/guide/writing#tables)) |
+| `hdf5_info` | what is known of an object, an attribute or the file, from `info` ([Walking a file](/guide/reading#walking-a-file)) |
 | `hdf5_region` | a region of a dataset: `path`, `start(rank, boxes)`, `count(rank, boxes)`, `is_all` ([References](/guide/writing#references)) |
 | `is_hdf5(filename, error)` | true if a file has the signature of HDF5; it never stops the program, `error` or not |
 | `HDF5_UNLIMITED` | in `max_dims`, a last dimension without limit |
@@ -68,6 +69,8 @@ through an external link is followed, into the other file.
 | `scales(path, list, error)` | reading, writing | the path of the dimension scale of each dimension of a dataset, the fastest first; blank for none ([Dimension scales](/guide/ecosystem#dimension-scales)) |
 | `set_scale(path, error, name)` | writing | makes a dataset of rank 1 a dimension scale: its attributes CLASS and NAME (the last part of its path, else `name`) |
 | `attach_scales(path, list, error)` | writing | gives every dimension of a dataset its scale, the fastest first, blank for none; each scale lists the dataset in its REFERENCE_LIST: netCDF-4 reads them as its dimensions ([netCDF-4](/guide/ecosystem#netcdf-4)) |
+| `visit(path, list, error)` | reading, writing | the path of every object below a group, once each, depth first, by name: as h5py's `visititems` ([Walking a file](/guide/reading#walking-a-file)) |
+| `info(path, information, error, attribute)` | reading, writing | what is known of an object, `type(hdf5_info)`: kind, address, hard links, attributes, layout, bytes stored, offset, filters, time; of an attribute; of the root, the file |
 | `has(path, error, attribute)` | reading, writing | true if it is there; a path that leads nowhere is not an error |
 | `kind_of(path, error, attribute, member)` | reading, writing | what it is: one of the names below, blank if there is nothing |
 

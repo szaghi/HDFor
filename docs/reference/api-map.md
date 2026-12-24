@@ -65,7 +65,7 @@ An attribute is named by the `attribute=` keyword of the call on its object.
 | `h5adelete_f` | `f%delete(path, attribute=name)` | today |  |
 | `h5aclose_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); an attribute is named in the call that reads it |
 | `h5aclose_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5aget_storage_size_f` | `f%info(path, attribute=name)` | step 6.3 |  |
+| `h5aget_storage_size_f` | `f%info(path, about, attribute=name)` | today | `about%storage`: the bytes of its data |
 | `h5aget_create_plist_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `h5arename_by_name_f` | `f%move(path, to, attribute=name)` | step 6.1 |  |
 | `h5arename_by_name_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
@@ -75,9 +75,9 @@ An attribute is named by the `attribute=` keyword of the call on its object.
 | `h5adelete_by_name_f` | `f%delete(path, attribute=name)` | today |  |
 | `h5aopen_by_idx_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); an attribute is named in the call that reads it |
 | `h5aopen_by_idx_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5aget_info_f` | `f%info(path, attribute=name)` | step 6.3 | kind and dimensions today (`f%kind_of`, `f%dims`) |
-| `h5aget_info_by_idx_f` | `f%info(path, attribute=name)` | step 6.3 | kind and dimensions today (`f%kind_of`, `f%dims`) |
-| `h5aget_info_by_name_f` | `f%info(path, attribute=name)` | step 6.3 | kind and dimensions today (`f%kind_of`, `f%dims`) |
+| `h5aget_info_f` | `f%info(path, about, attribute=name)` | today | kind, bytes, layout; dimensions with `f%dims` |
+| `h5aget_info_by_idx_f` | `f%info(path, about, attribute=name)` | today | by name: `f%attribute_names` lists them |
+| `h5aget_info_by_name_f` | `f%info(path, about, attribute=name)` | today | kind, bytes, layout; dimensions with `f%dims` |
 | `h5acreate_by_name_f` | `f%write(path, x, attribute=name)` | today | created and written in one call |
 | `h5acreate_by_name_async_f` | `f%write(path, x, attribute=name)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5aexists_f` | `f%has(path, attribute=name)` | today |  |
@@ -108,12 +108,12 @@ Paths for whole datasets; a handle, `d = f%dataset(path)`, for parts, growth and
 | `h5dclose_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free) |
 | `h5dclose_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5dget_type_f` | `f%kind_of(path)` | today |  |
-| `h5dget_create_plist_f` | `f%info(path)` | step 6.3 | the chunk shape and filters it was made with |
-| `h5dget_storage_size_f` | `f%info(path)` | step 6.3 |  |
+| `h5dget_create_plist_f` | `f%info(path, about)`, `f%chunk_dims(path)` | today | `about%layout`, `about%filters`, and the shape of the chunks |
+| `h5dget_storage_size_f` | `f%info(path, about)` | today | `about%storage`: the bytes of the chunks written, or of the one piece |
 | `h5dvlen_get_max_len_f` | — | none | a variable-length text is read into an allocatable of the right length (2.6) |
-| `h5dget_space_status_f` | `f%info(path)` | step 6.3 |  |
+| `h5dget_space_status_f` | `f%info(path, about)` | today | `about%is_allocated` |
 | `h5dcreate_anon_f` | — | none | an object with no link cannot be reached by a path: create it at a path, remove it (6.1) |
-| `h5dget_offset_f` | `f%info(path)` | step 6.3 |  |
+| `h5dget_offset_f` | `f%info(path, about)` | today | `about%offset`: a byte of the file, a user block counted |
 | `h5dget_space_f` | `f%dims(path)` | today |  |
 | `h5dget_space_async_f` | `f%dims(path)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5dget_access_plist_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
@@ -222,7 +222,7 @@ Every call returns its error in an optional `type(hdf5_error)` argument: a code,
 | `h5fget_file_image_f` | `f%close(error, image=bytes)` | today | the bytes of the file, of a file in memory (`memory_store()`) or of any other ([Files in memory](/guide/writing#files-in-memory)) |
 | `h5fget_dset_no_attrs_hint_f` | — | none | a layout hint: HDFor sizes each header to what its object holds |
 | `h5fset_dset_no_attrs_hint_f` | — | none | a layout hint: HDFor sizes each header to what its object holds |
-| `h5fget_info_f` | `f%info('/')` | step 6.3 |  |
+| `h5fget_info_f` | `f%info('/', about)` | today | `about%file_size`, `about%superblock` |
 | `h5fget_intent_f` | — | none | the caller chose `create` or `open`, and its `action=` (2.4) |
 
 ### H5G: Groups
@@ -258,7 +258,7 @@ Groups are named in the paths; writing at a path creates them.
 | `h5get_libversion_f` | — | none | the version of HDFor is its release tag, fixed at build; a file's format versions are chosen per file (4.5) |
 | `h5garbage_collect_f` | — | none | no library state: nothing to start, stop, collect or tune |
 | `h5get_free_list_sizes_f` | — | none | no library state: nothing to start, stop, collect or tune |
-| `h5gmtime` | `f%info(path)` | step 6.3 | times of an object, as integers, in its information |
+| `h5gmtime` | `f%info(path, about)` | today | `about%mtime`, seconds from 1970, if the file keeps it |
 
 ### H5I: Identifiers
 
@@ -315,8 +315,8 @@ HDFor has none.
 | `h5literate_f` | `do` over `f%names(path)` | today | a loop of the caller, no callback |
 | `h5literate_async_f` | `do` over `f%names(path)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5literate_by_name_f` | `do` over `f%names(path)` | today | a loop of the caller, no callback |
-| `h5lvisit_f` | `f%visit(path)` | step 6.3 | every path below, as a list |
-| `h5lvisit_by_name_f` | `f%visit(path)` | step 6.3 | every path below, as a list |
+| `h5lvisit_f` | `f%visit(path, list)` | today | every object below, once each, as a list (hard links: an object reached again is listed once) |
+| `h5lvisit_by_name_f` | `f%visit(path, list)` | today | every object below, once each, as a list |
 
 ### H5LT: Lite (high level)
 
@@ -366,12 +366,12 @@ HDFor's own calls are the lite interface.
 | `h5oopen_by_idx_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5oset_comment_f` | — | none | object comments: an attribute holds the same, and every reader shows attributes |
 | `h5oset_comment_by_name_f` | — | none | object comments: an attribute holds the same, and every reader shows attributes |
-| `h5ovisit_f` | `f%visit(path)` | step 6.3 |  |
-| `h5oget_info_by_name_f` | `f%info(path)` | step 6.3 | what it is, today: `f%kind_of(path)` |
+| `h5ovisit_f` | `f%visit(path, list)` | today | depth first, by name, as h5py's `visititems` |
+| `h5oget_info_by_name_f` | `f%info(path, about)` | today | kind, address, hard links, attributes, time |
 | `h5oget_info_by_name_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5oget_info_f` | `f%info(path)` | step 6.3 | what it is, today: `f%kind_of(path)` |
-| `h5oget_info_by_idx_f` | `f%info(path)` | step 6.3 | what it is, today: `f%kind_of(path)` |
-| `h5ovisit_by_name_f` | `f%visit(path)` | step 6.3 |  |
+| `h5oget_info_f` | `f%info(path, about)` | today | kind, address, hard links, attributes, time |
+| `h5oget_info_by_idx_f` | `f%info(path, about)` | today | by name: `f%names` lists them |
+| `h5ovisit_by_name_f` | `f%visit(path, list)` | today | depth first, by name, as h5py's `visititems` |
 | `h5otoken_cmp_f` | — | none | tokens are addresses of objects; HDFor names objects by paths |
 | `h5open_f` | — | none | no library state: nothing to start, stop, collect or tune |
 | `h5offsetof` | — | none | members of compound types by name (3.4), never by memory offset |
@@ -479,10 +479,10 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pmodify_filter_f` | `compression=`, `filters=` | step 4.3 | the filters HDFor has, chosen by keyword; `f%compression(d)` |
 | `h5premove_filter_f` | `compression=`, `filters=` | step 4.3 | the filters HDFor has, chosen by keyword; `f%compression(d)` |
 | `h5pget_attr_phase_change_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
-| `h5pset_attr_creation_order_f` | `f%attribute_names(path, list, order='creation')` | step 6.3 | the order of creation of attributes, with that of the objects |
+| `h5pset_attr_creation_order_f` | — | none | attributes are listed by name; HDFor's writer keeps no order of creation of attributes (that of links is kept, `track_order`) |
 | `h5pset_shared_mesg_nindexes_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
 | `h5pset_shared_mesg_index_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
-| `h5pget_attr_creation_order_f` | `f%attribute_names(path, list, order='creation')` | step 6.3 | the order of creation of attributes, with that of the objects |
+| `h5pget_attr_creation_order_f` | — | none | attributes are listed by name; HDFor's writer keeps no order of creation of attributes (that of links is kept, `track_order`) |
 | `h5pget_libver_bounds_f` | `layout=` of `create` | step 4.5 | the format's versions and sizes, chosen per file |
 | `h5pset_libver_bounds_f` | `layout=` of `create` | step 4.5 | the format's versions and sizes, chosen per file |
 | `h5pset_link_creation_order_f` | `f%create(name, track_order=.true.)`; one group: `f%create_group(path, track_order=.true.)` | today | for every group of the file, or for one; the groups of a file changed keep theirs |
@@ -491,10 +491,10 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pset_obj_track_times_f` | — | none | HDFor writes no times: the same data give the same bytes |
 | `h5pset_create_inter_group_f` | always on | today | writing at a path creates its groups |
 | `h5pget_link_creation_order_f` | `f%create(name, track_order=.true.)` | today | for every group of the file; the groups of a file changed keep theirs |
-| `h5pset_char_encoding_f` | `encoding=` | step 6.3 | the encoding of names of links and attributes: HDFor writes them in ASCII, or UTF-8 when they are not |
-| `h5pget_char_encoding_f` | `encoding=` | step 6.3 | the encoding of names of links and attributes: HDFor writes them in ASCII, or UTF-8 when they are not |
-| `h5pset_copy_object_f` | keywords of `f%copy` | step 6.3 | what is copied with a group (its soft links expanded, ...) comes with groups copied |
-| `h5pget_copy_object_f` | keywords of `f%copy` | step 6.3 | what is copied with a group (its soft links expanded, ...) comes with groups copied |
+| `h5pset_char_encoding_f` | — | none | the encoding of names of links and attributes is chosen by HDFor: ASCII, or UTF-8 when they are not |
+| `h5pget_char_encoding_f` | — | none | the encoding of names of links and attributes is chosen by HDFor: ASCII, or UTF-8 when they are not |
+| `h5pset_copy_object_f` | — | none | `f%copy` copies a dataset, or a group with all it holds, its soft and external links as links: no options |
+| `h5pget_copy_object_f` | — | none | `f%copy` copies a dataset, or a group with all it holds, its soft and external links as links: no options |
 | `h5pget_data_transform_f` | — | none | an expression applied on reading or writing: Fortran does it on the array |
 | `h5pset_data_transform_f` | — | none | an expression applied on reading or writing: Fortran does it on the array |
 | `h5pget_local_heap_size_hint_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |

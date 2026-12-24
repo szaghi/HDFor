@@ -40,6 +40,7 @@ the format, one by one.
 | Compound types read by member, nested by path; tables written from one array per member | done: [Reading](./reading#tables), [Writing](./writing#tables) |
 | Sequences of variable length of numbers, read and written as values and starts | done: [Reading](./reading#sequences-of-variable-length), [Writing](./writing#sequences-of-variable-length) |
 | References to objects, attributes and regions read, both encodings; to objects and regions written | done: [Reading](./reading#references), [Writing](./writing#references) |
+| Walking a file: every object below a group (`visit`), and what is known of each (`info`: address, links, attributes, layout, bytes, offset, filters, time; of the file, its size and superblock) | done: [Walking a file](./reading#walking-a-file) |
 | Text of variable length read and written, as h5py writes `str`: datasets and attributes; UTF-8 | done: [Reading](./reading#datasets), [Writing](./writing#text) |
 | Text of variable length that grows, appended to a few texts at a time | done: [Writing a file](./writing#text) |
 | Write them | done: [Compression](./compression#writing) |

@@ -38,6 +38,7 @@ public :: attribute_names
 public :: data_source
 public :: CHUNKED
 public :: IN_MEMORY
+public :: CONTIGUOUS, VIRTUAL
 public :: dataset_source
 public :: flatten_source
 public :: source_bytes

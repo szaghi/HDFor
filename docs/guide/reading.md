@@ -214,6 +214,39 @@ An attribute is read like a dataset, with its name in `attribute` and the path o
 
 <<< @/examples/snippets/read_file-ask.F90{fortran}
 
+## Walking a file
+
+`visit` lists every object below a group, once each, depth first, the links of each group in the order of their names, as
+h5py's `visititems` (`H5Ovisit`) does: along hard links only, an object reached again by another link left out. `info`
+tells what is known of an object, `type(hdf5_info)`:
+
+```fortran
+type(hdf5_info)           :: about
+character(:), allocatable :: list(:)
+call f%visit('/', list, error)                   ! ['/a', '/a/empty', '/a/packed', '/b', '/b/plain', '/top']
+call f%info('/a/packed', about, error)
+! about%kind 'R8P', about%layout 'chunked', about%filters ['shuffle', 'deflate', 'fletcher32'], about%storage
+call f%info('/b/plain', about, error, attribute='units')  ! of an attribute: its kind, its bytes
+call f%info('/', about, error)                   ! of the file too: about%file_size, about%superblock
+```
+
+| Component | What it tells |
+|---|---|
+| `kind` | what it is, as `kind_of` tells it |
+| `address` | where its header is: the same object has the same address, whatever path leads to it |
+| `links` | its hard links |
+| `attributes` | its attributes |
+| `layout` | of a dataset, `contiguous`, `chunked`, `compact`, `virtual` or `external`; of an attribute, `compact` |
+| `storage` | the bytes of its data in this file, compressed if they are (the chunks written) |
+| `offset` | where its data start, if they are one piece: a byte of the file, a user block counted (as `H5Dget_offset`) |
+| `is_allocated` | its data have room in the file |
+| `filters` | the filters of its chunks, in the order they are applied |
+| `mtime` | when it was changed last, seconds from 1970, if the file keeps it; -1 if not |
+| `file_size`, `superblock` | of the root: the bytes of the file, the version of its superblock |
+
+`scripts/check_visit.py` compares both with h5py on every reference file and on the corpus: the same objects in the same
+order, the same addresses, links, attributes, bytes and offsets.
+
 ## Reading a file being written
 
 A file open to be written, created or changed, is read as it is so far, before `close` and with no `flush`: `has` (and its
