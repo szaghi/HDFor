@@ -110,6 +110,8 @@ type :: writer_node
    integer(I4P)              :: level = 0_I4P         !< Level of compression; 0, in one piece.
    integer(I4P)              :: bits = 0_I4P          !< n-bit (5) or scale-offset (6) before deflate; 0, none (6.4).
    logical                   :: is_gone = .false.     !< Deleted, or held by a group deleted: no header is written (6.1).
+   logical                   :: is_anchored = .false. !< Written, in a file read while it is written: it keeps its address.
+   integer(I8P)              :: first_bytes = 0_I8P   !< Bytes of the first block of its header, as last laid out new.
    type(byte_writer)         :: extra                 !< Messages of its header, encoded by its maker, with their heads:
                                                       !< the list of the other files of its data (6.5).
    integer(I4P)              :: bits_value = 0_I4P    !< Its parameter: bits kept, or decimal digits of reals.
@@ -157,6 +159,8 @@ type :: hdf5_writer
    integer(I8P)                   :: extension = UNDEFINED_ADDRESS !< The extension of the superblock of a file changed.
    logical                        :: is_adopting = .false. !< Objects there before are being added to the tree.
    logical                        :: is_moved = .false.    !< An object was moved: the layout follows the groups (6.1).
+   logical                        :: is_swmr = .false.     !< Read by others while written (6.2): superblock 3, every object
+                                                           !< keeps its address after its first commit.
    integer(I8P)                   :: mark = 0_I8P !< Hash of what was declared so far: groups, datasets, attributes.
    type(address_fixup), allocatable :: fixups(:) !< The places that hold the addresses of objects: references.
    integer(I4P)                   :: fixups_number = 0_I4P !< Places in use.
@@ -2220,11 +2224,12 @@ contains
    call flush_store
    call self%store%agree(error%failed(), error)
    if (error%failed()) return
+   if (self%is_swmr) call anchor_all ! from now on every object keeps its address: a reader holds it
    call s%put_bytes(SIGNATURE, 8_I8P)
-   call s%put(2_I8P, 1)                  ! version
+   call s%put(merge(3_I8P, 2_I8P, self%is_swmr), 1) ! version: 3 for a file read while it is written
    call s%put(8_I8P, 1)                  ! bytes of an address
    call s%put(8_I8P, 1)                  ! bytes of a length
-   call s%put(0_I8P, 1)
+   call s%put(merge(merge(0_I8P, 5_I8P, closes()), 0_I8P, self%is_swmr), 1) ! of 3: open to be written, read while written
    call s%put(0_I8P, 8)                  ! base address
    call s%put(self%extension, 8)         ! the extension of a file changed, kept; none in a new one
    call s%put(self%n, 8)                 ! end of the file
@@ -2239,6 +2244,22 @@ contains
       call self%store%publish(error)
    endif
    contains
+      subroutine anchor_all
+      !< In a file read while it is written: every object laid out new keeps its address from now on, its first block of the
+      !< size it was laid out (a reader that holds the address reads its new messages through it, as HDF5's SWMR reader).
+      integer(I4P) :: j !< Counter.
+
+      do j = 1_I4P, self%nodes_number
+         associate(node => self%nodes(j))
+            if (node%is_gone .or. node%link_kind /= 0_I4P .or. node%is_anchored .or. node%is_kept) cycle
+            if (node%address == UNDEFINED_ADDRESS .or. node%first_bytes == 0_I8P) cycle
+            node%is_anchored = .true.
+            node%anchor_version = 2_I4P
+            node%anchor = node%first_bytes
+         endassociate
+      enddo
+      endsubroutine anchor_all
+
       subroutine write_anchors
       !< Write the first block of each object there before that changed, rewritten to lead to its new messages, at its address:
       !< after the metadata it leads to.
@@ -2600,8 +2621,8 @@ contains
       call messages%put(UNDEFINED_ADDRESS, 8)
       call messages%put(UNDEFINED_ADDRESS, 8)
    endif
-   if (node%is_kept .and. node%anchor_version > 0_I4P) then ! there before: it keeps its address, its first block leads here
-      call put_anchored(node, messages, w, base)
+   if ((node%is_kept .or. node%is_anchored) .and. node%anchor_version > 0_I4P) then ! it keeps its address: its first
+      call put_anchored(node, messages, w, base)                                    ! block, in place, leads here
       if (node%anchored%n > 0_I8P) return
    endif
    n = messages%n + node%attributes%n
@@ -2618,6 +2639,7 @@ contains
    call w%put_bytes(messages%b, messages%n)
    if (node%attributes%n > 0_I8P) call w%put_bytes(node%attributes%b, node%attributes%n)
    call seal(w, first)
+   node%first_bytes = w%n - first
    contains
       logical function has_info()
       !< Return true if the messages given have an attribute info message.

@@ -84,7 +84,8 @@ jobs:
             fobis build --mode tools-gnu
             python3 -m venv /tmp/h5py && /tmp/h5py/bin/pip install -q h5py==3.16.0 hdf5plugin==7.1.0 numpy
             /tmp/h5py/bin/python scripts/compare_h5py.py --tool exe-tools/hdfor_tool_dump build/corpus
-            /tmp/h5py/bin/python scripts/check_visit.py --tool exe-tools/hdfor_tool_visit $(find build/corpus -type f) src/tests/files/*.h5'
+            /tmp/h5py/bin/python scripts/check_visit.py --tool exe-tools/hdfor_tool_visit $(find build/corpus -type f) src/tests/files/*.h5
+            PYTHONS=/tmp/h5py/bin/python bash scripts/check_swmr.sh'
 
   # damaged files, read by a program with every check of the compiler
   damaged:

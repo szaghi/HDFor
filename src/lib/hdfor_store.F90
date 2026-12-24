@@ -44,6 +44,7 @@ type, abstract :: byte_store
       procedure, pass(self) :: total_I8P     => store_total_I8P     !< Return the sums of numbers over the ranks.
       procedure, pass(self) :: flush_at_close => store_flush_at_close !< Flush, when the store is closed right after.
       procedure, pass(self) :: publish       => store_publish       !< Hand the bytes to the system, readable, not made durable.
+      procedure, pass(self) :: regrow        => store_regrow        !< Learn the size again: another program may have grown it.
       procedure, pass(self) :: change        => store_change        !< Open a store that exists, to read and change it.
       procedure, pass(self) :: write_runs    => store_write_runs    !< Write runs of bytes, every rank its own, together.
       procedure, pass(self) :: start_write   => store_start_write   !< Start a write of bytes it takes, completed by `wait`.
@@ -71,6 +72,7 @@ type, extends(byte_store) :: stream_store
       procedure, pass(self) :: change    => stream_change    !< Open a file that exists, to read and change it.
       procedure, pass(self) :: open      => stream_open      !< Open a file that exists, to read it.
       procedure, pass(self) :: bytes     => stream_bytes     !< Return the size of the file, bytes.
+      procedure, pass(self) :: regrow    => stream_regrow    !< Learn the size of the file again, as the system has it.
       procedure, pass(self) :: read_I1P  => stream_read_I1P  !< Read numbers, kind I1P.
       procedure, pass(self) :: read_I2P  => stream_read_I2P  !< Read numbers, kind I2P.
       procedure, pass(self) :: read_I4P  => stream_read_I4P  !< Read numbers, kind I4P.
@@ -298,6 +300,21 @@ contains
    call error%set(HDF5_ERROR_UNSUPPORTED, 'this store does not open a file to change it: '//trim(filename))
    self%writer = self%writer ! nothing to do with the store: it stays as it is
    endsubroutine store_change
+
+   subroutine store_regrow(self)
+   !< Learn the size of the store again: nothing to learn of one that only this program writes.
+   class(byte_store), intent(inout) :: self !< The store.
+   endsubroutine store_regrow
+
+   subroutine stream_regrow(self)
+   !< Learn the size of the file again, as the system has it now: another program writes it (szaghi/HDFor#4 6.2).
+   class(stream_store), intent(inout) :: self !< The store.
+   integer(I8P)                       :: n    !< Its size.
+
+   if (.not.self%is_open) return
+   inquire(unit=self%unit, size=n)
+   if (n >= 0_I8P) self%n = n
+   endsubroutine stream_regrow
 
    subroutine store_publish(self, error)
    !< Hand the bytes written so far to the system, so that other programs read them: `flush`, unless a store's writes are in the

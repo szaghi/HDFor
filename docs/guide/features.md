@@ -56,6 +56,7 @@ the format, one by one.
 | n-bit and scale-offset written (`nbit=`, `scale_offset=`), read by h5py as the library's own | done: [Compression](./compression#keeping-only-the-bits-that-matter) |
 | Data kept elsewhere written: raw in another file (`external=`), virtual datasets (`virtual`) | done: [Writing](./writing#data-kept-elsewhere) |
 | Objects deleted and moved, attributes renamed; a file written again without the space nothing uses (`compact`) | done: [Deleting, moving, compacting](./writing#deleting-moving-compacting) |
+| One writer, many readers: a file read by other programs while it is written (`swmr=.true.`, `refresh`), by HDFor and by h5py in SWMR mode | done: [While another program writes it](./reading#while-another-program-writes-it) |
 | Files in memory (HDF5's file images): built in memory (`memory_store()`), their bytes at `close(error, image=...)`, read from bytes (`memory_store(bytes)`) | done: [Writing](./writing#files-in-memory) |
 | Data kept elsewhere read: external links followed (and written), data in other files, virtual datasets | done: [Reading](./reading#data-kept-elsewhere) |
 | Files read by HDF5 1.8 and later, and their tools: checked by the h5dump of 1.8.20 (`scripts/check_old_readers.sh`) | done: [Writing](./writing#for-older-readers) |

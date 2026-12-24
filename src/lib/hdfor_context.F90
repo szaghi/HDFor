@@ -50,6 +50,8 @@ type :: hdf5_context
    integer(I8P)                       :: root = UNDEFINED_ADDRESS !< Address of the root group's header.
    integer(I8P)                       :: extension = UNDEFINED_ADDRESS !< Address of the superblock's extension, if any.
    integer(I4P)                       :: osize = 8_I4P !< Bytes of an address.
+   logical                            :: is_live = .false. !< Another program writes it (`refresh` was called): past the end
+                                                           !< known, its size is asked again.
    integer(I4P)                       :: lsize = 8_I4P !< Bytes of a length.
    type(metadata_block), allocatable  :: blocks(:)     !< The blocks in memory.
    integer(I8P)                       :: held = 0_I8P  !< Bytes of the shared ones.
@@ -77,6 +79,12 @@ contains
    integer(I4P)                              :: stat      !< Status of the allocation.
 
    if (error%failed()) return
+   if (self%is_live .and. address >= 0_I8P .and. n >= 0_I8P) then ! another program writes it: past the end known, it may
+      if (address > self%n .or. n > self%n - address) then       ! have grown since (szaghi/HDFor#4 6.2)
+         call self%store%regrow
+         self%n = self%store%bytes() - self%base
+      endif
+   endif
    if (address < 0_I8P .or. n < 0_I8P .or. address > self%n .or. n > self%n - address) then
       call error%set(HDF5_ERROR_FORMAT, 'damaged file: '//text_of(n)//' bytes at address '//text_of(address)// &
                      ' are not in the file', address)

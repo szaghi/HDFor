@@ -204,6 +204,7 @@ The scripts, in `scripts/`:
 | `make_corpus.py` | the corpus: files of h5py, netCDF-4, PyTables, VTK, hdf5plugin and JLD2, made again, against their manifest ([The corpus](#the-corpus)) |
 | `check_scales.py` | the dimension scales that `hdfor_test_write_scales` writes, read by h5py and by netCDF4-python (netCDF-C) |
 | `check_visit.py` | `visit` and `info` against h5py, on any files (the reference files, the corpus): the objects in the order of `visititems`, their addresses, links, attributes, bytes and offsets (`hdfor_tool_visit`) |
+| `check_swmr.sh` | a writer that grows a series with `swmr=.true.` and three readers polling it as processes of their own: HDFor (`hdfor_tool_swmr_read`) and h5py in SWMR mode with HDF5 1.14 and 2.0 (`check_swmr_h5py.py`); no poll reads a state it cannot read |
 | `check_bits.py` | the n-bit and scale-offset datasets `hdfor_test_filters` writes (`hdfor_written_bits.h5`), read by h5py as the library's own of the same values with the same filter, and within the rounding asked |
 | `check_attached.py` | the dimension scales of any file, as the HDF5 library sees them: `H5DSis_attached` for every pair, and each `REFERENCE_LIST` as long as the datasets attached |
 | `check_old_readers.sh` | the files of the tests that write, dumped whole by the h5dump of an older HDF5 (1.8.20) |

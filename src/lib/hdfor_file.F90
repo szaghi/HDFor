@@ -101,6 +101,7 @@ type :: hdf5_file
       procedure, pass(self) :: dims    !< Return the dimensions of a dataset or of an attribute.
       procedure, pass(self) :: chunk_dims !< Return the dimensions of a chunk of a dataset.
       procedure, pass(self) :: flush   !< Make what was written so far readable.
+      procedure, pass(self) :: refresh !< Read what another program wrote since: a file read while it is written.
       procedure, pass(self) :: wait    !< Complete the writes started (`nonblocking`), on this rank.
       procedure, pass(self) :: has     !< Return true if there is an object at a path.
       procedure, pass(self) :: kind_of !< Return what an object is.
@@ -1036,13 +1037,15 @@ contains
       endsubroutine read_shared
    endsubroutine open
 
-   subroutine create(self, filename, error, store, track_order)
+   subroutine create(self, filename, error, store, track_order, swmr)
    !< Create a file, to write it. An old one of the same name is replaced. A file written by several ranks is created with the
    !< store of its ranks (`hdfor_mpi`), by every rank.
    class(hdf5_file),  intent(inout)         :: self     !< The file.
    character(*),      intent(in)            :: filename !< Its name.
    type(hdf5_error),  intent(out), optional :: error    !< The error.
    class(byte_store), intent(in),  optional :: store    !< Where the bytes go; a file of the system by default.
+   logical,           intent(in),  optional :: swmr     !< Read by others while it is written (6.2): every object keeps its
+                                                         !< address after its first flush; superblock 3. In a file of one rank.
    logical,           intent(in),  optional :: track_order !< The groups keep the order their links are made in (false by
                                                            !< default): `names(..., order='creation')` lists them in it.
    type(hdf5_error)                         :: failure  !< The error, local var.
@@ -1057,6 +1060,7 @@ contains
    call self%writer%store%create(filename, failure)
    call self%writer%start
    if (present(track_order)) self%writer%nodes(1)%is_ordered = track_order
+   if (present(swmr)) self%writer%is_swmr = swmr .and. self%writer%store%ranks() == 1_I4P
    self%state = WRITING
    opened = opened + 1_I8P
    self%serial = opened
@@ -2538,6 +2542,27 @@ contains
       if (unsigned) v = ishft(1_I8P, min(bits, 62_I4P)) - 1_I8P
    endif
    endfunction highest
+
+   subroutine refresh(self, error)
+   !< Of a file being read: read its superblock again, and forget what was read of it, so that what another program wrote and
+   !< flushed since is read (a file written with `swmr=.true.` keeps its objects where they are: the paths and the handles read
+   !< again lead to their new state). Not an error in a file being written.
+   class(hdf5_file), intent(inout)         :: self    !< The file.
+   type(hdf5_error), intent(out), optional :: error   !< The error.
+   type(hdf5_error)                        :: failure !< The error, local var.
+
+   if (self%state == READING) then
+      call self%context%forget
+      select type(store => self%context%store)
+      type is(stream_store) ! the file has grown: opened again, its size known again
+         call store%close(failure)
+         if (.not.failure%failed() .and. allocated(self%filename)) call store%open(self%filename, failure)
+      endselect
+      if (.not.failure%failed()) call read_superblock(self%context, failure)
+      self%context%is_live = .true.
+   endif
+   call conclude(failure, error)
+   endsubroutine refresh
 
    subroutine bits_filter(path, element, rank, nbit, scale_offset, bits, bits_value, error)
    !< Check the n-bit or scale-offset asked of a dataset (`nbit`, `scale_offset`), and return the filter and its parameter.

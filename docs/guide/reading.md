@@ -275,6 +275,46 @@ In a file of several ranks a rank reads what it wrote itself, and the metadata, 
 rank holds in memory are not in its image (they read as zeros), and what the others wrote reaches it when the file is
 read again after `close`. A box through a handle (`read(d, x, start=)`) is read in a file open to be read.
 
+## While another program writes it
+
+One program writes a file, others read it as it grows, as HDF5's single-writer, many-readers mode (SWMR), for monitoring a
+run in place. The writer creates the file with `swmr=.true.` and flushes when its readers should see what it wrote; a reader
+`refresh`es before it reads:
+
+```fortran
+call w%create('run.h5', error, swmr=.true.)                   ! the writer
+call w%declare('/series', 0._R8P, [10_I8P, 0_I8P], error, max_dims=[10_I8P, HDF5_UNLIMITED])
+d = w%dataset('/series', error)
+do step = 1, steps
+   call w%append(d, row, error)
+   call w%flush(error)                                        ! readers see it now
+enddo
+
+call r%open('run.h5', error)                                  ! a reader, in another program
+do
+   call r%refresh(error)                                      ! what was flushed since
+   call r%read_allocatable('/series', series, error)
+enddo
+```
+
+- With `swmr=.true.` every object keeps its address from its first flush on: a later flush writes its new messages after the
+  end, then its first block again in place to lead to them, as the HDF5 library keeps an object in SWMR mode; the superblock
+  is of version 3, flagged as written with SWMR until `close`. h5py reads it as HDF5's SWMR reader
+  (`h5py.File(name, 'r', libver='latest', swmr=True)`, then `dataset.refresh()`).
+- `refresh` reads the superblock again and forgets what was read: paths read again lead to the state of the last flush. A
+  read that meets a state being written fails (a checksum that does not match, a block past the end it knew, about once in
+  a few thousand polls of a series flushed at every step): `refresh` and read again, as HDF5's SWMR reader retries its own
+  reads; a file damaged fails every time.
+- Nothing a flush left is written over but those first blocks, so a reader never reads a state that is not that of a flush.
+  A flush writes the index of the chunks and the headers again after the end: a series flushed at every step takes room
+  (68 kB a step for one series of rows of 10 integers); `compact` writes it again without what nothing uses.
+
+`scripts/check_swmr.sh` runs a writer that grows a series 400 steps, flushing at each, and three readers polling it 1,000
+times each, HDFor and h5py in SWMR mode with HDF5 1.14 and 2.0: every poll reads every row written so far, none a state it
+cannot read; each sees the series grow at nearly every step. In a file of one rank. The reader can also be another
+`hdf5_file` of the writing program, with gfortran, ifx and LFortran; a program built by nvfortran does not open a file it
+has open already, so its reader is another program.
+
 ## Errors
 
 Every method takes an optional argument, `error`, right after the arguments it needs:

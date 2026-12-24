@@ -542,8 +542,8 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pset_vol_f` | — | none | VOL connectors: HDFor is one implementation of the format, no plug-in layer (out of scope, #4 §7) |
 | `h5pget_vol_id_f` | — | none | VOL connectors: HDFor is one implementation of the format, no plug-in layer (out of scope, #4 §7) |
 | `h5pget_vol_cap_flags_f` | — | none | VOL connectors: HDFor is one implementation of the format, no plug-in layer (out of scope, #4 §7) |
-| `h5pget_file_locking_f` | — | none | HDFor takes no lock on a file (WSL and network file systems refuse them); one writer is the caller's rule, SWMR is 6.2 |
-| `h5pset_file_locking_f` | — | none | HDFor takes no lock on a file (WSL and network file systems refuse them); one writer is the caller's rule, SWMR is 6.2 |
+| `h5pget_file_locking_f` | — | none | HDFor takes no lock on a file (WSL and network file systems refuse them); one writer is the caller's rule; for readers while it is written, `create(..., swmr=.true.)` |
+| `h5pset_file_locking_f` | — | none | HDFor takes no lock on a file (WSL and network file systems refuse them); one writer is the caller's rule; for readers while it is written, `create(..., swmr=.true.)` |
 | `h5pget_no_selection_io_cause_f` | — | none | diagnostics and switches of the library's I/O paths: HDFor has one path per call |
 | `h5pset_file_space_strategy_f` | — | none | no space is used again in a file changed (a program killed leaves it whole): `compact` |
 | `h5pget_file_space_strategy_f` | — | none | no space is used again in a file changed (a program killed leaves it whole): `compact` |
