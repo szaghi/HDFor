@@ -64,14 +64,18 @@ The readers that have read what HDFor writes, and found the right values in it (
 
 | Reader | Version | How |
 |---|---|---|
-| h5py on the HDF5 library | 1.14.2, 2.0.0 | `scripts/judge_written.sh`, 13 files |
+| h5py on the HDF5 library | 1.14.2, 2.0.0 | `scripts/judge_written.sh`, 13 files, as gfortran, nvfortran, ifx and LFortran write them |
 | pyfive | 1.3.1 | the same |
 | `scripts/walk.py` | | every checksum of the same files, and the contract |
 | h5diff | 1.10.10, 1.14.6, 2.3.0 | 42 datasets against their twins, and a file of 40 fields of a flow solver |
 | h5dump | 1.10.10 | all the datasets of a file of 100,000 listed, attributes of 64 kB |
 | ParaView | 6.1.1 | a field through an XDMF |
 
-The files of the tests are the same, byte by byte, whether gfortran, nvfortran, ifx or LFortran compiled the program.
+The files of the tests are the same, byte by byte, whether gfortran, nvfortran or ifx compiled the program, all but one:
+`hdfor_written_compression.h5` holds values of `sin`, which the libraries of the compilers round differently (2026-12-24).
+The CI judges the files as each compiler writes them (`scripts/ci/matrix.sh`), since a compiler can make HDFor write a file
+wrong and read it back as it wrote it: built by nvfortran, version 1.0.0 put the entries of `REFERENCE_LIST` one byte
+further on (B22 in [the compiler bugs](https://github.com/szaghi/HDFor/issues/3)).
 
 ## Walking a file
 

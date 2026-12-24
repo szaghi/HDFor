@@ -12,6 +12,13 @@ fobis fetch
 fobis build --mode "tests-$TOOLCHAIN_FAMILY"
 bash scripts/run_tests.sh
 
+# the files the tests write, read by the HDF5 library (h5py) and pyfive, as each compiler writes them: built by nvfortran,
+# HDFor once wrote the REFERENCE_LIST of dimension scales one byte further on, and read it back as it wrote it
+# (szaghi/HDFor#3, B22). LFortran's are judged by judges.yml
+if [[ "$TOOLCHAIN_FAMILY" != lfortran ]]; then
+  bash scripts/judge_written.sh
+fi
+
 # one file written by all the ranks (src/mpi/): the MPI modes, where the image has an MPI; LFortran is left out of them
 # (szaghi/HDFor#4, D4)
 if [[ "$TOOLCHAIN_FAMILY" != lfortran ]] && command -v mpirun > /dev/null; then

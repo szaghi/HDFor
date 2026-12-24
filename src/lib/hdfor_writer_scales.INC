@@ -99,8 +99,8 @@
             q = 0_I8P
             do l = 1_I4P, self%entries_number
                if (self%entries(l)%scale /= scale) cycle
-               if (len(self%entries(l)%dataset) == 0) call le(bytes(16_I8P*q+1:16_I8P*q+8), self%entries(l)%address)
-               call le(bytes(16_I8P*q+9:16_I8P*q+12), self%entries(l)%dim)
+               if (len(self%entries(l)%dataset) == 0) call le_at(bytes, 16_I8P*q, 8_I8P, self%entries(l)%address)
+               call le_at(bytes, 16_I8P*q + 8_I8P, 4_I8P, self%entries(l)%dim)
                self%entries(l)%is_new = .false.
                q = q + 1_I8P
             enddo
@@ -188,14 +188,14 @@
          if (node%anchored%n > 0_I8P) then ! there before: the block its first block leads to
             if (node%anchor_version == 2_I4P) then
                wide = ishft(1_I8P, int(iand(int(node%anchored%b(6), I8P), 3_I8P)))
-               first = number(node%anchored%b(6+wide+5:6+wide+12)) - base
-               last = first + number(node%anchored%b(6+wide+13:6+wide+20)) - 4_I8P
+               first = number_at(node%anchored%b, 6_I8P + wide + 4_I8P, 8_I8P) - base
+               last = first + number_at(node%anchored%b, 6_I8P + wide + 12_I8P, 8_I8P) - 4_I8P
                from = first + 4_I8P ! OCHK
                framing = 2_I4P
                summed = .true.
             else
-               first = number(node%anchored%b(16+9:16+16)) - base
-               last = first + number(node%anchored%b(16+17:16+24))
+               first = number_at(node%anchored%b, 24_I8P, 8_I8P) - base
+               last = first + number_at(node%anchored%b, 32_I8P, 8_I8P)
                from = first
                framing = 1_I4P
                summed = .false.
@@ -204,14 +204,14 @@
             first = node%address - base
             wide = ishft(1_I8P, int(iand(int(w%b(first+6), I8P), 3_I8P))) ! OHDR, version, flags, the size of its messages
             from = first + 6_I8P + wide
-            last = from + number(w%b(first+7:first+6+wide))
+            last = from + number_at(w%b, first + 6_I8P, wide)
             framing = 2_I4P
             summed = .true.
          elseif (node%is_kept .and. node%is_changed .and. node%address >= base) then ! there before, moved (no first block to lead)
             first = node%address - base
             wide = ishft(1_I8P, int(iand(int(w%b(first+6), I8P), 3_I8P)))
             from = first + 6_I8P + wide
-            last = from + number(w%b(first+7:first+6+wide))
+            last = from + number_at(w%b, first + 6_I8P, wide)
             framing = 2_I4P
             summed = .true.
          else
@@ -230,10 +230,10 @@
             address = UNDEFINED_ADDRESS
             if (j > 0_I4P) address = self%nodes(j)%address
          endif
-         call le(w%b(data+16_I8P*q+1:data+16_I8P*q+8), address)
+         call le_at(w%b, data + 16_I8P*q, 8_I8P, address)
          q = q + 1_I8P
       enddo
-      if (summed) call le(w%b(last+1:last+4), lookup3(w%b(first+1:last), last - first))
+      if (summed) call le_at(w%b, last, 4_I8P, lookup3(w%b(first+1:last), last - first))
    enddo
    contains
       logical function is_first(e)
@@ -264,19 +264,19 @@
       do while (p + merge(4_I8P, 8_I8P, frame == 2_I4P) <= end_)
          if (frame == 2_I4P) then
             kind = iand(int(w%b(p+1), I8P), 255_I8P)
-            n = number(w%b(p+2:p+3))
+            n = number_at(w%b, p + 1_I8P, 2_I8P)
             body = p + 4_I8P
          else
-            kind = number(w%b(p+1:p+2))
-            n = number(w%b(p+3:p+4))
+            kind = number_at(w%b, p, 2_I8P)
+            n = number_at(w%b, p + 2_I8P, 2_I8P)
             body = p + 8_I8P
          endif
          if (kind == int(MESSAGE_ATTRIBUTE, I8P) .and. body + 9_I8P <= end_) then
             if (w%b(body+1) == 3_I1P) then ! version 3: name, datatype, dataspace, data
-               length = number(w%b(body+3:body+4))
+               length = number_at(w%b, body + 2_I8P, 2_I8P)
                if (length == len(NAME, kind=I8P) + 1_I8P .and. body + 9_I8P + length <= end_) then
                   if (all(w%b(body+10:body+9+len(NAME)) == text_bytes(NAME))) then
-                     at = body + 9_I8P + length + number(w%b(body+5:body+6)) + number(w%b(body+7:body+8))
+                     at = body + 9_I8P + length + number_at(w%b, body + 4_I8P, 2_I8P) + number_at(w%b, body + 6_I8P, 2_I8P)
                      return
                   endif
                endif
@@ -296,27 +296,34 @@
          b(p) = int(ichar(t(p:p)), I1P)
       enddo
       endfunction text_bytes
-
-      pure function number(b) result(v)
-      !< Return a number, little-endian.
-      integer(I1P), intent(in) :: b(:) !< Its bytes.
-      integer(I8P)             :: v    !< The number.
-      integer                  :: p    !< Counter.
-
-      v = 0_I8P
-      do p = size(b), 1, -1
-         v = ior(ishft(v, 8), iand(int(b(p), I8P), 255_I8P))
-      enddo
-      endfunction number
    endsubroutine patch_reference_lists
 
-   pure subroutine le(b, value)
-   !< Put a number in bytes, little-endian, as many as they are.
-   integer(I1P), intent(inout) :: b(:)  !< The bytes.
-   integer(I8P), intent(in)    :: value !< The number.
-   integer                     :: q     !< Counter.
+   pure function number_at(b, at, n) result(v)
+   !< Return the number of `n` bytes after the first `at` of a block, little-endian. Given the block and the place, not a section
+   !< of it: nvfortran 26.9 (-O2 and above) gives a procedure it inlines a section of an allocatable component one element
+   !< further on (szaghi/HDFor#3, B22).
+   integer(I1P), intent(in) :: b(:) !< The block.
+   integer(I8P), intent(in) :: at   !< Bytes before the number.
+   integer(I8P), intent(in) :: n    !< Its bytes.
+   integer(I8P)             :: v    !< The number.
+   integer(I8P)             :: q    !< Counter.
 
-   do q = 1, size(b)
-      b(q) = int(ibits(value, 8 * (q - 1), 8) - merge(256_I8P, 0_I8P, ibits(value, 8 * (q - 1), 8) > 127_I8P), I1P)
+   v = 0_I8P
+   do q = at + n, at + 1_I8P, -1_I8P
+      v = ior(ishft(v, 8), iand(int(b(q), I8P), 255_I8P))
    enddo
-   endsubroutine le
+   endfunction number_at
+
+   pure subroutine le_at(b, at, n, value)
+   !< Put a number in the `n` bytes after the first `at` of a block, little-endian (given the block and the place, as
+   !< `number_at`).
+   integer(I1P), intent(inout) :: b(:)  !< The block.
+   integer(I8P), intent(in)    :: at    !< Bytes before the number.
+   integer(I8P), intent(in)    :: n     !< Its bytes.
+   integer(I8P), intent(in)    :: value !< The number.
+   integer(I8P)                :: q     !< Counter.
+
+   do q = 1_I8P, n
+      b(at+q) = int(ibits(value, 8 * (q - 1), 8) - merge(256_I8P, 0_I8P, ibits(value, 8 * (q - 1), 8) > 127_I8P), I1P)
+   enddo
+   endsubroutine le_at
