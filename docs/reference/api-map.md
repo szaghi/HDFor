@@ -1,16 +1,16 @@
 # The map of the official API
 
 Every routine of the official HDF5 Fortran interface (`fortran/src`), its high-level part (`hl/fortran/src`) and the
-routines of the C library that VTKFortran binds, each with what HDFor gives for it: a call that exists **today**, the
-**step** of [szaghi/HDFor#4](https://github.com/szaghi/HDFor/issues/4) that brings it, or **none** and the reason.
+routines of the C library that VTKFortran binds, each with what HDFor gives for it: a call that exists **today**, or **none** and the reason (a row waited for the
+**step** of [szaghi/HDFor#4](https://github.com/szaghi/HDFor/issues/4) that brings it, until none was left).
 The routines are listed from the sources of HDF5 2.0.0 and of VTKFortran by `scripts/check_api_map.py`, which
 checks that each has exactly one row here:
 
 ```bash
-python3 scripts/check_api_map.py --hdf5 /path/to/hdf5 --vtkfortran /path/to/VTKFortran
+python3 scripts/check_api_map.py --hdf5 /path/to/hdf5 --vtkfortran /path/to/VTKFortran --strict
 ```
 
-642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **210** have a call today, **93** come with a step, **339** have none.
+642 routines: 514 of the Fortran interface, 53 of its high-level part, 75 bound by VTKFortran. **259** have a call today and **383** none, each with its reason: no row waits for a step (G6 of #4; `--strict` checks it).
 
 ## How HDFor's calls are shaped
 
@@ -120,8 +120,8 @@ Paths for whole datasets; a handle, `d = f%dataset(path)`, for parts, growth and
 | `h5dvlen_reclaim_f` | — | none | results are Fortran allocatables, freed by Fortran |
 | `h5dread_async_f` | `f%read(path, x)`, `f%read_allocatable(path, x)`; parts: `f%read(d, x, start=, ...)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5dwrite_async_f` | `f%write(path, x)`; parts: `f%write(d, x, start=, count=, stride=)` | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5dread_multi_f` | `f%write` of many datasets, gathered by the store | step 5.3 | many small datasets of a rank in one large write |
-| `h5dwrite_multi_f` | `f%write` of many datasets, gathered by the store | step 5.3 | many small datasets of a rank in one large write |
+| `h5dread_multi_f` | — | none | each dataset is read by its own call; in parallel, every rank reads its part (`mpi_store`) |
+| `h5dwrite_multi_f` | `f%write` of many datasets, gathered by `mpi_store(gather=)` | today | the writes of a rank that follow one another go out as one (5.3) |
 | `h5dread_chunk_f` | — | none | raw chunks: HDFor decodes them; a chunk read as stored bytes has no use outside HDF5 |
 | `h5dwrite_chunk_f` | — | none | a chunk the caller compressed cannot be checked; HDFor compresses (`compression=`) |
 
@@ -184,7 +184,7 @@ Every call returns its error in an optional `type(hdf5_error)` argument: a code,
 | `h5escreate_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); the non-blocking writes of a file are completed by `f%wait` (5.5) |
 | `h5esget_count_f` | — | none | event sets are the asynchronous VOL's (out of scope, #4 §7): `f%wait` returns one error (5.5) |
 | `h5esget_op_counter_f` | — | none | event sets are the asynchronous VOL's (out of scope, #4 §7): `f%wait` returns one error (5.5) |
-| `h5eswait_f` | `f%wait(error)` | step 5.5 | completes the non-blocking writes, returns their error |
+| `h5eswait_f` | `f%wait(error)` | today | completes the non-blocking writes of this rank, returns their error (5.5) |
 | `h5escancel_f` | — | none | event sets are the asynchronous VOL's (out of scope, #4 §7): `f%wait` returns one error (5.5) |
 | `h5esget_err_status_f` | — | none | event sets are the asynchronous VOL's (out of scope, #4 §7): `f%wait` returns one error (5.5) |
 | `h5esget_err_count_f` | — | none | event sets are the asynchronous VOL's (out of scope, #4 §7): `f%wait` returns one error (5.5) |
@@ -383,8 +383,8 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | Routine | HDFor | Status | Note |
 |---|---|---|---|
 | `h5pset_fapl_multi_f` | — | none | a file driver of the library: HDFor has one store per kind of I/O (`stream_store`, `mpi_store`) |
-| `h5pset_fill_value_f` | `fill=` of `declare` | step 4.5 | fill values for older readers |
-| `h5pget_fill_value_f` | `fill=` of `declare` | step 4.5 | fill values for older readers |
+| `h5pset_fill_value_f` | — | none | fill values asked are not written (#4: left for later); a dataset never written reads as zeros, one of the library as its fill value |
+| `h5pget_fill_value_f` | — | none | fill values asked are not written (#4: left for later); a dataset never written reads as zeros, one of the library as its fill value |
 | `h5pset_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `h5pget_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `h5pregister_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
@@ -402,7 +402,7 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pset_chunk_f` | `f%declare(path, mold, dims, chunk_dims=)` | today | the dimensions before one whole, that one divided, those after it of one element (HDFor's layout); by default HDFor chooses: about 1 MB, 64 kB for a dataset that grows |
 | `h5pget_chunk_f` | `f%chunk_dims(path, list)` | today | none for a dataset in one piece |
 | `h5pset_deflate_f` | `f%write(path, x, compression=level)` | today | shuffle, deflate and Fletcher-32 together |
-| `h5pget_version_f` | `layout=` of `create` | step 4.5 | the format's versions and sizes, chosen per file |
+| `h5pget_version_f` | `f%info('/', about)` | today | `about%superblock`: the version of the superblock |
 | `h5pset_userblock_f` | — | none | a user block before the superblock: no reader of HDFor's users writes one |
 | `h5pget_userblock_f` | — | none | a user block before the superblock: no reader of HDFor's users writes one |
 | `h5pset_selection_io_f` | — | none | diagnostics and switches of the library's I/O paths: HDFor has one path per call |
@@ -444,11 +444,11 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pequal_f` | — | none | a property list: HDFor has none; what one sets is a keyword of the call that uses it |
 | `h5pset_buffer_f` | — | none | a tuning knob of the library's caches and buffers: HDFor has no cache to size |
 | `h5pget_buffer_f` | — | none | a tuning knob of the library's caches and buffers: HDFor has no cache to size |
-| `h5pfill_value_defined_f` | `fill=` of `declare` | step 4.5 | fill values for older readers |
-| `h5pset_alloc_time_f` | `fill=` of `declare` | step 4.5 | fill values for older readers |
-| `h5pget_alloc_time_f` | `fill=` of `declare` | step 4.5 | fill values for older readers |
-| `h5pset_fill_time_f` | `fill=` of `declare` | step 4.5 | fill values for older readers |
-| `h5pget_fill_time_f` | `fill=` of `declare` | step 4.5 | fill values for older readers |
+| `h5pfill_value_defined_f` | — | none | fill values asked are not written (#4: left for later); a dataset never written reads as zeros, one of the library as its fill value |
+| `h5pset_alloc_time_f` | — | none | fill values asked are not written (#4: left for later); a dataset never written reads as zeros, one of the library as its fill value |
+| `h5pget_alloc_time_f` | — | none | fill values asked are not written (#4: left for later); a dataset never written reads as zeros, one of the library as its fill value |
+| `h5pset_fill_time_f` | — | none | fill values asked are not written (#4: left for later); a dataset never written reads as zeros, one of the library as its fill value |
+| `h5pget_fill_time_f` | — | none | fill values asked are not written (#4: left for later); a dataset never written reads as zeros, one of the library as its fill value |
 | `h5pset_meta_block_size_f` | — | none | a tuning knob of the library's caches and buffers: HDFor has no cache to size |
 | `h5pget_meta_block_size_f` | — | none | a tuning knob of the library's caches and buffers: HDFor has no cache to size |
 | `h5pset_sieve_buf_size_f` | — | none | a tuning knob of the library's caches and buffers: HDFor has no cache to size |
@@ -483,8 +483,8 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pset_shared_mesg_nindexes_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
 | `h5pset_shared_mesg_index_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
 | `h5pget_attr_creation_order_f` | — | none | attributes are listed by name; HDFor's writer keeps no order of creation of attributes (that of links is kept, `track_order`) |
-| `h5pget_libver_bounds_f` | `layout=` of `create` | step 4.5 | the format's versions and sizes, chosen per file |
-| `h5pset_libver_bounds_f` | `layout=` of `create` | step 4.5 | the format's versions and sizes, chosen per file |
+| `h5pget_libver_bounds_f` | — | none | HDFor writes the format of HDF5 1.8 (superblock 2; 3 with `swmr=.true.`): the versions are not chosen; every library from 1.8 reads it (virtual datasets from 1.10) |
+| `h5pset_libver_bounds_f` | — | none | HDFor writes the format of HDF5 1.8 (superblock 2; 3 with `swmr=.true.`): the versions are not chosen; every library from 1.8 reads it (virtual datasets from 1.10) |
 | `h5pset_link_creation_order_f` | `f%create(name, track_order=.true.)`; one group: `f%create_group(path, track_order=.true.)` | today | for every group of the file, or for one; the groups of a file changed keep theirs |
 | `h5pget_link_phase_change_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
 | `h5pget_obj_track_times_f` | — | none | HDFor writes no times: the same data give the same bytes |
@@ -525,8 +525,8 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pget_mpio_actual_io_mode_f` | — | none | diagnostics and switches of the library's I/O paths: HDFor has one path per call |
 | `h5pset_all_coll_metadata_ops_f` | `f%open(name, error, store=mpi_store(comm))` | today | rank 0 reads the metadata once, at `open`, and sends it to every rank; no switch |
 | `h5pget_all_coll_metadata_ops_f` | `f%open(name, error, store=mpi_store(comm))` | today | rank 0 reads the metadata once, at `open`, and sends it to every rank; no switch |
-| `h5pset_coll_metadata_write_f` | — | step 5.4 | metadata calls are collective by contract (D3); written by rank 0, or in parts (5.4) |
-| `h5pget_coll_metadata_write_f` | — | step 5.4 | metadata calls are collective by contract (D3); written by rank 0, or in parts (5.4) |
+| `h5pset_coll_metadata_write_f` | — | none | metadata calls are collective by contract (D3); written by rank 0, or in parts (5.4) |
+| `h5pget_coll_metadata_write_f` | — | none | metadata calls are collective by contract (D3); written by rank 0, or in parts (5.4) |
 | `h5pset_virtual_view_f` | — | none | the view of a virtual dataset whose sources are missing: HDFor reads what is there, the rest as the fill value |
 | `h5pget_virtual_view_f` | — | none | the view of a virtual dataset whose sources are missing: HDFor reads what is there, the rest as the fill value |
 | `h5pset_virtual_printf_gap_f` | — | none | sources named by printf patterns are not written nor read (Outside its scope) |
