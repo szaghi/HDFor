@@ -69,6 +69,8 @@ contains
    character(:), allocatable :: target   !< A link read.
    character(:), allocatable :: words(:) !< Texts read.
    integer(I4P)              :: t, i     !< Counters.
+   logical                   :: is_there, is_not !< Attributes there, and not.
+   character(16)             :: what     !< What an object is.
 
    field = reshape([(real(i, R8P) / 4._R8P, i=1, 30)], [6, 5])
    rows = reshape([(int(i, I8P) * 3_I8P - 7_I8P, i=1, 120)], [4, 30])
@@ -117,13 +119,15 @@ contains
       call check(.not.error%failed() .and. text == 'cells', 'a text attribute read back '//trim(error%message))
       call f%read_allocatable('/plain/field', i4, error, attribute='ids')
       call check(.not.error%failed() .and. all(i4 == [1_I4P, 2_I4P, 3_I4P]), 'an attribute read back '//trim(error%message))
-      call check(f%has('/plain/field', error, attribute='ids') .and. .not.f%has('/plain/field', error, attribute='no'), &
-                 'attributes there, and not')
+      is_there = f%has('/plain/field', error, attribute='ids') ! one call of the file per statement: each sets error
+      is_not = .not.f%has('/plain/field', error, attribute='no')
+      call check(is_there .and. is_not, 'attributes there, and not')
       call f%attribute_names('/plain/field', list, error)
       call check(.not.error%failed() .and. size(list) == 2, 'the names of the attributes '//trim(error%message))
       call f%dims('/plain/field', dims, error)
       call check(.not.error%failed() .and. all(dims == [6_I8P, 5_I8P]), 'the dimensions of a dataset '//trim(error%message))
-      call check(f%kind_of('/plain/i2', error) == 'I2P' .and. f%kind_of('/plain', error) == 'group', 'what objects are')
+      what = f%kind_of('/plain/i2', error)
+      call check(what == 'I2P' .and. f%kind_of('/plain') == 'group', 'what objects are')
       call f%names('/plain', list, error)
       call check(.not.error%failed() .and. size(list) == 6, 'the names of a group '//trim(error%message))
       call f%names('/ordered', list, error, order='creation')
