@@ -4,6 +4,47 @@ All notable changes to this project are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.0.0] — 2026-12-24
+### Added
+- Read szip, n-bit, scale-offset, LZF and zstd
+
+- Dimension scales, and files that netCDF-4 reads
+
+- Files in memory
+
+- Read data kept elsewhere: external links, other files, virtual datasets
+
+- Dimension scales list their datasets (REFERENCE_LIST)
+
+
+### Changed
+- **dataset**: Copy the names of other files by transfer again
+
+- **api**: Copy from another file by source=, messages of 1,024 characters ⚠ BREAKING CHANGE
+
+
+### Documentation
+- **testing**: The corpus, and what HDFor reads of it today
+
+- G4, what the ecosystem writes HDFor reads
+
+- The reference tells the API as it is, before the freeze
+
+- The decisions of the plan, in the docs
+
+- **decisions**: D25, which objects keep their address when a file changes
+
+
+### Fixed
+- Read the layout version 5 that HDF5 2.0 writes, and its compounds
+
+- **writer**: A file written by an object used before has nothing of the files before
+
+- A scale, or a dataset with scales, that changes keeps its address
+
+- **api**: What the API shows is what it means, before the freeze
+
+
 ## [0.9.0] — 2026-12-22
 ### Added
 - **mpi**: Hints and alignment for the file system
