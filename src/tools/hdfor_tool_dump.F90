@@ -5,11 +5,12 @@ program hdfor_tool_dump
 !< Usage: hdfor_tool_dump FILE OUTPUT [attributes]
 !<
 !< The bytes of each dataset go to OUTPUT, one dataset after the other, as they are in memory. A line of the standard output
-!< tells each: kind, dimensions (C order), path; or `refused`, the message, path. With `attributes` every attribute is read too,
+!< tells each: kind, dimensions (C order), path; or `refused`, the message, path. A dataset is told as `read` gives it: the
+!< numbers of an array element are its first dimensions (the last in C order), an enumeration is its integers. With `attributes` every attribute is read too,
 !< and those that HDFor refuses are told. A dataset above 1 GB is refused by this tool, not by HDFor: scripts/fuzz.py runs it on
 !< files that say anything.
 use hdfor_context, only : hdf5_context
-use hdfor_dataset, only : attribute_names, attribute_source, data_source, dataset_source, source_bytes, &
+use hdfor_dataset, only : attribute_names, attribute_source, data_source, dataset_source, flatten_source, source_bytes, &
                           source_values_I1P, source_values_I2P, source_values_I4P, &
                           source_values_I8P, source_values_R4P, source_values_R8P
 use hdfor_error, only : hdf5_error
@@ -84,6 +85,8 @@ contains
          if (with_attributes) call read_attributes(header, below)
          call dataset_source(context, header, source, failure)
          if (.not.failure%failed()) call assemble_source(context, filename, source, failure) ! virtual, other files
+         ! as `read` sees it: an array element's numbers as the first dimensions, an enumeration as its integers
+         if (.not.failure%failed()) call flatten_source(context, source, failure)
       endif
       if (.not.failure%failed()) call copy(source, failure)
       if (failure%failed()) then

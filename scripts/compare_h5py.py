@@ -105,11 +105,11 @@ def compare(path: Path, tool: Path, scratch: Path) -> tuple[int, Counter[str], l
                     continue
             if d is None:
                 problems.append(f"{path}: {name} is not in h5py's list")
-            elif d.shape != shape or _kind(d.dtype) != np.dtype(KINDS[kind]):
+            elif _shape(d) != shape or _kind(d.dtype) != np.dtype(KINDS[kind]):
                 problems.append(f"{path}: {name} is {kind} {shape}, for h5py {d.dtype} {d.shape}")
             else:
                 try:
-                    theirs_bytes = None if shape is None else np.asarray(d[()]).astype(KINDS[kind]).tobytes()
+                    theirs_bytes = None if shape is None else _bytes(_values(d), KINDS[kind])
                 except (OSError, RuntimeError, TypeError, ValueError):  # h5py does not read it (raw data elsewhere...)
                     refused["read, not compared (h5py does not read it)"] += 1
                     continue
@@ -122,9 +122,46 @@ def compare(path: Path, tool: Path, scratch: Path) -> tuple[int, Counter[str], l
     return equal, refused, problems
 
 
+def _values(d: h5py.Dataset) -> np.ndarray:
+    """Return the values of a dataset as h5py reads them; opaque data as they are in the file, through the file's own
+    datatype (h5py has no conversion for an opaque type of another tag)."""
+    dtype = _element(d.dtype)[0]
+    if d.dtype.kind == "V" and d.dtype.names is None and d.dtype.subdtype is None and dtype == np.dtype("i1"):
+        values = np.empty(d.shape, dtype=d.dtype)
+        d.id.read(h5py.h5s.ALL, h5py.h5s.ALL, values, mtype=d.id.get_type())
+        return values
+    return np.asarray(d[()])
+
+
+def _bytes(values: np.ndarray, kind: str) -> bytes:
+    """Return the bytes of h5py's values in HDFor's kind: opaque data as they are."""
+    if values.dtype.kind == "V" and values.dtype.names is None:
+        return values.tobytes()
+    return values.astype(kind).tobytes()
+
+
+def _element(dtype: np.dtype) -> tuple[np.dtype, tuple[int, ...]]:
+    """Return the number an element of h5py's dtype is made of, and the dimensions it makes: those of an array element,
+    arrays of arrays the outer first; the bytes of opaque data."""
+    dims: tuple[int, ...] = ()
+    while dtype.subdtype is not None:
+        dtype, more = dtype.subdtype
+        dims += more
+    if dtype.kind == "V" and dtype.names is None:
+        return np.dtype("i1"), (*dims, dtype.itemsize)
+    return dtype, dims
+
+
+def _shape(d: h5py.Dataset) -> tuple[int, ...] | None:
+    """Return the shape HDFor gives a dataset: that of h5py, then the dimensions the numbers of an element make (HDFor
+    reads them as more dimensions, the fastest ones); None for a dataset without a shape."""
+    return None if d.shape is None else d.shape + _element(d.dtype)[1]
+
+
 def _kind(dtype: np.dtype) -> np.dtype:
-    """Return the kind HDFor gives a dataset of h5py's dtype: little-endian; a boolean, h5py's enumeration of 1-byte
-    integers, as those integers."""
+    """Return the kind HDFor gives a dataset of h5py's dtype: the numbers of an element, little-endian; a boolean, h5py's
+    enumeration of 1-byte integers, as those integers; opaque data as bytes."""
+    dtype = _element(dtype)[0]
     return np.dtype("i1") if dtype.kind == "b" else dtype.newbyteorder("<")
 
 
