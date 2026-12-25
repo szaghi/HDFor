@@ -21,6 +21,11 @@ compute again. `chunks_*.h5` hold datasets in chunks, with each index and filter
 |---|---|
 | `changed_byte.h5` | one byte of the root group's header, so that its checksum fails |
 | `wrong_heap_id.h5` | the heap that holds the links declares offsets of 5 bytes, which do not fit its identifiers of 7 |
+| `unknown_message.h5` | three datasets whose headers hold a message of type 9, which no reader understands: without flags (read), with bit 3 (refused when the file is opened to be changed), with bit 7 (refused) |
+| `damaged_messages.h5` | a fill value longer than its message, new and old, and a layout of version 2 of dimensionality 0, as in the HDF5 library's own test files (CVE-2018-11206, `h5stat_err_old_*`); a sound layout of version 2 beside them |
+
+The last two are written by `scripts/make_files.py unknown_message` and `damaged_messages`, which change the bytes of a file
+h5py writes; the HDF5 library refuses what HDFor refuses in them.
 
 ## The judges
 

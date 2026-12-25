@@ -42,6 +42,10 @@ HDFor writes it, flagged while the file is open, for a file that readers follow 
 | `modification time` | IV.A.2 | read by `info` | no |
 | `shared message 1`, `shared message 2`, `shared message 3`, `shared message in an attribute` | IV.A.2 | refused, but for a datatype stored in an object of its own | no |
 
+A message of a type the specification does not define, or of type 9 (kept by the format for its tests), is skipped, unless
+its flags forbid it: with bit 7 the object is refused, with bit 3 it is refused in a file opened with `action='readwrite'`,
+as the HDF5 library refuses it (`HDF5_ERROR_UNSUPPORTED`, the type named).
+
 ## Groups and links
 
 | Structure | Section | Read | Written |
@@ -114,7 +118,9 @@ A written attribute lives in the header of its object: 64 kB at most, its name a
 | `layout 5 virtual`, `layout 5 compact`, `layout 5 contiguous`, `layout 6` | IV.A.2.i | refused | no |
 | `fill value 1`, `fill value 2`, `fill value 3`, `fill value old` | IV.A.2.e, IV.A.2.f | yes | version 3, none defined |
 
-A dataset whose storage was never allocated reads as its fill value, or as zeros.
+A dataset whose storage was never allocated reads as its fill value, or as zeros. A fill value longer than its message, or
+a layout of version 1 or 2 of dimensionality 0 or above 33, is a damaged file: the dataset is refused, as the HDF5 library
+refuses it, even where its data are all written.
 
 ## Filters
 

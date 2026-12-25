@@ -48,6 +48,7 @@ integer(I4P), parameter :: IN_MEMORY  = 0_I4P !< The data came with the metadata
 integer(I4P), parameter :: CONTIGUOUS = 1_I4P !< The data are one piece of the file.
 integer(I4P), parameter :: CHUNKED    = 2_I4P !< The data are in chunks.
 integer(I4P), parameter :: VIRTUAL    = 3_I4P !< The data are those of other datasets, mapped (made in memory by hdfor_file).
+integer(I4P), parameter :: RANK_LAYOUT_MAX = 33_I4P !< Most dimensions of a layout of version 1 or 2: 32 and the element.
 integer(I8P), parameter :: ATTRIBUTE_RECORD = 17_I8P !< Bytes of a record of the B-tree of the attributes.
 
 type :: data_source
@@ -101,7 +102,7 @@ contains
       call read_external(context, c, source, error)
       if (error%failed()) return
    endif
-   call read_fill(header, source)
+   call read_fill(header, source, error)
    call read_layout(context, header, source, error)
    endsubroutine dataset_source
 
@@ -238,10 +239,13 @@ contains
    call decode_element(there, element, error)
    endsubroutine shared_type
 
-   subroutine read_fill(header, source)
-   !< Read the value of the elements never written.
+   subroutine read_fill(header, source, error)
+   !< Read the value of the elements never written. A value longer than its message is a damaged file, refused even where
+   !< the data are all written (as the HDF5 library does: CVE-2018-11206); a value of another size than an element is left
+   !< out.
    type(object_header), intent(in), target :: header  !< Header of the dataset.
    type(data_source),   intent(inout)      :: source  !< Its data.
+   type(hdf5_error),    intent(inout)      :: error   !< The error.
    type(byte_cursor)                       :: c       !< Reader of the message.
    integer(I8P)                            :: version !< Its version.
    integer(I8P)                            :: flags   !< Its flags.
@@ -269,7 +273,11 @@ contains
       call header%cursor(i, c)
       n = c%get(4)
    endif
-   if (n /= source%element%n .or. n > c%left()) return
+   if (c%short .or. n < 0_I8P .or. n > c%left()) then
+      call error%set(HDF5_ERROR_FORMAT, 'damaged file: the fill value of a dataset', c%address)
+      return
+   endif
+   if (n /= source%element%n) return
    source%fill = c%b(c%at+1:c%at+n)
    endsubroutine read_fill
 
@@ -294,6 +302,11 @@ contains
    case(1_I8P, 2_I8P)
       rank = c%get(1)
       kind = c%get(1)
+      if (rank < 1_I8P .or. rank > int(RANK_LAYOUT_MAX, I8P)) then ! the rank and the element, at most 32 + 1 (as the library)
+         call error%set(HDF5_ERROR_FORMAT, 'damaged file: the layout of a dataset, of dimensionality '//text_of(rank), &
+                        c%address)
+         return
+      endif
       call c%skip(5_I8P)
       if (kind /= IN_MEMORY) source%address = c%get_address(context%osize)
       if (kind == CHUNKED) then

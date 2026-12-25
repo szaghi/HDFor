@@ -992,6 +992,7 @@ contains
    else
       allocate(stream_store :: self%context%store)
    endif
+   self%context%is_for_change = is_changing
    if (is_changing) then
       call self%context%store%change(filename, failure)
    else
@@ -2207,6 +2208,7 @@ contains
    call self%context%forget
    self%serial = 0_I8P
    self%is_changing = .false.
+   self%context%is_for_change = .false.
    self%is_imaged = .false.
    if (allocated(self%context%store)) then
       call self%context%store%close(ignored)

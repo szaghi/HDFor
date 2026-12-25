@@ -22,6 +22,8 @@ do i = 1, size(NAMES)
    call test_random_damage(FILES//NAMES(i)//'.h5')
 enddo
 call test_refusals
+call test_unknown_messages
+call test_damaged_messages
 if (failures > 0) error stop 'hdfor_test_groups: failed'
 print '(A,I0,A)', 'hdfor_test_groups: ok (', checks, ' checks)'
 contains
@@ -274,4 +276,67 @@ contains
    call f%close(error)
    call check(.not.error%failed(), 'a file closed twice')
    endsubroutine test_refusals
+
+   subroutine test_unknown_messages()
+   !< A message of a type no reader understands (bad/unknown_message.h5): skipped unless its flags say otherwise: bit 7, no
+   !< reader opens the object; bit 3, no reader that changes the file opens it. As the HDF5 library does.
+   character(*), parameter   :: COPY = 'hdfor_test_groups_unknown.tmp' !< A copy, opened to be changed.
+   type(hdf5_file)           :: f       !< The file.
+   type(hdf5_error)          :: error   !< The error.
+   integer(I4P), allocatable :: x(:)    !< Values.
+   integer(I1P), allocatable :: bytes(:) !< The file.
+   integer(I4P)              :: unit    !< Logical unit.
+   integer(I8P)              :: n       !< Its bytes.
+
+   call f%open(FILES//'bad/unknown_message.h5', error)
+   call check(.not.error%failed(), 'unknown messages: the file opens')
+   call f%read_allocatable('/ignored', x, error)
+   call check(.not.error%failed() .and. all(x == [0, 1, 2, 3, 4, 5]), 'unknown messages: one without flags is skipped')
+   call f%read_allocatable('/for_change', x, error)
+   call check(.not.error%failed() .and. all(x == [0, 1, 2, 3, 4, 5]), 'unknown messages: bit 3, the file opened to read')
+   call f%read_allocatable('/always', x, error)
+   call check(error%code == HDF5_ERROR_UNSUPPORTED, 'unknown messages: bit 7 refuses the object')
+   call check(index(error%message, 'message of type 9') > 0, 'unknown messages: the refusal names the type, '// &
+              trim(error%message))
+   call f%close(error)
+
+   open(newunit=unit, file=FILES//'bad/unknown_message.h5', access='stream', form='unformatted', action='read')
+   inquire(unit=unit, size=n)
+   allocate(bytes(n))
+   read(unit) bytes
+   close(unit)
+   open(newunit=unit, file=COPY, access='stream', form='unformatted', action='write', status='replace')
+   write(unit) bytes
+   close(unit)
+   call f%open(COPY, error, action='readwrite')
+   call check(.not.error%failed(), 'unknown messages: the copy opens to be changed')
+   call f%read_allocatable('/ignored', x, error)
+   call check(.not.error%failed() .and. all(x == [0, 1, 2, 3, 4, 5]), 'unknown messages: changing, one without flags')
+   call f%read_allocatable('/for_change', x, error)
+   call check(error%code == HDF5_ERROR_UNSUPPORTED, 'unknown messages: bit 3 refuses the object of a file being changed')
+   call f%close(error)
+   open(newunit=unit, file=COPY, status='old')
+   close(unit, status='delete')
+   endsubroutine test_unknown_messages
+
+   subroutine test_damaged_messages()
+   !< Messages damaged as in the HDF5 library's own test files (bad/damaged_messages.h5): a fill value longer than its message,
+   !< new and old, and a layout of version 2 of dimensionality 0 are refused, as the library refuses them, even where the
+   !< data are all written; a sound layout of version 2 reads.
+   type(hdf5_file)           :: f     !< The file.
+   type(hdf5_error)          :: error !< The error.
+   integer(I4P), allocatable :: x(:)  !< Values.
+
+   call f%open(FILES//'bad/damaged_messages.h5', error)
+   call check(.not.error%failed(), 'damaged messages: the file opens')
+   call f%read_allocatable('/layout_v2', x, error)
+   call check(.not.error%failed() .and. all(x == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]), 'damaged messages: a layout of version 2')
+   call f%read_allocatable('/fill_cut', x, error)
+   call check(error%code == HDF5_ERROR_FORMAT, 'damaged messages: a fill value longer than its message')
+   call f%read_allocatable('/fill_old_cut', x, error)
+   call check(error%code == HDF5_ERROR_FORMAT, 'damaged messages: an old fill value longer than its message')
+   call f%read_allocatable('/layout_v2_rank0', x, error)
+   call check(error%code == HDF5_ERROR_FORMAT, 'damaged messages: a layout of version 2 of dimensionality 0')
+   call f%close(error)
+   endsubroutine test_damaged_messages
 endprogram hdfor_test_groups

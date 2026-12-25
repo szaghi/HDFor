@@ -6,7 +6,7 @@ module hdfor_header
 !< version of the format; what a message says is for who asks for it.
 use hdfor_bytes, only : byte_cursor, byte_writer
 use hdfor_context, only : hdf5_context
-use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_FORMAT
+use hdfor_error, only : hdf5_error, text_of, HDF5_ERROR_FORMAT, HDF5_ERROR_UNSUPPORTED
 use penf, only : I1P, I4P, I8P
 implicit none
 private
@@ -24,12 +24,14 @@ integer(I4P), parameter :: MESSAGE_FILL           = 5_I4P  !< The fill value.
 integer(I4P), parameter :: MESSAGE_LINK           = 6_I4P  !< A link of a group.
 integer(I4P), parameter :: MESSAGE_EXTERNAL       = 7_I4P  !< Data in other files.
 integer(I4P), parameter :: MESSAGE_LAYOUT         = 8_I4P  !< Where the data are.
+integer(I4P), parameter :: MESSAGE_BOGUS          = 9_I4P  !< Kept by the format for its tests: no reader understands it.
 integer(I4P), parameter :: MESSAGE_GROUP_INFO     = 10_I4P !< Constants of a group.
 integer(I4P), parameter :: MESSAGE_FILTERS        = 11_I4P !< The filters of the chunks.
 integer(I4P), parameter :: MESSAGE_ATTRIBUTE      = 12_I4P !< An attribute.
 integer(I4P), parameter :: MESSAGE_CONTINUATION   = 16_I4P !< Another block of the header.
 integer(I4P), parameter :: MESSAGE_SYMBOL_TABLE   = 17_I4P !< The B-tree and the heap of an old group.
 integer(I4P), parameter :: MESSAGE_ATTRIBUTE_INFO = 21_I4P !< Where the attributes of an object are.
+integer(I4P), parameter :: MESSAGE_LAST           = 24_I4P !< The last type of the specification (metadata cache image).
 integer(I4P), parameter :: BLOCKS_MAX = 65536_I4P          !< Most blocks of a header: a loop of blocks ends.
 
 type :: header_message
@@ -130,7 +132,30 @@ contains
    else
       call read_header_1(context, address, header, error)
    endif
+   if (.not.error%failed()) call refuse_unknown(context, header, error)
    endsubroutine read_header
+
+   subroutine refuse_unknown(context, header, error)
+   !< Refuse an object whose header holds a message of a type no reader understands (type 9, which the format keeps for its
+   !< tests, or a type past those of the specification), when the message's flags say so: bit 7, no reader opens the object;
+   !< bit 3, no reader that may change the file. Without those bits the message is skipped (Object Header Messages, Header
+   !< Message Flags).
+   type(hdf5_context),  intent(in)    :: context !< The file.
+   type(object_header), intent(in)    :: header  !< The header.
+   type(hdf5_error),    intent(inout) :: error   !< The error.
+   integer(I4P)                       :: i       !< Counter.
+
+   do i = 1_I4P, header%messages_number
+      associate(message => header%messages(i))
+         if (message%kind /= MESSAGE_BOGUS .and. message%kind <= MESSAGE_LAST) cycle
+         if (btest(message%flags, 7) .or. (btest(message%flags, 3) .and. context%is_for_change)) then
+            call error%set(HDF5_ERROR_UNSUPPORTED, 'an object with a message of type '//text_of(int(message%kind, I8P))// &
+                           ' that a reader must understand to open it', message%address)
+            return
+         endif
+      endassociate
+   enddo
+   endsubroutine refuse_unknown
 
    subroutine next_block(context, header, last, blocks, where, n, error)
    !< Find the continuation message after the message `last`: the next block of a header.

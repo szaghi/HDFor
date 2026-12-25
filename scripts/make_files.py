@@ -750,6 +750,72 @@ def layout5_file() -> None:
     print(f"{path.name}: HDF5 {h5py.version.hdf5_version}, {path.stat().st_size} bytes")
 
 
+def unknown_message_file() -> None:
+    """Write bad/unknown_message.h5: three datasets of six integers (0 to 5) in headers of version 1, whose padding (a NIL
+    message) is turned into a message of type 9, which the format reserves for tests and no reader understands. Its flags:
+    none on /ignored (a reader skips it), bit 3 on /for_change (a reader that changes the file must not open the object),
+    bit 7 on /always (no reader may open the object). The HDF5 library refuses /always."""
+    path = FILES / "bad" / "unknown_message.h5"
+    names = {"ignored": 0x00, "for_change": 0x08, "always": 0x80}
+    with h5py.File(path, "w", libver=("earliest", "v108")) as f:
+        for name in names:
+            f[name] = np.arange(6, dtype="<i4")
+    with h5py.File(path, "r") as f:
+        headers = {name: h5py.h5g.get_objinfo(f.id, name.encode()).objno[0] for name in names}
+    data = bytearray(path.read_bytes())
+    for name, flags in names.items():
+        at = headers[name]
+        count, size = struct.unpack_from("<HxxI", data, at + 2)[0], struct.unpack_from("<I", data, at + 8)[0]
+        where, end = at + 16, at + 16 + size
+        while where + 8 <= end:
+            kind, n = struct.unpack_from("<HH", data, where)
+            if kind == 0:  # the padding: now an unknown message of the same size
+                struct.pack_into("<HHB", data, where, 9, n, flags)
+                break
+            where += 8 + n
+        else:
+            raise SystemExit(f"{path.name}: no NIL message in the header of /{name} ({count} messages)")
+    path.write_bytes(bytes(data))
+    print(f"{path.name}: {len(data)} bytes")
+
+
+def damaged_messages_file() -> None:
+    """Write bad/damaged_messages.h5: four datasets of ten integers (0 to 9) in headers of version 1, each with one message
+    damaged as the HDF5 library's own test files have them (CVE-2018-11206, h5stat_err_old_*):
+    /fill_cut, its fill value longer than its message; /fill_old_cut, the same in the old fill value message, the new one
+    turned into padding; /layout_v2, its layout written again in version 2 (dimensionality 2: the rank and the element), a
+    sound control; /layout_v2_rank0, the same with dimensionality 0. The HDF5 library refuses all but /layout_v2."""
+    path = FILES / "bad" / "damaged_messages.h5"
+    names = ("fill_cut", "fill_old_cut", "layout_v2", "layout_v2_rank0")
+    with h5py.File(path, "w", libver=("earliest", "v108")) as f:
+        for name in names:
+            f.create_dataset(name, data=np.arange(10, dtype="<i4"), fillvalue=-1)
+    with h5py.File(path, "r") as f:
+        headers = {name: h5py.h5g.get_objinfo(f.id, name.encode()).objno[0] for name in names}
+    data = bytearray(path.read_bytes())
+    for name in names:
+        at = headers[name]
+        size = struct.unpack_from("<I", data, at + 8)[0]
+        where, end, found = at + 16, at + 16 + size, {}
+        while where + 8 <= end:
+            kind, n = struct.unpack_from("<HH", data, where)
+            found.setdefault(kind, (where + 8, n))
+            where += 8 + n
+        (fill, _), (old, _), (layout, n) = found[5], found[4], found[8]
+        if name == "fill_cut":  # version 2: version, time of space, time of fill, defined, size, value
+            struct.pack_into("<I", data, fill + 4, 0x00F42400)
+        elif name == "fill_old_cut":
+            struct.pack_into("<H", data, fill - 8, 0)  # the new message is padding now
+            struct.pack_into("<I", data, old, 0x00F42400)
+        else:
+            address = struct.unpack_from("<Q", data, layout + 2)[0]  # version 3 contiguous: version, class, address, size
+            rank = 2 if name == "layout_v2" else 0
+            body = struct.pack("<BBB5xQII", 2, rank, 1, address, 10, 4)
+            data[layout : layout + n] = body + bytes(n - len(body))
+    path.write_bytes(bytes(data))
+    print(f"{path.name}: {len(data)} bytes")
+
+
 def main() -> None:
     """Write every reference file."""
     documentation_file()
@@ -794,5 +860,9 @@ if __name__ == "__main__":
         scales_file()
     elif sys.argv[1:] == ["virtual"]:
         virtual_file()
+    elif sys.argv[1:] == ["unknown_message"]:
+        unknown_message_file()
+    elif sys.argv[1:] == ["damaged_messages"]:
+        damaged_messages_file()
     else:
         main()

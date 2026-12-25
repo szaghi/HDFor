@@ -53,6 +53,8 @@ type :: hdf5_context
    logical                            :: is_live = .false. !< Another program writes it (`refresh` was called): past the end
                                                            !< known, its size is asked again.
    integer(I4P)                       :: lsize = 8_I4P !< Bytes of a length.
+   logical                            :: is_for_change = .false. !< Opened to be changed: a message no reader understands,
+                                                               !< flagged so (bit 3), refuses its object.
    type(metadata_block), allocatable  :: blocks(:)     !< The blocks in memory.
    integer(I8P)                       :: held = 0_I8P  !< Bytes of the shared ones.
    integer(I4P)                       :: first_pinned = 0_I4P !< Where the last block was pinned.
