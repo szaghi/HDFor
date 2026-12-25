@@ -6,7 +6,11 @@ Usage: build/judges/h5py-3.16/bin/python scripts/compare_h5py.py [--tool PROGRAM
 PATH is a file or a directory, searched for *.h5 (and the *.nc, *.vtkhdf and *.jld2 of the corpus, which are HDF5 files). PROGRAM is hdfor_tool_dump, built by `fobis build --mode tools-gnu`
 (or tools-nvf, tools-intel) into exe-tools/. A dataset that HDFor refuses is counted apart, with the reason; the equal
 ones and the refused ones must add up to h5py's. A dataset of a kind the tool does not write out (text, compound,
-complex...) is read by HDFor and counted as read, not compared. Exit status 1 if one differs, is missing, or a file cannot be read.
+complex...) is read by HDFor and counted as read, not compared. Datasets are matched by object, not by path: links that
+make a loop give one dataset several paths, and HDFor and h5py break loops at different places. A file that HDFor refuses
+whole is counted with those h5py does not open if h5py does not open or list it either, and with the refused datasets if
+HDFor names a feature outside its contract. Exit status 1 if a dataset differs or is missing, or if HDFor finds damage in a
+file where h5py reads datasets.
 """
 
 from __future__ import annotations
@@ -55,6 +59,18 @@ def datasets(group: h5py.Group, path: str = "", above: frozenset[int] = frozense
     return out
 
 
+def _dataset(f: h5py.File, name: str) -> h5py.Dataset | None:
+    """Return the dataset h5py finds at a path, or None: not through an external link, whose object is compared with its
+    own file (as datasets() leaves it out)."""
+    try:
+        if isinstance(f.get(name, getlink=True), h5py.ExternalLink):
+            return None
+        found = f.get(name)
+    except (KeyError, RuntimeError, OSError, ValueError):
+        return None
+    return found if isinstance(found, h5py.Dataset) else None
+
+
 UNOPENED = "(a file h5py does not open or list)"  # the key of such files among the reasons, taken out before printing
 
 
@@ -66,8 +82,19 @@ def compare(path: Path, tool: Path, scratch: Path) -> tuple[int, Counter[str], l
         run = subprocess.run(command, capture_output=True, encoding="latin-1", timeout=SECONDS, check=False)
     except subprocess.TimeoutExpired:
         return 0, Counter(), [f"{path}: above {SECONDS} s"]
-    if run.returncode != 0:
-        return 0, Counter(), [f"{path}: {run.stdout.strip()[-200:]} {run.stderr.strip()[-200:]}"]
+    if run.returncode != 0:  # HDFor refuses the file whole: a problem only if h5py finds datasets in it
+        raw.unlink(missing_ok=True)
+        message = run.stdout.strip().splitlines()[-1][-200:] if run.stdout.strip() else run.stderr.strip()[-200:]
+        try:
+            with h5py.File(path, "r") as f:
+                theirs = datasets(f)
+        except (OSError, RuntimeError, KeyError, TypeError, ValueError):
+            return 0, Counter({UNOPENED: 1}), []
+        if not theirs:
+            return 0, Counter({f"a file without datasets for h5py: {message}": 1}), []
+        if not message.startswith("damaged"):  # a feature outside the contract, refused by name: its datasets are refused
+            return 0, Counter({f"the file: {message}": len(theirs)}), []
+        return 0, Counter(), [f"{path}: refused whole as damaged ({len(theirs)} datasets for h5py): {message}"]
     equal, refused, problems = 0, Counter(), []
     try:
         f = h5py.File(path, "r")
@@ -80,16 +107,21 @@ def compare(path: Path, tool: Path, scratch: Path) -> tuple[int, Counter[str], l
         except (OSError, RuntimeError, KeyError, TypeError, ValueError):  # h5py cannot list it (an unknown link type...)
             raw.unlink(missing_ok=True)
             return 0, Counter({UNOPENED: 1}), []
-        ours = set()
+        ours: set[int] = set()  # the objects HDFor told, by identity: loops of links give one object several paths
         for line in run.stdout.splitlines():
             kind, dims, name = line.split("\t")
+            if name not in theirs:  # a path h5py's walk did not take (a loop broken elsewhere): h5py follows it too
+                found = _dataset(f, name)
+                if found is not None:
+                    theirs[name] = found
             if kind == "refused":
                 if name in theirs:
                     reason = dims if not dims.startswith("kind ") else f"read, not compared ({dims})"
                     refused[reason] += 1
-                    ours.add(name)
+                    ours.add(hash(theirs[name].id))
                 continue
-            ours.add(name)
+            if name in theirs:
+                ours.add(hash(theirs[name].id))
             shape = None if dims == "null" else tuple(int(d) for d in dims.split())
             n = 0 if shape is None else int(np.prod(shape, dtype=int)) * np.dtype(KINDS[kind]).itemsize
             a = data.read(n)
@@ -117,7 +149,7 @@ def compare(path: Path, tool: Path, scratch: Path) -> tuple[int, Counter[str], l
                     problems.append(f"{path}: {name} differs")
                 else:
                     equal += 1
-        problems += [f"{path}: {name} is missing" for name in theirs if name not in ours]
+        problems += [f"{path}: {name} is missing" for name, d in theirs.items() if hash(d.id) not in ours]
     raw.unlink()
     return equal, refused, problems
 
