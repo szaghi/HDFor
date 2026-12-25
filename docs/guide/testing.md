@@ -109,13 +109,19 @@ The source tree of the HDF5 library (`hdf5-develop`) has 1,176 files, 1,049 of w
 unsigned or references, which it reads now. This comparison found that datasets able to grow up to a limit were read wrongly:
 that is what `chunks_limits.h5` is for.
 
-Run again on the branch `main` (2026-12-25), the script ends on links that form a loop and counts apart the files that h5py
-does not open or list: of 1,178 files, 44 so; 1,982 datasets equal, 1,224 read but not compared (kinds the dump does not
-write out), 147 refused by name (plugins, files not found, damaged on purpose). It reports 418 problems, not yet sorted:
-94 datasets of an array datatype, which HDFor reads as more dimensions and the script compares with h5py's shape (the
-reference file `arrays.h5` shows the same three); 124 paths through links that form a loop, which HDFor follows and the
-script does not enter; 107 files the dump refuses whole (damaged on purpose, the family and multi drivers, a cache image);
-and 93 datasets whose values differ, which are to be looked at one by one.
+Run again on the branch `main` (2026-12-25), on 1,178 files: 2,289 datasets equal, 1,172 read but not compared (kinds the
+dump does not write out: compounds, unsigned integers, text, references), 153 refused by name (plugins, files not found,
+selections of virtual datasets without limit, an image of the metadata cache, damage on purpose), and no problem; 149 files
+h5py does not open or list, and HDFor refuses 105 of them too. A first run of the same day reported 418 problems, sorted out
+so:
+
+| Problems | What they were | Now |
+|---|---|---|
+| 94 shapes, 93 values | the dump tool wrote an array element as one number but moved on by its whole size, so every dataset after it was compared at the wrong place | the tool reads as `read` does, the script compares an element's numbers as more dimensions, opaque data as bytes |
+| 124 paths | links that form a loop: HDFor and the script broke them at different places, the same datasets by other names | matched by object |
+| 107 files | refused whole by HDFor: 105 that h5py does not open either, 2 with an image of the metadata cache | counted with those h5py does not open, or refused by name |
+| 12 datasets | read by HDFor where the format says to refuse them: a message no reader may ignore (`tbogus.h5`), a fill value longer than its message (CVE-2018-11206, CVE-2018-14460), a layout of dimensionality 0 | refused, as the library refuses them (`bad/unknown_message.h5`, `bad/damaged_messages.h5`) |
+
 
 ## The corpus
 
