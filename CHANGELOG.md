@@ -4,6 +4,29 @@ All notable changes to this project are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+### Added
+- Walk a file, and what is known of an object
+
+- Write n-bit and scale-offset
+
+- Write data kept elsewhere: raw in another file, virtual datasets
+
+- Delete, move, compact
+
+- Single writer, many readers
+
+
+### Documentation
+- **api-map**: No row of the official API waits for a step
+
+
+### Fixed
+- **writer**: An object with attributes lists them for the library
+
+- **writer**: Dimension scales right when nvfortran builds HDFor
+
+
 ## [1.0.0] — 2026-12-24
 ### Added
 - Read szip, n-bit, scale-offset, LZF and zstd

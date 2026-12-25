@@ -14,7 +14,7 @@ or let HDFor allocate the variable:
 
 <<< @/examples/output/t02.txt{text}
 
-The kind is not negotiable: a variable in single precision is an error here, not a conversion. With a variable that already has its shape,
+Narrowing is never silent: a variable in single precision is an error here, unless the read asks for it with `convert=.true.`; a wider kind is fine. With a variable that already has its shape,
 `read` takes the place of `read_allocatable`, and the shape must be that of the dataset.
 
 The whole program: `docs/examples/src/t02_read_back.F90`.

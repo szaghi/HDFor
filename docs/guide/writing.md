@@ -342,6 +342,13 @@ dataset is read: it gets a new header when it changes, and those references keep
 A group with an external link, a shared attribute, an attribute larger than 64 kB and a file with a
 user block are not changed.
 
+A dataset there before grows through its handle, as one written by HDFor: `d = f%dataset(path)`, then `f%append(d, x)` or
+`f%extend(d, dims)`, if it is in chunks with room along its last dimension in its `max_dims`, of a kind HDFor writes, and its
+chunks laid out as HDFor lays them out (the dimensions before one whole, those after it of one element: a time series
+written by HDFor is) and filtered as HDFor filters them, or not at all. Its last chunk, if filled in part, is read and filled
+on; the index of its chunks is written again, as HDFor writes it (layout 3, a version 1 B-tree). Unsigned integers (as
+VTKHDF's `Types`) grow too: what is appended is written as they are written (`unsigned=.true.`).
+
 ### Deleting, moving, compacting
 
 ```fortran
@@ -370,14 +377,6 @@ larger than 1.2 times the same content written once:
 | compacted | 12,434 |
 | the same content written once | 12,434 |
 
-
-A dataset there before grows through its handle, as one written by HDFor: `d = f%dataset(path)`, then `f%append(d, x)` or
-`f%extend(d, dims)`, if it is in chunks with room along its last dimension in its `max_dims`, of a kind HDFor writes, and its
-chunks laid out as HDFor lays them out (the dimensions before one whole, those after it of one element: a time series
-written by HDFor is) and filtered as HDFor filters them, or not at all. Its last chunk, if filled in part, is read and filled
-on; the index of its chunks is written again, as HDFor writes it (layout 3, a version 1 B-tree). Unsigned integers (as
-VTKHDF's `Types`) grow too: what is appended is written as they are written (`unsigned=.true.`).
-
 ## Files in memory
 
 A file can be built in memory, without touching the disk, and its bytes taken when it is closed: to send it over MPI or a
@@ -404,9 +403,9 @@ for byte, as the file written to disk from the same calls (`hdfor_test_memory`).
 
 ## For older readers
 
-HDFor writes the structures of the format that HDF5 1.8 brought (2008): superblock 2 (3 for a file of several ranks), object
+HDFor writes the structures of the format that HDF5 1.8 brought (2008): superblock 2 (3 for a file written with `swmr=.true.`), object
 headers of version 2, links and their fractal heaps, attributes of version 3. Every version of the library from 1.8 on reads
-them, and so the tools built on it (but virtual datasets, from 1.10 on): `scripts/check_old_readers.sh` dumps, data and all, every file of the tests that write
+them, and so the tools built on it (but virtual datasets and files written with `swmr=.true.`, from 1.10 on): `scripts/check_old_readers.sh` dumps, data and all, every file of the tests that write
 with the h5dump of HDF5 1.8.20 (from conda-forge), as the plan's gate for older readers asks:
 
 ```bash
@@ -418,7 +417,7 @@ The readers before 1.8 need superblock 0 and groups in symbol tables: HDFor read
 
 ## What is in the file
 
-The data go to the file as they come, each dataset one piece, aligned to 8 bytes, little-endian. The metadata (names, kinds,
+The data go to the file as they come, a dataset neither chunked nor kept elsewhere one piece, aligned to 8 bytes, little-endian. The metadata (names, kinds,
 shapes) stay in memory, some 150 bytes for each dataset, and are written by `close`, or `flush`, after the data, with a checksum in every block but the
 index of a [compressed](./compression) dataset. The
 superblock, without which a file is not HDF5, comes last.

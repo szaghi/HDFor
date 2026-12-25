@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Walk an HDF5 file with Python alone and list the structures it is made of.
 
-Usage: python3 scripts/walk.py [--contract PAGE] [--blocks] FILE...
+Usage: python3 scripts/walk.py [--contract PAGE [--written]] [--blocks] FILE...
 
 It follows the file from its superblock to every object header, message, B-tree node, heap block and chunk index, as the
 HDF5 File Format Specification 3.0 describes them, with no HDF5 library: what it says of a file is independent of the
@@ -9,13 +9,16 @@ library and of HDFor. Each structure is counted under a key, such as `superblock
 checksum is verified.
 
 With --contract, each key met must be in the first column of a table of PAGE (docs/guide/contract.md), in backticks:
-the file holds nothing HDFor has not decided how to treat. With --blocks it lists the checksummed blocks of the file:
+the file holds nothing HDFor has not decided how to treat. With --written too, each key met must also be one that the
+column Written of its row does not deny (it does not start with "no"): for the files HDFor writes, the column is then a
+claim checked, not a note. With --blocks it lists the checksummed blocks of the file:
 address, bytes covered, where in them the checksum is taken as zero (-1: it follows them), checksum, name. With --map it
 lists them with the data, in the order of the file: address, bytes, `meta` or `data`, and the name of the block, or of a
 link to the dataset whose data it is (contiguous data, and chunks listed by a version 1 B-tree, one chunk or a fixed
 array; those of other indexes are not listed).
 
-Exit status 1 for a checksum that fails, a structure it cannot follow, or a key that is not in the contract.
+Exit status 1 for a checksum that fails, a structure it cannot follow, or a key that is not in the contract (or, with
+--written, one the contract says HDFor does not write).
 """
 
 from __future__ import annotations
@@ -694,12 +697,16 @@ def file_map(walker: Walker) -> list[tuple[int, int, str, str]]:
     return sorted(out)
 
 
-def contract_keys(page: Path) -> set[str]:
-    """Return the keys in backticks of the first column of the tables of a page."""
+def contract_keys(page: Path, written: bool = False) -> set[str]:
+    """Return the keys in backticks of the first column of the tables of a page; with `written`, only those whose last
+    column (Written) does not start with "no"."""
     keys: set[str] = set()
     for line in page.read_text().splitlines():
         if line.startswith("| `"):
-            keys.update(re.findall(r"`([^`]+)`", line.split("|")[1]))
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if written and cells[-1].lower().startswith("no"):
+                continue
+            keys.update(re.findall(r"`([^`]+)`", cells[0]))
     return keys
 
 
@@ -708,6 +715,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("files", nargs="+", type=Path)
     parser.add_argument("--contract", type=Path, help="the page whose tables list the keys allowed")
+    parser.add_argument("--written", action="store_true", help="with --contract: the keys HDFor writes only")
     parser.add_argument("--blocks", action="store_true", help="list the checksummed blocks")
     parser.add_argument("--map", action="store_true", help="list the blocks of metadata and the data, by address")
     args = parser.parse_args()
@@ -733,9 +741,9 @@ def main() -> int:
                 print(f"{start} {size} {kind} {name}")
     if args.blocks or args.map:
         return 1 if failed else 0
-    allowed = contract_keys(args.contract) if args.contract else None
+    allowed = contract_keys(args.contract, args.written) if args.contract else None
     for key, n in sorted(total.items()):
-        mark = "" if allowed is None or key in allowed else "   NOT IN THE CONTRACT"
+        mark = "" if allowed is None or key in allowed else "   NOT WRITTEN, SAYS THE CONTRACT" if args.written else "   NOT IN THE CONTRACT"
         print(f"{n:9d}  {key}{mark}")
     unknown = [k for k in total if allowed is not None and k not in allowed]
     print(f"walk: {len(args.files)} files, {failed} failed, {n_blocks} checksums", end=", ")

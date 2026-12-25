@@ -29,8 +29,7 @@ A Python `str` is text of variable length: HDFor reads it like any text, into a 
 | `np.array([True, False])` | an enumeration of 1-byte integers, `FALSE` 0 and `TRUE` 1 | read into `logical`, or into integers; `kind_of` says `I1P` |
 | `dtype='u4'` and the other unsigned ones | unsigned integers | read into a wider kind (`u4` into `I8P`); `uint64` into `I8P` while every value fits ([Reading a file](/guide/reading#kinds)) |
 
-The shape `(2, 3)` of Python is `(3, 2)` in Fortran, with the same element next to the same element. `compression='gzip'`, `shuffle=True` and
-`fletcher32=True` are read; `compression='lzf'` is not. A dataset with `maxshape=(None, ...)` is read, whatever the `libver` of
+The shape `(2, 3)` of Python is `(3, 2)` in Fortran, with the same element next to the same element. `compression='gzip'`, `compression='lzf'`, `shuffle=True`, `fletcher32=True`, `scaleoffset=` and the n-bit filter are read. A dataset with `maxshape=(None, ...)` is read, whatever the `libver` of
 the file.
 
 The program: `docs/examples/src/c_from_python.F90`.

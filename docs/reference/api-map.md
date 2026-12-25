@@ -355,7 +355,7 @@ HDFor's own calls are the lite interface.
 | `h5oclose_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); a dataset with a state has a handle |
 | `h5oclose_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5oopen_by_token_f` | — | none | an identifier: HDFor has none to open or close (paths; a handle is a value, with nothing to free); a dataset with a state has a handle |
-| `h5ocopy_f` | `f%copy(path, to)`; from another file `f%copy(path, to, source=g)` | today | a dataset in the same file; a dataset or a group from another file (6.3: groups in the same file) |
+| `h5ocopy_f` | `f%copy(path, to)`; from another file `f%copy(path, to, source=g)` | today | a dataset in the same file; a dataset or a group from another file; a group in the same file is not copied |
 | `h5ocopy_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5odecr_refcount_f` | — | none | link counts are kept by HDFor as it links and deletes (2.5, 6.1) |
 | `h5oexists_by_name_f` | `f%has(path)` | today |  |
@@ -483,8 +483,8 @@ HDFor has none: what a list sets is a keyword of the call that uses it, or the o
 | `h5pset_shared_mesg_nindexes_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
 | `h5pset_shared_mesg_index_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
 | `h5pget_attr_creation_order_f` | — | none | attributes are listed by name; HDFor's writer keeps no order of creation of attributes (that of links is kept, `track_order`) |
-| `h5pget_libver_bounds_f` | — | none | HDFor writes the format of HDF5 1.8 (superblock 2; 3 with `swmr=.true.`): the versions are not chosen; every library from 1.8 reads it (virtual datasets from 1.10) |
-| `h5pset_libver_bounds_f` | — | none | HDFor writes the format of HDF5 1.8 (superblock 2; 3 with `swmr=.true.`): the versions are not chosen; every library from 1.8 reads it (virtual datasets from 1.10) |
+| `h5pget_libver_bounds_f` | — | none | HDFor writes the format of HDF5 1.8 (superblock 2; 3 with `swmr=.true.`): the versions are not chosen; every library from 1.8 reads it (virtual datasets and files written with `swmr=.true.` from 1.10) |
+| `h5pset_libver_bounds_f` | — | none | HDFor writes the format of HDF5 1.8 (superblock 2; 3 with `swmr=.true.`): the versions are not chosen; every library from 1.8 reads it (virtual datasets and files written with `swmr=.true.` from 1.10) |
 | `h5pset_link_creation_order_f` | `f%create(name, track_order=.true.)`; one group: `f%create_group(path, track_order=.true.)` | today | for every group of the file, or for one; the groups of a file changed keep theirs |
 | `h5pget_link_phase_change_f` | — | none | a layout parameter: HDFor chooses one layout per family of readers (4.5) and sizes its structures |
 | `h5pget_obj_track_times_f` | — | none | HDFor writes no times: the same data give the same bytes |

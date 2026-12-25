@@ -28,11 +28,11 @@
 <table>
 <tr>
 <td><b>No HDF5 library</b><br><sub>Standard Fortran 2018, compiled with your program. No C library to build for each compiler and each MPI, no <code>hdf5.mod</code> tied to the compiler that wrote it. <a href="https://szaghi.github.io/HDFor/guide/installation">Installation</a></sub></td>
-<td><b>Files every HDF5 tool opens</b><br><sub>What HDFor writes is read by five versions of the HDF5 library, h5py, ParaView and a reader that shares no code with them. <a href="https://szaghi.github.io/HDFor/guide/testing">Testing</a></sub></td>
+<td><b>Files every HDF5 tool opens</b><br><sub>What HDFor writes is read by six versions of the HDF5 library, from 1.8 to 2.3, h5py, ParaView and a reader that shares no code with them. <a href="https://szaghi.github.io/HDFor/guide/testing">Testing</a></sub></td>
 </tr>
 <tr>
 <td><b>Older files and newer ones</b><br><sub>Both layouts that the HDF5 library has written over the years, symbol tables and checksummed headers, in either byte order. <a href="https://szaghi.github.io/HDFor/guide/contract">The contract</a></sub></td>
-<td><b>Compression in Fortran</b><br><sub>Chunked datasets with shuffle, deflate and Fletcher-32, read and written, with no zlib. <a href="https://szaghi.github.io/HDFor/guide/compression">Compression</a></sub></td>
+<td><b>Compression in Fortran</b><br><sub>Chunked datasets with shuffle, deflate, Fletcher-32, n-bit and scale-offset, read and written, with no zlib; szip, LZF and zstd read. <a href="https://szaghi.github.io/HDFor/guide/compression">Compression</a></sub></td>
 </tr>
 <tr>
 <td><b>Errors, not crashes</b><br><sub>Damaged files and features outside the scope are refused by name: 20,000 files damaged on purpose, no crash. <a href="https://szaghi.github.io/HDFor/guide/errors">Errors</a></sub></td>
@@ -59,7 +59,7 @@
 
 ```bash
 git clone https://github.com/szaghi/HDFor && cd HDFor
-fobis fetch                                                   # PENF, into src/third_party/
+fobis fetch                                                   # PENF and zip-fortran, into src/third_party/
 fobis build --mode static-gnu                                 # lib/gnu/static/libhdfor.a
 fobis build --mode tests-gnu && bash scripts/run_tests.sh     # the test programs
 ```
@@ -75,8 +75,9 @@ as a FoBiS dependency, in the `fobos` of your project (then `fobis fetch && fobi
 ```ini
 [dependencies]
 deps_dir = src/third_party
-PENF     = https://github.com/szaghi/PENF :: branch=master   # HDFor's own dependency: fobis fetch is not transitive
-HDFor    = https://github.com/szaghi/HDFor :: branch=main
+PENF        = https://github.com/szaghi/PENF :: branch=master                        # HDFor's own dependencies:
+zip-fortran = https://github.com/jacobwilliams/zip-fortran :: tag=0.8.1 :: use=sources # fobis fetch is not transitive
+HDFor       = https://github.com/szaghi/HDFor :: branch=main
 ```
 
 or as an fpm dependency, in your `fpm.toml`:
@@ -113,9 +114,11 @@ lists every call, and the [feature map](https://szaghi.github.io/HDFor/guide/fea
 
 ## Status
 
-The first version reads and writes what the [feature map](https://szaghi.github.io/HDFor/guide/features) lists. The ranks of an
-MPI program write [one file together](https://szaghi.github.io/HDFor/guide/parallel); what comes next is in the
-[plan](https://github.com/szaghi/HDFor/issues/4). HDFor is not a product of The HDF Group, which makes HDF5 and its library.
+Version 1.0 reads and writes what the [feature map](https://szaghi.github.io/HDFor/guide/features) lists; the branch `main`
+adds walking a file, deleting and moving objects, a reader while the writer runs (SWMR), n-bit and scale-offset, and data kept
+in other files ([changelog](https://szaghi.github.io/HDFor/guide/changelog)). The ranks of an MPI program write
+[one file together](https://szaghi.github.io/HDFor/guide/parallel), each dataset owned by one rank or shared by all; what comes
+next is in the [plan](https://github.com/szaghi/HDFor/issues/4). HDFor is not a product of The HDF Group, which makes HDF5 and its library.
 
 ## Authors
 

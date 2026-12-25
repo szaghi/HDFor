@@ -22,7 +22,7 @@ is welcome. The project follows a KISS (Keep It Simple and Stupid) philosophy.
    ```
 3. Run the checks that apply to your change (CI runs them all):
    ```bash
-   fobis fetch                                                         # PENF, once
+   fobis fetch                                                         # PENF and zip-fortran, once
    fobis build --mode tests-gnu-debug && bash scripts/run_tests.sh     # the tests, all checks on
    bash scripts/docs_examples.sh                                       # the examples of the pages, and their outputs
    cd docs && npm install && npm run docs:build                        # the site
@@ -67,7 +67,8 @@ moving the pin.
 
 ## Documentation
 
-Every code sample of the pages is a program in `docs/examples/src`, and every output shown is its real output. After
+The programs of the quick start, the tutorial and the cookbook are in `docs/examples/src`, and every output shown is
+their real output; the short samples of the guide are written in the pages (keep them to calls the reference lists). After
 changing an example, or what the library does in one, run `bash scripts/docs_examples.sh` and commit what it regenerates:
 the *Docs examples* workflow runs it again and fails on a difference. Pages include the snippets
 (`<<< @/examples/snippets/name.F90`) and the outputs (`<<< @/examples/output/id.txt`); nothing is pasted by hand.

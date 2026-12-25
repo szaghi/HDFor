@@ -195,14 +195,17 @@ contains
    real(R8P), allocatable    :: v(:)  !< Values read.
    character(:), allocatable :: where !< A link.
    character(:), allocatable :: file  !< Its file.
+   character(:), allocatable :: name  !< The file written: where HDFOR_TEST_OUTPUT says, or here.
 
-   call g%create('hdfor_written_external.h5', e)
+   name = 'hdfor_written_external.h5'
+   if (len_trim(output) > 0) name = trim(output)//'/'//name
+   call g%create(name, e)
    call g%link('/to_a', '/a', e, file='src/tests/files/virtual_sources.h5')
    call g%link('/group/to_root', '/', e, file='src/tests/files/virtual_sources.h5')
    call g%write('/here', [1._R8P, 2._R8P], e)
    call check(.not.e%failed(), 'external links written '//trim(e%message))
    call g%close(e)
-   call g%open('hdfor_written_external.h5', e)
+   call g%open(name, e)
    call g%read_allocatable('/to_a', v, e)
    call check(.not.e%failed(), 'read through an external link written '//trim(e%message))
    if (allocated(v)) call check(all(v == [(100._R8P + 0.5_R8P * i, i=0, 9)]), 'its values')
@@ -214,7 +217,7 @@ contains
               'the target of an external link: ['//where//'] '//trim(e%message))
    call g%close
    if (len_trim(output) == 0) then
-      open(newunit=i, file='hdfor_written_external.h5', status='old')
+      open(newunit=i, file=name, status='old')
       close(i, status='delete')
    endif
    endsubroutine test_written_link

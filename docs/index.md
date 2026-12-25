@@ -39,7 +39,7 @@ features:
       width: 44
       height: 44
     title: Files every HDF5 tool opens
-    details: "What HDFor writes is read by five versions of the HDF5 library, h5py, ParaView and a reader that shares no code with them."
+    details: "What HDFor writes is read by six versions of the HDF5 library, from 1.8 to 2.3, h5py, ParaView and a reader that shares no code with them."
     link: /guide/testing
     linkText: Testing
   - icon:
@@ -57,7 +57,7 @@ features:
       width: 44
       height: 44
     title: Compression in Fortran
-    details: "Chunked datasets with shuffle, deflate and Fletcher-32, read and written, with no zlib."
+    details: "Chunked datasets with shuffle, deflate, Fletcher-32, n-bit and scale-offset, read and written, with no zlib; szip, LZF and zstd read."
     link: /guide/compression
     linkText: Compression
   - icon:
@@ -109,7 +109,7 @@ const authors = [
 
 ```bash [FoBiS]
 git clone https://github.com/szaghi/HDFor && cd HDFor
-fobis fetch                                                   # PENF, into src/third_party/
+fobis fetch                                                   # PENF and zip-fortran, into src/third_party/
 fobis build --mode static-gnu                                 # lib/gnu/static/libhdfor.a
 fobis build --mode tests-gnu && bash scripts/run_tests.sh     # the test programs
 ```
@@ -122,8 +122,9 @@ curl -fsSL https://github.com/szaghi/HDFor/releases/latest/download/install.sh |
 ```ini [fobos]
 [dependencies]
 deps_dir = src/third_party
-PENF     = https://github.com/szaghi/PENF :: branch=master   # HDFor's own dependency: fobis fetch is not transitive
-HDFor    = https://github.com/szaghi/HDFor :: branch=main
+PENF        = https://github.com/szaghi/PENF :: branch=master                        # HDFor's own dependencies:
+zip-fortran = https://github.com/jacobwilliams/zip-fortran :: tag=0.8.1 :: use=sources # fobis fetch is not transitive
+HDFor       = https://github.com/szaghi/HDFor :: branch=main
 ```
 
 ```toml [fpm.toml]
@@ -183,8 +184,10 @@ their files: `scripts/gallery.sh` runs them and renders these windows from the c
 
 ## Status
 
-The first version reads and writes what the [feature map](/guide/features) lists. The ranks of an MPI
-program write [one file together](/guide/parallel); what comes next is in the [plan](https://github.com/szaghi/HDFor/issues/4). HDFor is not a product of The HDF Group, which makes HDF5 and its library.
+Version 1.0 reads and writes what the [feature map](/guide/features) lists; these pages follow the branch `main`, which adds
+walking a file, deleting and moving objects, a reader while the writer runs (SWMR), n-bit and scale-offset, and data kept in
+other files ([changelog](/guide/changelog)). The ranks of an MPI program write [one file together](/guide/parallel), each
+dataset owned by one rank or shared by all; what comes next is in the [plan](https://github.com/szaghi/HDFor/issues/4). HDFor is not a product of The HDF Group, which makes HDF5 and its library.
 
 ## Authors
 

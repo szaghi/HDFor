@@ -40,7 +40,7 @@ call file%close
 | `h5open_f`, `h5close_f` | nothing |
 | `h5fcreate_f` | `create(filename)` |
 | `h5fopen_f` with `H5F_ACC_RDONLY_F` | `open(filename)` |
-| `h5fopen_f` with `H5F_ACC_RDWR_F` | none: a file is written once |
+| `h5fopen_f` with `H5F_ACC_RDWR_F` | `open(filename, action='readwrite')`: add, grow, delete, move ([Changing a file](/guide/writing#changing-a-file)) |
 | `h5fclose_f`, `h5fflush_f` | `close()`, `flush()` |
 | `h5gcreate_f` | the path makes the groups; `create_group(path)` for an empty one |
 | `h5screate_simple_f`, `h5dcreate_f`, `h5dwrite_f` | `write(path, x)` |
@@ -49,10 +49,16 @@ call file%close
 | `h5dopen_f`, `h5dread_f` | `read(path, x)`, or `read_allocatable(path, x)` |
 | `h5dget_space_f`, `h5sget_simple_extent_dims_f` | `dims(path, n)` |
 | `h5lexists_f` | `has(path)`, which takes a path of any depth |
+| `h5sselect_hyperslab_f` and a `h5dread_f`/`h5dwrite_f` on it | `d = dataset(path)`, then `read(d, x, start=, count=, stride=)`, `write(d, x, start=)` |
+| `h5dset_extent_f` | `extend(d, dims)`, or `append(d, x)` |
+| `h5ldelete_f`, `h5lmove_f` | `delete(path)`, `move(path, to)` |
+| `h5ovisit_f`, `h5oget_info_f` | `visit(path, list)`, `info(path, information)` |
+| `h5pset_fapl_mpio_f` | `create(filename, store=mpi_store(comm))` ([Parallel files](/guide/parallel)) |
 | `ierr` after every call | `error`, when you want it |
 
-What has no counterpart: a part of a dataset (hyperslabs), conversion of kinds on the fly, compound types, files written by several MPI
-ranks. The [comparison](/guide/comparison) tells what each library has that the other lacks.
+Every routine of `hdf5.mod` has a row in [the official API, mapped](/reference/api-map): the call that does its work, or why
+there is none (no identifiers, no property lists, hard links, named datatypes). The [comparison](/guide/comparison) tells what
+each library has that the other lacks.
 
 ::: tip Both at once
 HDFor has no name in common with `hdf5.mod`: a program can use both, and move one file at a time.

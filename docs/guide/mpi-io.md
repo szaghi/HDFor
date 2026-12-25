@@ -148,7 +148,7 @@ barrier to the barrier after `close`, in seconds:
 Some runs stalled on the server, aligned or not (in 5 of the 8 cases, 12 to 142 s, against 2 to 8 s for the others): the
 medians are hardly moved by them. MOTIOn's G4 (job 1374818, 4 nodes x 64, `threshold=1`, the version before
 [#6](https://github.com/szaghi/HDFor/issues/6) F3) measured the aligned file in 93 and 137 s against 1.4 to 3.2 s for a file
-of each rank: two runs, which stalls such as these explain as well as a cost of the alignment. Rerun on 4 nodes:
+of each rank: two runs, which stalls such as these explain as well as a cost of the alignment.
 The default lock was not run in this job: its times are in [Locks on NFS](#locks-on-nfs).
 
 On 4 nodes x 64, the same bench at `0ba675e`, 10 blocks a rank (20,480 datasets), 7 runs a case (job 1376560,

@@ -12,7 +12,7 @@ A Fortran 2018 compiler is all it takes. [PENF](https://github.com/szaghi/PENF),
 | GNU gfortran | 16.2 | CI: tests, coverage, examples, fpm |
 | NVIDIA nvfortran | 26.9 | CI |
 | Intel ifx | 2026.2 | CI |
-| LFortran | 0.69 (development) | CI |
+| LFortran | 0.71 (development) | CI |
 
 ## FoBiS
 

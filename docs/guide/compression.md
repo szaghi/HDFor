@@ -92,9 +92,9 @@ fill value of the dataset. Every filtered dataset of the [corpus](./testing#the-
 (every width, both byte orders, every option, `hdfor_test_filters`) is read as h5py reads it, and damaged chunks are refused or
 read, never a crash (`scripts/fuzz.py`).
 
-The chunks of a dataset are listed by an index, and HDF5 has several. HDFor reads that of the older formats and, of the new one, those
-of the datasets with a fixed shape or able to grow up to a limit. One that can grow without limit, written in the new format
-(`libver='latest'` in h5py), is refused; the same in the format that h5py and the library use unless told otherwise is read.
+The chunks of a dataset are listed by an index, and HDF5 has several. HDFor reads every one: the B-tree of the older formats and,
+of the new one, the single chunk, the implicit index, the fixed array (a fixed shape, or one that grows up to a limit), the
+extensible array and the version 2 B-tree (a dataset that grows without limit, `libver='latest'` in h5py).
 
 ::: warning What a checksum covers
 The index of the older formats has no checksum. Fletcher-32 finds a damaged chunk, but a damaged index can make chunks

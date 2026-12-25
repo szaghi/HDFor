@@ -167,8 +167,10 @@ The layout was not what grows: one rank closes 102,400 datasets in 0.083 s, layo
 size of the file before the close (`MPI_File_set_size`, an `ftruncate` on every rank, each a call to the NFS server): its
 slowest rank waits 0.85 to 1.2 s there at 256 ranks, 0.03 s at 32 (the system calls traced, job 1374697). Without it the
 ranks' closes send their pages one after the other, slower still
-([szaghi/HDFor#5](https://github.com/szaghi/HDFor/issues/5)). The goal of the plan, a `close` that grows less than 8
-times from 32 ranks to 256 with the datasets, is not met on medooza's NFS.
+([szaghi/HDFor#5](https://github.com/szaghi/HDFor/issues/5)). The first goal of the plan, a `close` that grows less than 8
+times from 32 ranks to 256 with the datasets, was not met on medooza's NFS; it was then restated, against the time of one rank
+([D11](./decisions#d11-5-7-s-gate-what-rank-0-is-no-bottleneck-means) to [D16](./decisions#d16-5-7-closed-on-what-part-2-gives)),
+and step 5.7 closed on the times the end of this page gives.
 
 On NFS one rank's `close` stalls now and then: its POSIX `close()` waits for the server 15 to 266 s, at 32 ranks and at 256,
 with the size of the file set before closing it or not, with 0.8 MB of data or 419 MB (jobs 1374668, 1374697, 1374721);
@@ -192,7 +194,7 @@ The gate is not met there either, and not because of NFS: the system's `close()`
 Parallel HDF5 2.3 in the same job (built there: ADAM's copy needs a newer glibc) wrote the 102,400 datasets in 76.3 s
 against HDFor's 6.3 s, its collective creates in its writes, but closed in 0.36 s against HDFor's 1.59 s; at 32 ranks HDFor
 took 1.06 s, the library 1.85 s. The gate of 5.4 was then split: 5.4 is met (not slower than the library), and building
-the metadata in parts, with the gate of 8 times, is step 5.7 of [szaghi/HDFor#4](https://github.com/szaghi/HDFor/issues/4).
+the metadata in parts became step 5.7 of [szaghi/HDFor#4](https://github.com/szaghi/HDFor/issues/4), done since: below.
 
 ### Where the time of `close` goes
 
@@ -222,8 +224,8 @@ Three costs, and none is the messages: the broadcast of the addresses adds 0.03 
   once.
 
 Without the size set, `close` at 256 ranks takes 0.05 s more than 32 ranks holding as many datasets: the ranks no longer
-count, the datasets do. That is where 5.7 starts: the layout made in parts, and each rank holding the full records of its
-own datasets only.
+count, the datasets do. Step 5.7 took it from there: the layout made in parts, and each rank holding the full records of its own
+datasets only.
 
 The headers of the datasets are now encoded by their owners, and sent to rank 0, which copies them where they go and writes
 the metadata in one block: the file is the same, byte for byte. Measured the same way (PBS jobs 201010 and 201017),

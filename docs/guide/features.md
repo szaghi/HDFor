@@ -22,13 +22,14 @@ the format, one by one.
 | Grow the datasets a file has, in chunks laid out as HDFor writes them | done: [Writing a file](./writing#changing-a-file) |
 | Make a dataset that grows smaller (`extend`), then grow it again; in a file changed too | done: [Writing a file](./writing#datasets-that-grow) |
 | Chunks asked (`chunk_dims`), of HDFor's layout, and read back | done: [Writing a file](./writing#declaring-a-dataset-before-its-data) |
-| Grow those of any chunk shape | [planned](https://github.com/szaghi/HDFor/issues/4) |
+| Grow those of any chunk shape | not supported: a dataset there before grows if its chunks are laid out as HDFor lays them out ([Changing a file](./writing#changing-a-file)) |
 | Soft links: written, read through, their paths read | done: [Writing a file](./writing#links) |
 | Groups that keep the order of creation, written, listed in it, changed; those of the library too | done: [Writing a file](./writing#the-order-of-creation) |
 | Copy a dataset in the same file, of HDFor or of the library, of any layout, its attributes too | done: [Writing a file](./writing#copies) |
 | Copy a dataset or a group with all it holds from another file (H5Ocopy across files) | done: [Writing a file](./writing#copies) |
 | Read a file while it is written, created or changed: what was written so far, from an image in memory | done: [Reading a file](./reading#reading-a-file-being-written) |
-| Hard links (a second name), copies of groups | [planned](https://github.com/szaghi/HDFor/issues/4) |
+| Hard links (a second name) | not supported: one link to each object ([the map](/reference/api-map), `h5lcreate_hard_f`) |
+| Copy a group in the same file | not supported (from another file: done, [Copies](./writing#copies)) |
 | Numbers read in another kind: widening silently, narrowing with `convert=.true.`, overflow an error | done: [Reading a file](./reading#kinds) |
 | Integers written unsigned (`unsigned=.true.`), for VTKHDF | done: [Writing a file](./writing#unsigned-integers) |
 | Unsigned integers read, into the next wider kind; `uint64` into `I8P`, a value above its range an error | done: [Reading a file](./reading#kinds) |
@@ -43,7 +44,7 @@ the format, one by one.
 | Walking a file: every object below a group (`visit`), and what is known of each (`info`: address, links, attributes, layout, bytes, offset, filters, time; of the file, its size and superblock) | done: [Walking a file](./reading#walking-a-file) |
 | Text of variable length read and written, as h5py writes `str`: datasets and attributes; UTF-8 | done: [Reading](./reading#datasets), [Writing](./writing#text) |
 | Text of variable length that grows, appended to a few texts at a time | done: [Writing a file](./writing#text) |
-| Write them | done: [Compression](./compression#writing) |
+| Compressed datasets written: shuffle, deflate, Fletcher-32, n-bit, scale-offset | done: [Compression](./compression#writing) |
 | Damaged files refused with an error | done: [Errors](./errors#damaged-files) |
 | One file written by the ranks of an MPI program, each dataset by one rank, compressed or not | done: [Parallel files](./parallel) |
 | Parts of datasets, boxes with steps, read and written through a handle; only the chunks a box reaches are read | done: [Reading](./reading#parts-of-a-dataset), [Writing](./writing#parts-of-a-dataset) |

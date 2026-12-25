@@ -49,8 +49,8 @@ through an external link is followed, into the other file.
 | `write(d, x, error, start, count, stride)` | writing | writes a box of a declared dataset through its handle `d`; of a shared dataset, every rank together ([Shared datasets](/guide/parallel#shared-datasets)) |
 | `append(d, x, error, start)` | writing | appends to a dataset that grows: a slice, or as many as the last dimension of `x` ([Datasets that grow](/guide/writing#datasets-that-grow)); of a shared dataset, every rank its part, at `start`, one entry for each dimension that does not grow (`start` given to a dataset that is not shared is an error) ([Shared datasets](/guide/parallel#shared-datasets)); texts to a dataset of text of variable length declared to grow ([Text](/guide/writing#text)) |
 | `extend(d, dims, error)` | writing | makes a dataset that grows larger, or smaller (the slices past the end dropped), along its last dimension ([Datasets that grow](/guide/writing#datasets-that-grow)) |
-| `delete(path, error, attribute)` | writing | deletes an object (a group with all it holds), or with `attribute` an attribute of it, of a file written or changed |
-| `move(path, to, error, attribute)` | writing | moves an object to another path, with all it holds; it keeps its address; with `attribute`, renames the attribute to `to` |
+| `delete(path, error, attribute)` | writing | deletes an object (a group with all it holds), or with `attribute` an attribute of it, of a file written or changed; the space it took is not used again (`compact`) ([Deleting, moving, compacting](/guide/writing#deleting-moving-compacting)) |
+| `move(path, to, error, attribute)` | writing | moves an object to another path, with all it holds; it keeps its address; with `attribute`, renames the attribute to `to` ([Deleting, moving, compacting](/guide/writing#deleting-moving-compacting)) |
 | `copy(path, to, error, source)` | writing | copies a dataset, its data and attributes, in the same file; with `source`, another file (`type(hdf5_file)`) open to be read, a dataset or a group with all it holds ([Copies](/guide/writing#copies)) |
 | `link(path, target, error, file)` | writing | makes a soft link: `path` stands for `target`; with `file`, an external link, to `target` of that file ([Links](/guide/writing#links)) |
 | `link_target(path, target, error, file)` | reading, writing | the path a soft link stands for; of an external link, the path and its `file` |
@@ -59,7 +59,7 @@ through an external link is followed, into the other file.
 | `write_regions(path, regions, error)` | writing | references to regions, `type(hdf5_region)` |
 | `write_sequences(path, values, starts, error, attribute)` | writing | sequences of variable length: `values` one after the other, `starts` where each starts ([Sequences](/guide/writing#sequences-of-variable-length)) |
 | `read(d, x, error, start, count, stride, convert)` | reading | reads a box of a dataset through its handle `d` ([Parts of a dataset](/guide/reading#parts-of-a-dataset)) |
-| `read(path, x, error, attribute, convert, member)` | reading, writing | reads into a variable of the same shape, of the same kind or one that holds it; another with `convert=.true.` ([Kinds](/guide/reading#kinds)); with `member`, a member of a compound ([Compound types](/guide/reading#compound-types)) |
+| `read(path, x, error, attribute, convert, member)` | reading, writing | reads into a variable of the same shape, of the same kind or one that holds it; another with `convert=.true.` ([Kinds](/guide/reading#kinds)); with `member`, a member of a compound ([Tables](/guide/reading#tables)) |
 | `read_allocatable(path, x, error, attribute, convert, member)` | reading, writing | reads into an allocatable variable |
 | `read_references(path, targets, error, attribute, attributes)` | reading, writing | the path of the object each reference points to, blank for a null one; with `attributes`, the name of the attribute a reference to an attribute points to ([References](/guide/reading#references)) |
 | `read_regions(path, regions, error, attribute)` | reading, writing | references to regions: their paths and boxes |
@@ -82,7 +82,8 @@ A file being written, created or changed, is read by the calls marked *writing*:
 ([Reading a file being written](/guide/reading#reading-a-file-being-written)); a box through a handle is read in a file
 being read.
 `x` is of kind `R8P`, `R4P`, `I8P`, `I4P`, `I2P` or `I1P` of [PENF](https://github.com/szaghi/PENF) and rank 0 to 7, logical,
-complex of kind `R4P`, `R8P` (and `R16P`), `real(R16P)` when PENF has it, or text.
+complex of kind `R4P`, `R8P` (and `R16P`) and rank 0 to 6, `real(R16P)` when PENF has it, or text. Through a handle (the box
+read, the box write, `append`) the six kinds only; `append` takes text of variable length too.
 `compression` is a level from 0, none, to 9.
 A box is `start` (from 1, 1 by default), `count` (the shape of `x` by default, with 1 in the dimensions `x` has not) and
 `stride` (1 by default), one entry for each dimension of the dataset, of kind `I8P`. A handle is a value with nothing to close;
@@ -94,7 +95,7 @@ One generic name serves every kind, and the options differ by kind:
 
 | Option | Taken by |
 |---|---|
-| `attribute` | every read and write by path, `dims`, `has`, `kind_of`, `delete`, `members`, `enumeration`, the references and sequences read |
+| `attribute` | every read and write by path, `dims`, `has`, `kind_of`, `delete`, `move`, `info`, `members`, `enumeration`, the references and sequences read, `write_sequences` |
 | `compression` | `write` of numbers, text, logicals and tables; `declare` |
 | `unsigned` | `write` of integers; `declare`; `hdf5_table%add` |
 | `nonblocking`, `copy` | `write` of numbers |
@@ -104,16 +105,22 @@ One generic name serves every kind, and the options differ by kind:
 | `convert` | `read` and `read_allocatable` of numbers and complex numbers, the box read, `read_sequences` |
 | `member` | `read` and `read_allocatable` of numbers and text, `dims`, `kind_of` |
 
+### In a file of several ranks
+
+A file written through `mpi_store` ([Parallel files](/guide/parallel)) refuses, with `HDF5_ERROR_UNSUPPORTED` or
+`HDF5_ERROR_STATE`, what changes or links what is there: `delete`, `move`, `copy`, `virtual`, `external=` and
+`write_references`. Each rank writes datasets it owns, or its part of a shared one.
+
 ### What is returned on a failure
 
 The lists returned (`names`, `attribute_names`, `dims`, `chunk_dims`, `members`, `enumeration`, `scales`,
-`read_references`, `read_regions`) are allocated with no element when the call fails. `read_allocatable` and
+`read_references`, `read_regions`, `visit`) are allocated with no element when the call fails. `read_allocatable` and
 `read_sequences` leave their variables as they were.
 
 ### The names of kind_of
 
 `group`; the kinds HDFor reads, `I1P`, `I2P`, `I4P`, `I8P`, `U1P`, `U2P`, `U4P`, `U8P` (unsigned integers, bitfields and
-enumerations of them, read into a wider kind: [Unsigned integers](/guide/reading#unsigned-integers)), `R2P`, `R4P`, `R8P`,
+enumerations of them, read into a wider kind: [Kinds](/guide/reading#kinds)), `R2P`, `R4P`, `R8P`,
 `R16P`, `C4P`, `C8P`, `C16P` (complex numbers by the kind of their parts), `text`; an enumeration gives the name of its
 integers; `compound`, `sequence`, `reference`, read by their own calls; `opaque`, `array`, `time`, `enumeration`, `bitfield`,
 `integer`, `unsigned`, `real`, `complex`, `variable-length` when HDFor does not read them as they are (a width or a layout

@@ -20,8 +20,9 @@ tells what it covers, and what lies outside is an error that names itself, never
 
 ## Status
 
-The first version covers what the [feature map](./features) lists. The ranks of an MPI program write
-[one file together](./parallel), each dataset by one rank; what comes next is in the
+Version 1.0 covers what the [feature map](./features) lists. These pages follow the branch `main`: what it adds to the
+last release is in the [changelog](./changelog), and the pages of those features say so. The ranks of an MPI program write
+[one file together](./parallel), each dataset owned by one rank or shared by all; what comes next is in the
 [plan](https://github.com/szaghi/HDFor/issues/4).
 
 ## Where to go

@@ -12,7 +12,8 @@ first column are those of `scripts/walk.py`, which follows a file without any HD
 python3 scripts/walk.py --contract docs/guide/contract.md results.h5
 ```
 
-It fails when a file holds a structure that has no row here. *Refused* means an error that names the feature: HDFor never
+It fails when a file holds a structure that has no row here; with `--written`, also when a file that HDFor wrote holds one
+whose Written column says *no* (`scripts/judge_written.sh` runs it on every file the tests write, on every compiler of the CI). *Refused* means an error that names the feature: HDFor never
 returns a wrong value for what it does not know, and never passes a dataset over in silence. *Ignored* means that the
 structure carries nothing a reader needs.
 
@@ -22,28 +23,31 @@ structure carries nothing a reader needs.
 |---|---|---|---|
 | `superblock 0`, `superblock 1` | II.A | yes | no |
 | `superblock 2` | II.A | yes | yes |
-| `superblock 3` | II.A | yes | no |
+| `superblock 3` | II.A | yes | yes, for a file written with `swmr=.true.` |
 | `B-tree K`, `driver info 0`, `file space info 0`, `file space info 1`, `shared message table 0` | IV.A.2 | ignored | no |
 | `metadata cache image` | IV.A.2 | refused by name | no |
 
-A superblock may start at byte 0, 512, 1024 and so on, doubling. Version 3 is version 2 with flags for concurrent access,
-which HDFor does not need.
+A superblock may start at byte 0, 512, 1024 and so on, doubling. Version 3 is version 2 with flags for concurrent access:
+HDFor writes it, flagged while the file is open, for a file that readers follow as it grows
+([While another program writes it](./reading#while-another-program-writes-it)); HDF5 reads it from 1.10 on.
 
 ## Object headers
 
 | Structure | Section | Read | Written |
 |---|---|---|---|
-| `object header 1` | IV.A.1.a | yes | no |
+| `object header 1` | IV.A.1.a | yes | its first block, rewritten in place, for an object there before that keeps its address |
 | `object header 2` | IV.A.1.b | yes | yes |
-| `continuation` | IV.A.2.q | yes | no |
-| `nil`, `reference count`, `comment`, `modification time`, `modification time old` | IV.A.2 | ignored | no |
+| `continuation` | IV.A.2.q | yes | yes, for an object that keeps its address: a dimension scale, the objects of a file written with `swmr=.true.` |
+| `nil`, `reference count`, `comment`, `modification time old` | IV.A.2 | ignored | `nil`, in the first block of an object that keeps its address |
+| `modification time` | IV.A.2 | read by `info` | no |
 | `shared message 1`, `shared message 2`, `shared message 3`, `shared message in an attribute` | IV.A.2 | refused, but for a datatype stored in an object of its own | no |
 
 ## Groups and links
 
 | Structure | Section | Read | Written |
 |---|---|---|---|
-| `symbol table`, `v1 B-tree groups`, `symbol table node 1`, `local heap 0` | III.A.1, III.B to III.D | yes | no |
+| `symbol table`, `v1 B-tree groups`, `symbol table node 1` | III.A.1, III.B to III.D | yes | no |
+| `local heap 0` | III.D | yes | for the names of the files of a dataset kept in other files (`external=`) |
 | `link info 0`, `group info 0` | IV.A.2.c, IV.A.2.k | yes | yes |
 | `link 1` | IV.A.2.g | yes | yes |
 | `fractal heap 0`, `fractal heap direct block 0` | III.G | yes | yes |
@@ -53,7 +57,7 @@ which HDFor does not need.
 | `v2 B-tree type 5` (names of links) | III.A.2 | yes | yes |
 | `v2 B-tree type 8` (names of attributes), `v2 B-tree type 1` (huge objects) | III.A.2 | yes | no |
 | `hard link` | III.C, IV.A.2.g | yes | yes |
-| `soft link` | III.C, IV.A.2.g | yes | no |
+| `soft link` | III.C, IV.A.2.g | yes | yes, `link(path, target, error)` |
 | `external link` | IV.A.2.g | yes: followed, the object read whole from the other file (from the current directory, else from that of the file) | yes, `link(path, target, error, file)` |
 
 A group of at most 8 links is written with the links in its header; a larger one with one heap block and a B-tree.
@@ -90,7 +94,7 @@ a value that does not fit an error.
 |---|---|---|---|
 | `attribute 1`, `attribute 2` | IV.A.2.m | yes | no |
 | `attribute 3` | IV.A.2.m | yes | yes |
-| `attribute info 0` (many or large attributes, in a fractal heap) | IV.A.2.v | yes | no |
+| `attribute info 0` | IV.A.2.v | yes, and the attributes in a fractal heap | yes, in the header of every object of version 2 with attributes, compact (no heap) |
 
 A written attribute lives in the header of its object: 64 kB at most, its name and shape included.
 
@@ -105,8 +109,8 @@ A written attribute lives in the header of its object: 64 kB at most, its name a
 | `layout 5 chunked` (HDF5 2.0: as version 4, the size of a filtered chunk in 8 bytes in its index) | IV.A.2.i | yes, by every index | no |
 | `chunks by fixed array`, `fixed array 0`, `fixed array pages` | VII.C | yes | no |
 | `chunks by extensible array`, `chunks by v2 B-tree` | VII.D, VII.E | yes: the array's super blocks and paged data blocks, the B-tree at any depth; with and without filters | no |
-| `layout 4 virtual` | IV.A.2.i | yes: the mappings done in memory (sources in the file or in others; selections all, boxes, regular hyperslabs, points; not without limit), the rest the fill value | no |
-| `external files 1` | IV.A.2.h | yes: the raw data read from the other files, in order | no |
+| `layout 4 virtual` | IV.A.2.i | yes: the mappings done in memory (sources in the file or in others; selections all, boxes, regular hyperslabs, points; not without limit), the rest the fill value | yes, `virtual`: each source a box of a dataset of this file or of another, seen at a box |
+| `external files 1` | IV.A.2.h | yes: the raw data read from the other files, in order | yes, `external=`: the array whole in one file, next to this one when its name is relative |
 | `layout 5 virtual`, `layout 5 compact`, `layout 5 contiguous`, `layout 6` | IV.A.2.i | refused | no |
 | `fill value 1`, `fill value 2`, `fill value 3`, `fill value old` | IV.A.2.e, IV.A.2.f | yes | version 3, none defined |
 
@@ -119,7 +123,8 @@ A dataset whose storage was never allocated reads as its fill value, or as zeros
 | `filters 1` | IV.A.2.l | yes | no |
 | `filters 2` | IV.A.2.l | yes | yes |
 | `filter shuffle`, `filter deflate`, `filter fletcher32` | IV.A.2.l | yes | yes, on request |
-| `filter szip`, `filter nbit`, `filter scaleoffset`, `filter 32000` (LZF), `filter 32015` (zstd) | IV.A.2.l | yes: szip as libaec decodes it; n-bit of an atomic datatype; scale-offset of integers and of reals by decimal digits, as the library writes them | no |
+| `filter nbit`, `filter scaleoffset` | IV.A.2.l | yes: n-bit of an atomic datatype; scale-offset of integers and of reals by decimal digits, as the library writes them | yes, on request: n-bit of integers, scale-offset of integers and reals (`nbit=`, `scale_offset=`) |
+| `filter szip`, `filter 32000` (LZF), `filter 32015` (zstd) | IV.A.2.l | yes: szip as libaec decodes it | no |
 | `filter 32001` (Blosc), `filter 32008` (bitshuffle), and any other | IV.A.2.l | refused, by name or number | no |
 
 ## Limits

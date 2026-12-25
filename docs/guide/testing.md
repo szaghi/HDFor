@@ -60,15 +60,18 @@ bash scripts/check_large.sh        # datasets above 4 GB; it takes 9 GB of memor
 
 Where the HDF5 library has written a file of the same values, its own `h5diff` compares the two (`scripts/check_h5diff.sh`).
 
-The readers that have read what HDFor writes, and found the right values in it (2026-12-15):
+The readers that have read what HDFor writes, and found the right values in it (2026-12-15 to 2026-12-24):
 
 | Reader | Version | How |
 |---|---|---|
-| h5py on the HDF5 library | 1.14.2, 2.0.0 | `scripts/judge_written.sh`, 13 files, as gfortran, nvfortran, ifx and LFortran write them |
+| h5py on the HDF5 library | 1.14.2, 2.0.0 | `scripts/judge_written.sh`, 16 files, as gfortran, nvfortran, ifx and LFortran write them; their dimension scales by `H5DSis_attached` (`check_attached.py`) |
 | pyfive | 1.3.1 | the same |
 | `scripts/walk.py` | | every checksum of the same files, and the contract |
 | h5diff | 1.10.10, 1.14.6, 2.3.0 | 42 datasets against their twins, and a file of 40 fields of a flow solver |
+| h5dump | 1.8.20 | the same 16 files, dumped whole (`check_old_readers.sh`) |
 | h5dump | 1.10.10 | all the datasets of a file of 100,000 listed, attributes of 64 kB |
+| netCDF4-python on netCDF-C | 1.7.6 on 4.10.1 | the dimension scales of `hdfor_test_write_scales` (`check_scales.py`) |
+| h5py in SWMR mode | 1.14.2, 2.0.0 | a series polled 1,000 times while HDFor writes it (`check_swmr.sh`) |
 | ParaView | 6.1.1 | a field through an XDMF |
 
 The files of the tests are the same, byte by byte, whether gfortran, nvfortran or ifx compiled the program, all but one:
@@ -193,7 +196,7 @@ The scripts, in `scripts/`:
 |---|---|
 | `run_tests.sh` | runs the suite: `--exe-dir exe-mpi --np 7` for the MPI tests |
 | `judge.py`, `judge_written.sh` | read files with three readers and compare them; the files the tests write ([The judges](#the-judges)) |
-| `walk.py` | walks a file with Python alone, every checksum; `--contract` against [the contract](./contract); `--map` the structures by address |
+| `walk.py` | walks a file with Python alone, every checksum; `--contract` against [the contract](./contract), `--written` its Written column too; `--map` the structures by address |
 | `make_files.py`, `make_references.c` | write the reference files of the tests, with h5py and with the HDF5 library's C API |
 | `check_h5diff.sh` | the files of HDFor against those of the library from the same values, by `h5diff` |
 | `check_change.py`, `check_grow.py`, `check_kinds.py`, `check_links.py`, `check_slabs.py`, `check_vlen.py` | read with h5py what the test of the same name writes |
