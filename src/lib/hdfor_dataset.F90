@@ -765,15 +765,19 @@ contains
       endif
       call source_bytes(context, source, bytes, error)
       if (error%failed()) return
-      allocate(gathered(m * source%shape%n), stat=stat)
-      if (stat /= 0_I4P) then
-         call error%set(HDF5_ERROR_MEMORY, 'no memory for '//text_of(m * source%shape%n)//' bytes')
-         return
+      if (offset == 0_I8P .and. m == source%element%n) then ! the numbers are the whole element: kept as read, not copied
+         call move_alloc(from=bytes, to=source%bytes)
+      else
+         allocate(gathered(m * source%shape%n), stat=stat)
+         if (stat /= 0_I4P) then
+            call error%set(HDF5_ERROR_MEMORY, 'no memory for '//text_of(m * source%shape%n)//' bytes')
+            return
+         endif
+         do e = 0_I8P, source%shape%n - 1_I8P
+            gathered(e*m+1:(e+1)*m) = bytes(e*source%element%n+offset+1:e*source%element%n+offset+m)
+         enddo
+         call move_alloc(from=gathered, to=source%bytes)
       endif
-      do e = 0_I8P, source%shape%n - 1_I8P
-         gathered(e*m+1:(e+1)*m) = bytes(e*source%element%n+offset+1:e*source%element%n+offset+m)
-      enddo
-      call move_alloc(from=gathered, to=source%bytes)
       source%layout = IN_MEMORY
       source%address = UNDEFINED_ADDRESS
       if (allocated(source%fill)) deallocate(source%fill)
