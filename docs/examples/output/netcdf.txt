@@ -1,0 +1,2 @@
+$ c_netcdf
+the dimensions of temperature: /lon /lat /time

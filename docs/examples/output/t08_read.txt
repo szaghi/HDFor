@@ -1,0 +1,3 @@
+$ t08_series read
+temperature: 40 20 30
+at t =  15.0 s, the plate is at  330.00 K

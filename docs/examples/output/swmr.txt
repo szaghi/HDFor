@@ -1,0 +1,4 @@
+$ c_swmr
+the monitor sees 2 steps, the last residual  1.0E-02
+the monitor sees 4 steps, the last residual  1.0E-04
+the monitor sees 6 steps, the last residual  1.0E-06

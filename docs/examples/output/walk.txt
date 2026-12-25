@@ -1,0 +1,8 @@
+$ c_walk
+flow.h5: 2292 bytes, superblock 2
+/fields/
+/fields/cell       I4P   5x3         contiguous  60 bytes
+/fields/pressure   R8P   5x3         contiguous  120 bytes
+/mesh/
+/mesh/x            R8P   5           contiguous  40 bytes
+/mesh/y            R8P   3           contiguous  24 bytes

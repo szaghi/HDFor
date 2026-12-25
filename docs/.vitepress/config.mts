@@ -89,6 +89,8 @@ export default withMermaid({
           { text: '5. Compression',              link: '/tutorial/05-compression' },
           { text: '6. Input you cannot trust',   link: '/tutorial/06-robust-input' },
           { text: '7. Tables',                   link: '/tutorial/07-tables' },
+          { text: '8. A series that grows',      link: '/tutorial/08-series' },
+          { text: '9. One file from many ranks', link: '/tutorial/09-mpi' },
         ] },
         { text: 'Cookbook', collapsed: true, link: '/cookbook/', items: [
           { text: 'List what a file holds',      link: '/cookbook/list' },
@@ -96,6 +98,9 @@ export default withMermaid({
           { text: 'Open a field in ParaView',    link: '/cookbook/paraview' },
           { text: 'Replace hdf5.mod',            link: '/cookbook/from-hdf5-mod' },
           { text: 'A field by parts',            link: '/cookbook/slabs' },
+          { text: 'Watch a run while it writes', link: '/cookbook/watch-a-run' },
+          { text: 'A file netCDF and xarray read', link: '/cookbook/netcdf' },
+          { text: 'Tidy a file',                 link: '/cookbook/tidy' },
         ] },
         { text: 'Reference', items: [
           { text: 'Every call',   link: '/reference/' },

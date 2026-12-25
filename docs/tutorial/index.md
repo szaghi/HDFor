@@ -4,9 +4,10 @@ title: Tutorial
 
 # Tutorial
 
-Seven short chapters around one subject, a plate heated on one side: from its first file to a program that survives a damaged one.
-Each chapter is a complete program of `docs/examples/src`; the code and the output on these pages are taken from it
-by `scripts/docs_examples.sh`, and CI fails when they differ.
+Nine short chapters around one subject, a plate heated on one side: from its first file to a series that grows and a file
+written by the ranks of an MPI program. Each chapter is a complete program of `docs/examples/src` (the last of
+`docs/examples/mpi`, run by the MPI tests); the code and the output on these pages are taken from it by
+`scripts/docs_examples.sh`, and CI fails when they differ.
 
 | Chapter | You learn |
 |---|---|
@@ -17,6 +18,8 @@ by `scripts/docs_examples.sh`, and CI fails when they differ.
 | [5. Compression](./05-compression) | how much it saves, on which data |
 | [6. Input you cannot trust](./06-robust-input) | the error argument and its codes |
 | [7. Tables](./07-tables) | a table from one array per column, read back by member |
+| [8. A series that grows](./08-series) | one dataset per field that grows a step at a time, `append`, a restart that goes on |
+| [9. One file from many ranks](./09-mpi) | the ranks of an MPI program write one file: a shared dataset, owned ones |
 
 To build one, with the library made by `fobis build --mode static-gnu`:
 

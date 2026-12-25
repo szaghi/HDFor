@@ -1,0 +1,2 @@
+$ t08_series restart
+the file holds 20 steps

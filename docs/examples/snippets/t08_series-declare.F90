@@ -1,0 +1,6 @@
+call file%create('series.h5')
+call file%declare('/temperature', 0._R8P, [NX, NY, 0_I8P], error, max_dims=[NX, NY, HDF5_UNLIMITED])
+call file%declare('/time', 0._R8P, [0_I8P], error, max_dims=[HDF5_UNLIMITED])
+call file%write('/temperature', 'K', error, attribute='units')
+series = file%dataset('/temperature')
+times = file%dataset('/time')

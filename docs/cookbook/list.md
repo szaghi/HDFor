@@ -4,13 +4,20 @@ title: List what a file holds
 
 # List what a file holds
 
-`names` lists a group and `kind_of` tells what each name is. A procedure that calls itself does the rest:
+Somebody gives you a file. `visit` lists every object in it, once each, depth first and by name, as h5py's `visititems`
+does; `info` tells what each is, how its data are stored and how many bytes they take:
 
-<<< @/examples/snippets/list_file-list.F90{fortran}
+<<< @/examples/snippets/c_walk-walk.F90{fortran}
 
-<<< @/examples/output/list_file.txt{text}
+<<< @/examples/output/walk.txt{text}
 
-The file opens once; `file` is a variable of the program that contains the procedure. If links of the file form a loop the procedure never
-ends: add a limit to the depth when you cannot trust the file.
+`visit` follows hard links only and lists an object reached again by another link once, so it ends on any file, links that
+form a loop included. `info` tells also the filters of a compressed dataset (`about%filters`), where the data of one in one
+piece start (`about%offset`, for a reader that maps the file), its attributes and hard links, and of an attribute
+(`attribute=`) its kind and bytes: [Walking a file](/guide/reading#walking-a-file).
 
-The program: `docs/examples/src/list_file.F90`.
+To read what you found, `kind_of` and `dims` give the variable to declare, and `read_allocatable` fills it
+([Reading it back](/tutorial/02-read-back)). `names` lists one group and `attribute_names` the attributes of an object, when
+the whole tree is more than you need.
+
+The program: `docs/examples/src/c_walk.F90`.
