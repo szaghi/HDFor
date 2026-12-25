@@ -417,6 +417,13 @@ The readers before 1.8 need superblock 0 and groups in symbol tables: HDFor read
 
 ## What is in the file
 
+<div class="hdfor-figure">
+
+![The bytes of plate.h5, the first file of the tutorial, by address: the superblock at byte 0, then the data of x, y and the temperature, then four object headers; the data are written first, the metadata at close, the superblock last](/figures/anatomy.svg){.light-only}
+![The bytes of plate.h5, the first file of the tutorial, by address: the superblock at byte 0, then the data of x, y and the temperature, then four object headers; the data are written first, the metadata at close, the superblock last](/figures/anatomy-dark.svg){.dark-only}
+
+</div>
+
 The data go to the file as they come, a dataset neither chunked nor kept elsewhere one piece, aligned to 8 bytes, little-endian. The metadata (names, kinds,
 shapes) stay in memory, some 150 bytes for each dataset, and are written by `close`, or `flush`, after the data, with a checksum in every block but the
 index of a [compressed](./compression) dataset. The

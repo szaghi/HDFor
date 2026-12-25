@@ -4,6 +4,18 @@ title: Performance
 
 # Performance
 
+In short: written and read in one program by both, the same datasets take HDFor 85 to 94 % of the time of the HDF5 library
+2.3.0 when they are large, 30 % when they are 100,000 small ones (HDFor writes the metadata of a file at once), and 65 to
+80 % from 7 MPI ranks into one file; on clusters the file system decides more than either library
+([MPI-IO and file systems](./mpi-io)). The figure is drawn by `scripts/figures.py` from the tables below, with gfortran.
+
+<div class="hdfor-figure">
+
+![The time of HDFor against the HDF5 library 2.3.0 in the same program: 0.85 to 0.94 for large datasets, 0.29 and 0.30 for 100,000 small ones, 0.65 and 0.80 for one file from 7 MPI ranks](/figures/speed.svg){.light-only}
+![The time of HDFor against the HDF5 library 2.3.0 in the same program: 0.85 to 0.94 for large datasets, 0.29 and 0.30 for 100,000 small ones, 0.65 and 0.80 for one file from 7 MPI ranks](/figures/speed-dark.svg){.dark-only}
+
+</div>
+
 HDFor against the HDF5 library (2.3.0), in one program that does the same with each in turn, `src/bench/hdfor_bench.F90`. A file
 holds blocks of 5 datasets of 38 x 38 x 38 reals of 8 bytes, contiguous. Times are from the opening of the file to its closing,
 medians of 21 repetitions, one process, on a workstation in use (16 threads, WSL2, 2026-12-15).

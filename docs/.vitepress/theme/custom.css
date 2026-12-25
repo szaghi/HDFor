@@ -101,10 +101,10 @@
   height: 52px;
 }
 
-/* the gallery of the home page: terminal captures, three per row on wide screens, light or dark */
+/* the gallery of the home page: the figures of scripts/figures.py, two per row on wide screens, light or dark */
 .vp-doc .hdfor-gallery {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
   gap: 24px;
   margin: 16px 0;
 }
@@ -120,3 +120,9 @@
 .vp-doc .hdfor-gallery .dark-only { display: none; }
 .dark .vp-doc .hdfor-gallery .light-only { display: none; }
 .dark .vp-doc .hdfor-gallery .dark-only { display: block; }
+
+/* a figure of scripts/figures.py in a page of the guide: its own width at most, light or dark */
+.vp-doc .hdfor-figure img { max-width: 100%; height: auto; }
+.vp-doc .hdfor-figure .dark-only { display: none; }
+.dark .vp-doc .hdfor-figure .light-only { display: none; }
+.dark .vp-doc .hdfor-figure .dark-only { display: block; }

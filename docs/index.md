@@ -142,40 +142,41 @@ Write an array and read it back. The program of the [quick start](/guide/quickst
 
 ## Gallery
 
-Three examples of the [tutorial](/tutorial/), built with gfortran, and what the tools of the HDF5 library read back from
-their files: `scripts/gallery.sh` runs them and renders these windows from the captures.
+What HDFor is made of, how much of the official API it covers, and how fast it is against the HDF5 library: figures drawn by
+`scripts/figures.py` from the sources, the [API map](/reference/api-map) and the tables of [Performance](/guide/performance).
 
 <div class="hdfor-gallery">
 
 <figure>
 
-[![The first example of the tutorial writes plate.h5; h5ls lists its three datasets and h5dump reads the temperature as a 20 by 40 array of 64-bit reals](/gallery/files.svg){.light-only}![The first example of the tutorial writes plate.h5; h5ls lists its three datasets and h5dump reads the temperature as a 20 by 40 array of 64-bit reals](/gallery/files-dark.svg){.dark-only}](/tutorial/01-first-file)
+[![The layers of HDFor: a program calls hdf5_file by path; a reader and a writer turn the calls into the structures of the format; filters in Fortran compress; four stores hold the bytes](/figures/architecture.svg){.light-only}![The layers of HDFor: a program calls hdf5_file by path; a reader and a writer turn the calls into the structures of the format; filters in Fortran compress; four stores hold the bytes](/figures/architecture-dark.svg){.dark-only}](/guide/design)
 
 <figcaption>
 
-**A file of HDFor, read by the HDF5 tools**: h5ls lists the three datasets of the first example of the tutorial, and h5dump reads its temperature as the HDF5 library sees it.
+**No library under it**: from the calls of a program to the bytes of the file, all Fortran ([Design](/guide/design)).
 
 </figcaption>
 </figure>
 
 <figure>
 
-[![The compression example writes the same field four times, from 100 to 0.6 per cent of the array; h5dump shows the shuffle, deflate and Fletcher-32 filters HDFor wrote](/gallery/compression.svg){.light-only}![The compression example writes the same field four times, from 100 to 0.6 per cent of the array; h5dump shows the shuffle, deflate and Fletcher-32 filters HDFor wrote](/gallery/compression-dark.svg){.dark-only}](/tutorial/05-compression)
+[![The 642 routines of the official HDF5 API by module: 259 have a call of HDFor today, the others a reason in the map](/figures/coverage.svg){.light-only}![The 642 routines of the official HDF5 API by module: 259 have a call of HDFor today, the others a reason in the map](/figures/coverage-dark.svg){.dark-only}](/reference/api-map)
 
 <figcaption>
 
-**Compressed in Fortran**: the same field from 100 % of the array down to 0.6 %, and the filters h5dump finds in the file.
+**The official API, mapped**: 259 of 642 routines have a call; the others a reason, most of them the property lists and
+identifiers HDFor does without ([the map](/reference/api-map)).
 
 </figcaption>
 </figure>
 
 <figure>
 
-[![The robust-input example meets a missing file, a missing dataset, a text file and a damaged file, prints one message for each, then reads the good file and exits with status 0](/gallery/errors.svg){.light-only}![The robust-input example meets a missing file, a missing dataset, a text file and a damaged file, prints one message for each, then reads the good file and exits with status 0](/gallery/errors-dark.svg){.dark-only}](/tutorial/06-robust-input)
+[![The time of HDFor against the HDF5 library 2.3.0 in the same program: 0.85 to 0.94 for large datasets, 0.29 and 0.30 for 100,000 small ones, 0.65 and 0.80 for one file from 7 MPI ranks](/figures/speed.svg){.light-only}![The time of HDFor against the HDF5 library 2.3.0 in the same program](/figures/speed-dark.svg){.dark-only}](/guide/performance)
 
 <figcaption>
 
-**Errors, not crashes**: a missing file, a missing dataset, a text file and a damaged one, each refused by name; then the good file is read.
+**As fast as the library, or faster**: the same datasets in the same program ([Performance](/guide/performance)).
 
 </figcaption>
 </figure>

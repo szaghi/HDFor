@@ -209,6 +209,7 @@ The scripts, in `scripts/`:
 | `check_visit.py` | `visit` and `info` against h5py, on any files (the reference files, the corpus): the objects in the order of `visititems`, their addresses, links, attributes, bytes and offsets (`hdfor_tool_visit`) |
 | `check_swmr.sh` | a writer that grows a series with `swmr=.true.` and three readers polling it as processes of their own: HDFor (`hdfor_tool_swmr_read`) and h5py in SWMR mode with HDF5 1.14 and 2.0 (`check_swmr_h5py.py`); no poll reads a state it cannot read |
 | `check_bits.py` | the n-bit and scale-offset datasets `hdfor_test_filters` writes (`hdfor_written_bits.h5`), read by h5py as the library's own of the same values with the same filter, and within the rounding asked |
+| `figures.py` | the figures of the pages, SVG, light and dark: the layers of the library, the API map by module, the times against the HDF5 library (every number found in [Performance](./performance) or it stops), the bytes of a file by address (`walk.py --map`); `--check` compares them with those on disk; run by `docs_examples.sh` |
 | `check_attached.py` | the dimension scales of any file, as the HDF5 library sees them: `H5DSis_attached` for every pair, and each `REFERENCE_LIST` as long as the datasets attached |
 | `check_old_readers.sh` | the files of the tests that write, dumped whole by the h5dump of an older HDF5 (1.8.20) |
 | `fuzz.py` | damaged files read: no crash, no hang ([Damaged files](#damaged-files)) |

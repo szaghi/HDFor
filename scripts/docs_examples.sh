@@ -10,6 +10,7 @@
 #   docs/examples/data/        the files the examples read, copied into the run directory
 #   docs/examples/snippets/    generated: <program>.F90 without the markers, and <program>-<region>.F90 (dedented)
 #   docs/examples/output/      generated: <ID>.txt, "$ COMMAND" then its output (and [exit status N] with -s)
+#   docs/public/figures/       generated, by scripts/figures.py once the examples have run
 #
 # The library is built by FoBiS (mode static-gnu) and every example is compiled against it exactly as a user program
 # would be: `gfortran -I<mods> prog.F90 libhdfor.a` (with -fcheck: an example that reads out of bounds fails). The
@@ -72,3 +73,5 @@ for src in "$ex"/src/*.F90; do
   done < <(grep -E '^ *!run ' "$src" || true)
 done
 echo "docs_examples: $(ls "$ex"/src/*.F90 | wc -l) programs, $(ls "$ex"/output/*.txt | wc -l) runs"
+# the figures of the pages: one is drawn from a file these runs write (plate.h5), the others from pages that may have changed
+python3 "$root/scripts/figures.py"

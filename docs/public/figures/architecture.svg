@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="470" viewBox="0 0 760 470" role="img" aria-label="HDFor: from the calls of a program to the bytes of an HDF5 file">
+<title>HDFor: from the calls of a program to the bytes of an HDF5 file</title>
+<rect x="0.5" y="0.5" width="759" height="469" rx="10" fill="#f4f5f6" stroke="#c3c5c8"/>
+<text x="24.0" y="34.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="16" font-weight="600" fill="#151515" text-anchor="start">From the calls of a program to the bytes of an HDF5 file</text>
+<rect x="24.0" y="52.0" width="712.0" height="54.0" rx="8" fill="#ffffff" stroke="#c3c5c8"/>
+<text x="38.0" y="74.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="600" fill="#151515" text-anchor="start">Your program</text>
+<text x="38.0" y="94.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#525355" text-anchor="start">use hdfor; one type(hdf5_file) for each file; errors are values, nothing is printed</text>
+<line x1="380.0" y1="106.0" x2="380.0" y2="116.0" stroke="#525355" stroke-width="1.5"/>
+<path d="M375.0 115.0L380.0 122.0L385.0 115.0z" fill="#525355"/>
+<rect x="24.0" y="122.0" width="712.0" height="54.0" rx="8" fill="#e3f0ea" stroke="#0d7a55"/>
+<text x="38.0" y="144.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="600" fill="#151515" text-anchor="start">hdf5_file: calls by path</text>
+<text x="38.0" y="164.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#525355" text-anchor="start">write  read  declare  append  dataset  visit  info  delete  move  copy  flush  close</text>
+<line x1="210.0" y1="176.0" x2="210.0" y2="186.0" stroke="#525355" stroke-width="1.5"/>
+<path d="M205.0 185.0L210.0 192.0L215.0 185.0z" fill="#525355"/>
+<line x1="550.0" y1="176.0" x2="550.0" y2="186.0" stroke="#525355" stroke-width="1.5"/>
+<path d="M545.0 185.0L550.0 192.0L555.0 185.0z" fill="#525355"/>
+<rect x="24.0" y="192.0" width="348.0" height="72.0" rx="8" fill="#ffffff" stroke="#c3c5c8"/>
+<text x="38.0" y="214.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="600" fill="#151515" text-anchor="start">Reader</text>
+<text x="38.0" y="234.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#525355" text-anchor="start">superblock, object headers, B-trees,</text>
+<text x="38.0" y="256.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#525355" text-anchor="start">heaps, datatypes, chunk indexes</text>
+<rect x="388.0" y="192.0" width="348.0" height="72.0" rx="8" fill="#ffffff" stroke="#c3c5c8"/>
+<text x="402.0" y="214.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="600" fill="#151515" text-anchor="start">Writer</text>
+<text x="402.0" y="234.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#525355" text-anchor="start">the objects in memory; data written as</text>
+<text x="402.0" y="256.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#525355" text-anchor="start">they come, metadata laid out at flush and close</text>
+<line x1="380.0" y1="264.0" x2="380.0" y2="274.0" stroke="#525355" stroke-width="1.5"/>
+<path d="M375.0 273.0L380.0 280.0L385.0 273.0z" fill="#525355"/>
+<rect x="24.0" y="280.0" width="712.0" height="54.0" rx="8" fill="#ffffff" stroke="#c3c5c8"/>
+<text x="38.0" y="302.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="600" fill="#151515" text-anchor="start">Filters, in Fortran</text>
+<text x="38.0" y="322.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#525355" text-anchor="start">deflate, shuffle, Fletcher-32, n-bit, scale-offset: read and written; szip, LZF, zstd: read</text>
+<line x1="380.0" y1="334.0" x2="380.0" y2="344.0" stroke="#525355" stroke-width="1.5"/>
+<path d="M375.0 343.0L380.0 350.0L385.0 343.0z" fill="#525355"/>
+<rect x="24.0" y="350.0" width="169.0" height="50.0" rx="8" fill="#ffffff" stroke="#c3c5c8"/>
+<text x="36.0" y="371.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="13" font-weight="600" fill="#151515" text-anchor="start">stream_store</text>
+<text x="36.0" y="390.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#525355" text-anchor="start">a file on disk</text>
+<rect x="205.0" y="350.0" width="169.0" height="50.0" rx="8" fill="#ffffff" stroke="#c3c5c8"/>
+<text x="217.0" y="371.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="13" font-weight="600" fill="#151515" text-anchor="start">memory_store</text>
+<text x="217.0" y="390.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#525355" text-anchor="start">bytes in memory</text>
+<rect x="386.0" y="350.0" width="169.0" height="50.0" rx="8" fill="#ffffff" stroke="#c3c5c8"/>
+<text x="398.0" y="371.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="13" font-weight="600" fill="#151515" text-anchor="start">image</text>
+<text x="398.0" y="390.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#525355" text-anchor="start">a file being written</text>
+<rect x="567.0" y="350.0" width="169.0" height="50.0" rx="8" fill="#ffffff" stroke="#c3c5c8"/>
+<text x="579.0" y="371.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="13" font-weight="600" fill="#151515" text-anchor="start">mpi_store</text>
+<text x="579.0" y="390.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#525355" text-anchor="start">MPI-IO, all the ranks</text>
+<text x="380.0" y="426.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="13" font-weight="600" fill="#151515" text-anchor="middle">an HDF5 file: read by the HDF5 library, h5py, netCDF, ParaView and every HDF5 tool</text>
+<text x="380.0" y="450.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#525355" text-anchor="middle">Fortran 2018 only: PENF for the kinds, zip-fortran for deflate; no C, no HDF5 library</text>
+</svg>

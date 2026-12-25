@@ -6,24 +6,48 @@ title: Design
 
 HDFor is made of layers, and each one knows only the layer below it.
 
-```mermaid
-flowchart TD
-  api["<b>hdf5_file</b><br>open, read, write, close: paths and arrays"]
-  objects["<b>objects</b><br>groups, datasets, attributes, kinds and shapes"]
-  structures["<b>structures</b><br>superblock, headers, B-trees, heaps, chunk indexes"]
-  metadata["<b>bytes and checksums</b><br>numbers to and from bytes, lookup3, Fletcher-32, Adler-32"]
-  store["<b>byte store</b><br>bytes at a position, and nothing else"]
-  api --> objects --> structures --> metadata --> store
-  store --> stream["<b>stream_store</b><br>Fortran stream access"]
-  store --> mpi["<b>mpi_store</b><br>MPI-IO, every rank of a communicator"]
-```
+<div class="hdfor-figure">
+
+![The layers of HDFor: a program calls hdf5_file by path; a reader and a writer turn the calls into the structures of the format; filters in Fortran compress; four stores hold the bytes: a file, memory, an image of a file being written, MPI-IO](/figures/architecture.svg){.light-only}
+![The layers of HDFor](/figures/architecture-dark.svg){.dark-only}
+
+</div>
+
+- **`hdf5_file`** (`hdfor_file.F90`) is what a program uses: every call by path, or through the handle of a dataset, with an
+  optional error.
+- **The reader** (`hdfor_context.F90` and the modules of each structure: `hdfor_superblock`, `hdfor_header`, `hdfor_btree`,
+  `hdfor_heap`, `hdfor_group`, `hdfor_types`, `hdfor_chunk`, `hdfor_walk`) follows a file from its superblock to the data.
+- **The writer** (`hdfor_writer.F90`) keeps the objects of a file being written in memory, puts each dataset's data in the
+  file as it comes, and lays out the metadata at `flush` and `close`: headers, heaps and B-trees after the data, the
+  superblock last.
+- **The filters** (`hdfor_filter`, `hdfor_filter_bits`, `hdfor_zlib`, `hdfor_szip`, `hdfor_lzf`, `hdfor_zstd`) compress
+  and check chunks, in Fortran: deflate from zip-fortran, the rest in HDFor.
+- **The stores** hold the bytes.
+
+## What a file is made of
+
+<div class="hdfor-figure">
+
+![The bytes of plate.h5, the first file of the tutorial, by address: the superblock at byte 0, then the data of x, y and the temperature, then four object headers; the data are written first, the metadata at close, the superblock last](/figures/anatomy.svg){.light-only}
+![The bytes of plate.h5, the first file of the tutorial, by address](/figures/anatomy-dark.svg){.dark-only}
+
+</div>
+
+The data go to the file as they come; the metadata that says where they are is written once, after them, when the file is
+flushed or closed, and the superblock, the first bytes of the file, last. Until then the file holds no superblock and no
+tool opens it: a file is whole up to its last `flush`, or is not a file ([A program that may not reach the
+end](./writing#a-program-that-may-not-reach-the-end)). A change adds after the end and leaves what was there; the objects that
+must keep their address, dimension scales and those of a file written with `swmr=.true.`, get their first block written
+again in place, leading to the rest ([Changing a file](./writing#changing-a-file)).
 
 ## The byte store
 
-`byte_store` is an abstract type: open, create, read and write numbers at a position, size, flush, close. The one that exists,
-`stream_store` is a file opened by Fortran's stream access. Nothing above it names a Fortran unit, so that another store takes its
-place without a change elsewhere: `mpi_store` (`src/mpi/`, compiled only by the MPI modes) writes a file from all the ranks of an
-MPI program.
+`byte_store` is an abstract type: open, create, read and write numbers at a position, size, flush, close. `stream_store` is a
+file opened by Fortran's stream access; `memory_store` a file in an array of bytes ([Files in memory](./writing#files-in-memory));
+the image store a file being written as it would be if it were flushed now, which the reading calls of a file being written read
+([Reading a file being written](./reading#reading-a-file-being-written)). Nothing above them names a Fortran unit, so that another
+store takes their place without a change elsewhere: `mpi_store` (`src/mpi/`, compiled only by the MPI modes) writes a file from
+all the ranks of an MPI program.
 
 The store also knows its ranks: which rank this is, how many there are, which rank's writes reach the file, and the two things
 the ranks must do together, agree that none has failed and sum numbers. A store of one process answers them alone; `mpi_store`

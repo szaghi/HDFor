@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="630" viewBox="0 0 760 630" role="img" aria-label="The official HDF5 API in HDFor: 259 of 642 routines with a call today">
+<title>The official HDF5 API in HDFor: 259 of 642 routines with a call today</title>
+<rect x="0.5" y="0.5" width="759" height="629" rx="10" fill="#141820" stroke="#2a313b"/>
+<text x="24.0" y="34.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="16" font-weight="600" fill="#e8ecf0" text-anchor="start">The official HDF5 API, routine by routine</text>
+<text x="24.0" y="56.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">259 of 642 routines have a call of HDFor; the others, a reason in the map (no identifiers, no property lists, ...)</text>
+<rect x="24.0" y="68.0" width="12.0" height="12.0" rx="2" fill="#00b07c"/>
+<text x="42.0" y="79.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">a call today</text>
+<rect x="140.0" y="68.0" width="12.0" height="12.0" rx="2" fill="#5d646d"/>
+<text x="158.0" y="79.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">none, and why</text>
+<text x="24.0" y="106.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5P</text>
+<text x="56.0" y="106.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">Property lists</text>
+<rect x="300.0" y="95.0" width="68.6" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="370.6" y="95.0" width="303.4" height="14.0" rx="2" fill="#5d646d"/>
+<text x="680.0" y="106.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">31 / 168</text>
+<text x="24.0" y="128.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">C</text>
+<text x="40.0" y="128.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">the routines VTKFortran binds</text>
+<rect x="300.0" y="117.0" width="117.4" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="419.4" y="117.0" width="48.7" height="14.0" rx="2" fill="#5d646d"/>
+<text x="474.1" y="128.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">53 / 75</text>
+<text x="24.0" y="150.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5T</text>
+<text x="56.0" y="150.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">Datatypes</text>
+<rect x="300.0" y="139.0" width="64.2" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="366.2" y="139.0" width="68.6" height="14.0" rx="2" fill="#5d646d"/>
+<text x="440.9" y="150.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">29 / 60</text>
+<text x="24.0" y="172.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5A</text>
+<text x="56.0" y="172.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">Attributes</text>
+<rect x="300.0" y="161.0" width="44.3" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="346.3" y="161.0" width="42.1" height="14.0" rx="2" fill="#5d646d"/>
+<text x="394.4" y="172.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">20 / 39</text>
+<text x="24.0" y="194.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5S</text>
+<text x="56.0" y="194.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">Dataspaces and selections</text>
+<rect x="300.0" y="183.0" width="24.4" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="326.4" y="183.0" width="55.4" height="14.0" rx="2" fill="#5d646d"/>
+<text x="387.7" y="194.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">11 / 36</text>
+<text x="24.0" y="216.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5F</text>
+<text x="56.0" y="216.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">Files</text>
+<rect x="300.0" y="205.0" width="17.7" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="319.7" y="205.0" width="44.3" height="14.0" rx="2" fill="#5d646d"/>
+<text x="370.0" y="216.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">8 / 28</text>
+<text x="24.0" y="238.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5G</text>
+<text x="56.0" y="238.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">Groups</text>
+<rect x="300.0" y="227.0" width="28.8" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="330.8" y="227.0" width="33.2" height="14.0" rx="2" fill="#5d646d"/>
+<text x="370.0" y="238.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">13 / 28</text>
+<text x="24.0" y="260.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5D</text>
+<text x="56.0" y="260.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">Datasets</text>
+<rect x="300.0" y="249.0" width="28.8" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="330.8" y="249.0" width="31.0" height="14.0" rx="2" fill="#5d646d"/>
+<text x="367.8" y="260.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">13 / 27</text>
+<text x="24.0" y="282.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5O</text>
+<text x="56.0" y="282.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">Objects</text>
+<rect x="300.0" y="271.0" width="15.5" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="317.5" y="271.0" width="42.1" height="14.0" rx="2" fill="#5d646d"/>
+<text x="365.6" y="282.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">7 / 26</text>
+<text x="24.0" y="304.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5L</text>
+<text x="56.0" y="304.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">Links</text>
+<rect x="300.0" y="293.0" width="28.8" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="330.8" y="293.0" width="19.9" height="14.0" rx="2" fill="#5d646d"/>
+<text x="356.7" y="304.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">13 / 22</text>
+<text x="24.0" y="326.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5E</text>
+<text x="56.0" y="326.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">Errors</text>
+<rect x="300.0" y="315.0" width="15.5" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="317.5" y="315.0" width="28.8" height="14.0" rx="2" fill="#5d646d"/>
+<text x="352.3" y="326.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">7 / 20</text>
+<text x="24.0" y="348.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5LT</text>
+<text x="64.0" y="348.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">Lite (high level)</text>
+<rect x="300.0" y="337.0" width="44.3" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="346.3" y="337.0" width="0.0" height="14.0" rx="2" fill="#5d646d"/>
+<text x="352.3" y="348.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">20 / 20</text>
+<text x="24.0" y="370.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5R</text>
+<text x="56.0" y="370.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">References</text>
+<rect x="300.0" y="359.0" width="31.0" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="333.0" y="359.0" width="11.1" height="14.0" rx="2" fill="#5d646d"/>
+<text x="350.1" y="370.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">14 / 19</text>
+<text x="24.0" y="392.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5VL</text>
+<text x="64.0" y="392.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">Virtual object layer</text>
+<rect x="300.0" y="381.0" width="0.0" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="300.0" y="381.0" width="28.8" height="14.0" rx="2" fill="#5d646d"/>
+<text x="336.8" y="392.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">0 / 13</text>
+<text x="24.0" y="414.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5IM</text>
+<text x="64.0" y="414.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">Images (high level)</text>
+<rect x="300.0" y="403.0" width="0.0" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="300.0" y="403.0" width="26.6" height="14.0" rx="2" fill="#5d646d"/>
+<text x="334.6" y="414.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">0 / 12</text>
+<text x="24.0" y="436.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5DS</text>
+<text x="64.0" y="436.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">Dimension scales (high level)</text>
+<rect x="300.0" y="425.0" width="15.5" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="317.5" y="425.0" width="8.9" height="14.0" rx="2" fill="#5d646d"/>
+<text x="332.4" y="436.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">7 / 11</text>
+<text x="24.0" y="458.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5TB</text>
+<text x="64.0" y="458.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">Tables (high level)</text>
+<rect x="300.0" y="447.0" width="19.9" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="321.9" y="447.0" width="4.4" height="14.0" rx="2" fill="#5d646d"/>
+<text x="332.4" y="458.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">9 / 11</text>
+<text x="24.0" y="480.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5ES</text>
+<text x="64.0" y="480.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">Event sets</text>
+<rect x="300.0" y="469.0" width="2.2" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="304.2" y="469.0" width="19.9" height="14.0" rx="2" fill="#5d646d"/>
+<text x="330.1" y="480.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">1 / 10</text>
+<text x="24.0" y="502.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5I</text>
+<text x="56.0" y="502.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">Identifiers</text>
+<rect x="300.0" y="491.0" width="0.0" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="300.0" y="491.0" width="15.5" height="14.0" rx="2" fill="#5d646d"/>
+<text x="323.5" y="502.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">0 / 7</text>
+<text x="24.0" y="524.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5DO</text>
+<text x="64.0" y="524.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">Datasets, optimized (high level)</text>
+<rect x="300.0" y="513.0" width="4.4" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="306.4" y="513.0" width="4.4" height="14.0" rx="2" fill="#5d646d"/>
+<text x="316.9" y="524.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">2 / 4</text>
+<text x="24.0" y="546.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5</text>
+<text x="48.0" y="546.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">The library</text>
+<rect x="300.0" y="535.0" width="0.0" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="300.0" y="535.0" width="6.6" height="14.0" rx="2" fill="#5d646d"/>
+<text x="314.6" y="546.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">0 / 3</text>
+<text x="24.0" y="568.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#e8ecf0" text-anchor="start">H5Z</text>
+<text x="56.0" y="568.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#a9b1bb" text-anchor="start">Filters</text>
+<rect x="300.0" y="557.0" width="2.2" height="14.0" rx="2" fill="#00b07c"/>
+<rect x="304.2" y="557.0" width="4.4" height="14.0" rx="2" fill="#5d646d"/>
+<text x="314.6" y="568.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">1 / 3</text>
+<text x="24.0" y="610.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">Source: docs/reference/api-map.md, which scripts/check_api_map.py checks against the sources of HDF5 2.0 and VTKFortran</text>
+</svg>
