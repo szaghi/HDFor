@@ -23,23 +23,23 @@
 <line x1="656.0" y1="90.0" x2="656.0" y2="336.0" stroke="#2a313b" stroke-width="1"/>
 <text x="656.0" y="352.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="middle">1.2</text>
 <text x="24.0" y="114.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="start">write 70 MB, on disk</text>
-<rect x="230.0" y="103.0" width="333.7" height="16.0" rx="3" fill="#00b07c"/>
-<text x="736.0" y="115.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="end">0.94</text>
+<rect x="230.0" y="103.0" width="326.6" height="16.0" rx="3" fill="#00b07c"/>
+<text x="736.0" y="115.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="end">0.92</text>
 <text x="24.0" y="144.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="start">write 562 MB, on disk</text>
-<rect x="230.0" y="133.0" width="301.8" height="16.0" rx="3" fill="#00b07c"/>
-<text x="736.0" y="145.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="end">0.85</text>
+<rect x="230.0" y="133.0" width="337.2" height="16.0" rx="3" fill="#00b07c"/>
+<text x="736.0" y="145.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="end">0.95</text>
 <text x="24.0" y="174.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="start">write 2.2 GB, on disk</text>
-<rect x="230.0" y="163.0" width="326.6" height="16.0" rx="3" fill="#00b07c"/>
-<text x="736.0" y="175.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="end">0.92</text>
+<rect x="230.0" y="163.0" width="330.2" height="16.0" rx="3" fill="#00b07c"/>
+<text x="736.0" y="175.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="end">0.93</text>
 <text x="24.0" y="204.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="start">read 562 MB, 1,280 datasets</text>
-<rect x="230.0" y="193.0" width="328.7" height="16.0" rx="3" fill="#00b07c"/>
-<text x="736.0" y="205.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="end">0.93</text>
+<rect x="230.0" y="193.0" width="338.3" height="16.0" rx="3" fill="#00b07c"/>
+<text x="736.0" y="205.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="end">0.95</text>
 <text x="24.0" y="234.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="start">write 100,000 small datasets</text>
-<rect x="230.0" y="223.0" width="106.0" height="16.0" rx="3" fill="#00b07c"/>
-<text x="736.0" y="235.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="end">0.30</text>
+<rect x="230.0" y="223.0" width="138.5" height="16.0" rx="3" fill="#00b07c"/>
+<text x="736.0" y="235.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="end">0.39</text>
 <text x="24.0" y="264.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="start">read 100,000 small datasets</text>
-<rect x="230.0" y="253.0" width="101.4" height="16.0" rx="3" fill="#00b07c"/>
-<text x="736.0" y="265.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="end">0.29</text>
+<rect x="230.0" y="253.0" width="128.0" height="16.0" rx="3" fill="#00b07c"/>
+<text x="736.0" y="265.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="end">0.36</text>
 <text x="24.0" y="294.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="start">7 ranks, one file, 615 MB</text>
 <rect x="230.0" y="283.0" width="285.8" height="16.0" rx="3" fill="#00b07c"/>
 <text x="736.0" y="295.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="end">0.80</text>
@@ -47,5 +47,5 @@
 <rect x="230.0" y="313.0" width="229.0" height="16.0" rx="3" fill="#00b07c"/>
 <text x="736.0" y="325.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="end">0.65</text>
 <line x1="585.0" y1="86.0" x2="585.0" y2="338.0" stroke="#e76624" stroke-width="2.5"/>
-<text x="24.0" y="374.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">gfortran 16.2, one workstation, medians of 21 runs (2026-12-15 to 18); details and nvfortran: Performance</text>
+<text x="24.0" y="374.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">gfortran 16.2, one workstation, medians of 21 runs: one process 2026-12-25, 7 ranks 2026-12-16 and 18; details and nvfortran: Performance</text>
 </svg>

@@ -210,12 +210,12 @@ def coverage(theme: dict[str, str]) -> str:
 # (label, time of HDFor, time of the library, the text of docs/guide/performance.md each pair is read from); the library's
 # time is computed from a difference where the page gives one: time / (1 + difference)
 SPEED = [
-    ("write 70 MB, on disk", 0.020, 0.020 / (1 - 0.06), "0.020 s, -6 %"),
-    ("write 562 MB, on disk", 0.138, 0.138 / (1 - 0.15), "0.138 s, -15 %"),
-    ("write 2.2 GB, on disk", 0.499, 0.499 / (1 - 0.08), "0.499 s, -8 %"),
-    ("read 562 MB, 1,280 datasets", 0.075, 0.081, "| gfortran 16.2 | disk | 0.075 s | 0.081 s | -7 % |"),
-    ("write 100,000 small datasets", 0.23, 0.77, "| gfortran 16.2 | write | 0.23 s | 0.77 s |"),
-    ("read 100,000 small datasets", 0.24, 0.84, "| gfortran 16.2 | read | 0.24 s | 0.84 s |"),
+    ("write 70 MB, on disk", 0.024, 0.024 / (1 - 0.08), "0.024 s, -8 %"),
+    ("write 562 MB, on disk", 0.194, 0.194 / (1 - 0.05), "0.194 s, -5 %"),
+    ("write 2.2 GB, on disk", 1.167, 1.167 / (1 - 0.07), "1.167 s, -7 %"),
+    ("read 562 MB, 1,280 datasets", 0.081, 0.085, "| gfortran 16.2 | disk | 0.081 s | 0.085 s | -6 % |"),
+    ("write 100,000 small datasets", 0.32, 0.82, "| gfortran 16.2 | write | 0.32 s | 0.82 s |"),
+    ("read 100,000 small datasets", 0.31, 0.86, "| gfortran 16.2 | read | 0.31 s | 0.86 s |"),
     ("7 ranks, one file, 615 MB", 0.155, 0.155 / (1 - 0.195), "0.155 s, -19.5 %"),
     ("7 ranks, a time series, 671 MB", 0.433, 0.433 / (1 - 0.355), "0.433 s, -35.5 %"),
 ]
@@ -252,8 +252,8 @@ def speed(theme: dict[str, str]) -> str:
         svg.rect(x0, y + 7, ratio * scale, row - 14, "hdfor", 3)
         svg.text(w - 24, y + 19, f"{ratio:.2f}", 12, "ink", "end", mono=True)
     svg.line(x0 + scale, top - 10, x0 + scale, top + row * len(SPEED) + 2, "hdf5", 2.5)
-    svg.text(24, h - 20, "gfortran 16.2, one workstation, medians of 21 runs (2026-12-15 to 18); details and nvfortran: "
-             "Performance", 11, "muted")
+    svg.text(24, h - 20, "gfortran 16.2, one workstation, medians of 21 runs: one process 2026-12-25, 7 ranks 2026-12-16 and 18;"
+             " details and nvfortran: Performance", 11, "muted")
     return svg.done()
 
 

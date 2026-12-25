@@ -4,30 +4,32 @@ title: Performance
 
 # Performance
 
-In short: written and read in one program by both, the same datasets take HDFor 85 to 94 % of the time of the HDF5 library
-2.3.0 when they are large, 30 % when they are 100,000 small ones (HDFor writes the metadata of a file at once), and 65 to
-80 % from 7 MPI ranks into one file; on clusters the file system decides more than either library
+In short: written and read in one program by both, the same datasets take HDFor 86 to 97 % of the time of the HDF5 library
+2.3.0 when they are large, 36 to 70 % when they are 100,000 small ones (HDFor writes the metadata of a file at once), and 65
+to 80 % from 7 MPI ranks into one file; on clusters the file system decides more than either library
 ([MPI-IO and file systems](./mpi-io)). The figure is drawn by `scripts/figures.py` from the tables below, with gfortran.
 
 <div class="hdfor-figure">
 
-![The time of HDFor against the HDF5 library 2.3.0 in the same program: 0.85 to 0.94 for large datasets, 0.29 and 0.30 for 100,000 small ones, 0.65 and 0.80 for one file from 7 MPI ranks](/figures/speed.svg){.light-only}
-![The time of HDFor against the HDF5 library 2.3.0 in the same program: 0.85 to 0.94 for large datasets, 0.29 and 0.30 for 100,000 small ones, 0.65 and 0.80 for one file from 7 MPI ranks](/figures/speed-dark.svg){.dark-only}
+![The time of HDFor against the HDF5 library 2.3.0 in the same program: 0.92 to 0.95 for large datasets, 0.36 and 0.39 for 100,000 small ones, 0.65 and 0.80 for one file from 7 MPI ranks](/figures/speed.svg){.light-only}
+![The time of HDFor against the HDF5 library 2.3.0 in the same program: 0.92 to 0.95 for large datasets, 0.36 and 0.39 for 100,000 small ones, 0.65 and 0.80 for one file from 7 MPI ranks](/figures/speed-dark.svg){.dark-only}
 
 </div>
 
 HDFor against the HDF5 library (2.3.0), in one program that does the same with each in turn, `src/bench/hdfor_bench.F90`. A file
 holds blocks of 5 datasets of 38 x 38 x 38 reals of 8 bytes, contiguous. Times are from the opening of the file to its closing,
-medians of 21 repetitions, one process, on a workstation in use (16 threads, WSL2, 2026-12-15).
+medians of 21 repetitions, one process, on a workstation (16 threads, WSL2), in the images of
+[fortran-toolchains](https://github.com/szaghi/fortran-toolchains) `gnu-16.2` and `nvhpc-26.9` (HDF5 2.3.0 built by the same
+compiler), the branch `main` of 2026-12-25. Memory is `/dev/shm`, disk the file system of WSL2 (ext4) through a bind mount.
 
 ## Writing
 
 | Compiler | Where | 70 MB | 562 MB | 2,195 MB |
 |---|---|---|---|---|
-| gfortran 16.2 | memory | 0.021 s, -16 % | 0.162 s, -11 % | 0.603 s, -8 % |
-| gfortran 16.2 | disk | 0.020 s, -6 % | 0.138 s, -15 % | 0.499 s, -8 % |
-| nvfortran 26.9 | memory | 0.019 s, -16 % | 0.159 s, -13 % | 0.582 s, -7 % |
-| nvfortran 26.9 | disk | 0.020 s, -8 % | 0.141 s, -16 % | 0.538 s, -11 % |
+| gfortran 16.2 | memory | 0.018 s, -14 % | 0.152 s, -13 % | 0.618 s, -9 % |
+| gfortran 16.2 | disk | 0.024 s, -8 % | 0.194 s, -5 % | 1.167 s, -7 % |
+| nvfortran 26.9 | memory | 0.023 s, -11 % | 0.197 s, -5 % | 0.692 s, -12 % |
+| nvfortran 26.9 | disk | 0.031 s, -4 % | 0.256 s, -3 % | 1.376 s, -4 % |
 
 The time of HDFor, and its difference from that of the library. The files are written without waiting for the disk, which is given
 the time to finish before each one. Without that wait the times on disk double and change from run to run, because one file pays
@@ -39,10 +41,10 @@ for the one before; the differences then go from -31 % to +10 %, and say nothing
 
 | Compiler | Where | HDFor | HDF5 library | Difference |
 |---|---|---|---|---|
-| gfortran 16.2 | memory | 0.114 s | 0.124 s | -8 % |
-| gfortran 16.2 | disk | 0.075 s | 0.081 s | -7 % |
-| nvfortran 26.9 | memory | 0.130 s | 0.136 s | -4 % |
-| nvfortran 26.9 | disk | 0.079 s | 0.084 s | -7 % |
+| gfortran 16.2 | memory | 0.118 s | 0.129 s | -8 % |
+| gfortran 16.2 | disk | 0.081 s | 0.085 s | -6 % |
+| nvfortran 26.9 | memory | 0.121 s | 0.125 s | -3 % |
+| nvfortran 26.9 | disk | 0.089 s | 0.093 s | -4 % |
 
 ## Many small datasets
 
@@ -50,13 +52,15 @@ for the one before; the differences then go from -31 % to +10 %, and say nothing
 
 | Compiler | | HDFor | HDF5 library |
 |---|---|---|---|
-| gfortran 16.2 | write | 0.23 s | 0.77 s |
-| gfortran 16.2 | read | 0.24 s | 0.84 s |
-| nvfortran 26.9 | write | 0.41 s | 0.83 s |
-| nvfortran 26.9 | read | 0.29 s | 0.90 s |
+| gfortran 16.2 | write | 0.32 s | 0.82 s |
+| gfortran 16.2 | read | 0.31 s | 0.86 s |
+| nvfortran 26.9 | write | 0.67 s | 0.96 s |
+| nvfortran 26.9 | read | 0.48 s | 1.26 s |
 
 HDFor writes the metadata of a whole file at once, when it is closed; the library keeps its B-trees and heaps up to date at each
-dataset.
+dataset. In memory; these times move with the machine from one run to the next, the library's as much as HDFor's: with
+gfortran, the releases 0.8, 0.9, 1.0 and `main` took 0.26 to 0.40 s against the library's 0.70 to 1.16 s, in the same runs,
+HDFor 30 to 43 % of the library at every one.
 
 ## Finding names
 

@@ -172,7 +172,7 @@ identifiers HDFor does without ([the map](/reference/api-map)).
 
 <figure>
 
-[![The time of HDFor against the HDF5 library 2.3.0 in the same program: 0.85 to 0.94 for large datasets, 0.29 and 0.30 for 100,000 small ones, 0.65 and 0.80 for one file from 7 MPI ranks](/figures/speed.svg){.light-only}![The time of HDFor against the HDF5 library 2.3.0 in the same program](/figures/speed-dark.svg){.dark-only}](/guide/performance)
+[![The time of HDFor against the HDF5 library 2.3.0 in the same program: 0.92 to 0.95 for large datasets, 0.36 and 0.39 for 100,000 small ones, 0.65 and 0.80 for one file from 7 MPI ranks](/figures/speed.svg){.light-only}![The time of HDFor against the HDF5 library 2.3.0 in the same program](/figures/speed-dark.svg){.dark-only}](/guide/performance)
 
 <figcaption>
 
