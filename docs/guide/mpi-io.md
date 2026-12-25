@@ -64,6 +64,7 @@ What is behind each row:
 |---|---|---|
 | `create`, `open` | `MPI_File_open` (`create` deletes the file first, on rank 0) | every rank |
 | `write` of an owned dataset | `MPI_File_write_at`, independent; held up to `gather=` bytes | its owner |
+| `write(..., nonblocking=.true.)` of an owned dataset | `MPI_File_iwrite_at`, completed by `wait`, `flush` or `close` ([Writing while computing](./parallel#writing-while-computing)) | its owner |
 | `write` of a shared dataset | `MPI_File_write_all` through an indexed view of the rank's elements | every rank |
 | `write` of a shared dataset compressed | the parts of chunks sent to one rank (`MPI_Alltoallv`), then `MPI_File_write_at` of each chunk | its holder |
 | metadata, at `flush` and `close` | `MPI_File_write_at` | rank 0 |

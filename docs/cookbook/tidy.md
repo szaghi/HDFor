@@ -4,6 +4,10 @@ title: Tidy a file
 
 # Tidy a file
 
+::: info Not in version 1.0.0
+Deleting objects, `move` and `compact` are on the branch `main`, for the next release ([changelog](/guide/changelog)).
+:::
+
 A run kept everything: five steps, each with a field to keep and a scratch field nobody needs. Open the file to change
 it, delete what goes, move what stays to a name that says what it is:
 

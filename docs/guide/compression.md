@@ -37,6 +37,10 @@ files](./parallel#compression).
 
 ### Keeping only the bits that matter
 
+::: info Not in version 1.0.0
+Writing n-bit and scale-offset (`nbit=`, `scale_offset=`) is on the branch `main`, for the next release; reading them is in 1.0.0 ([changelog](./changelog)).
+:::
+
 Two filters of the HDF5 library store fewer bits of each number; every HDF5 tool reads them, with no plugin:
 
 ```fortran

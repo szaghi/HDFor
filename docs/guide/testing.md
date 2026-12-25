@@ -215,7 +215,8 @@ The scripts, in `scripts/`:
 | `fuzz.py` | damaged files read: no crash, no hang ([Damaged files](#damaged-files)) |
 | `check_api_map.py` | [the map of the official API](/reference/api-map) against the sources it maps |
 | `bench.sh`, `bench_lookup.sh` | HDFor against the HDF5 library and h5py, serial ([Performance](./performance)) |
-| `bench_mpi.sh`, `bench_mpi.slurm`, `bench_series.sh`, `bench_replica.slurm` | one file of all the ranks, HDFor against parallel HDF5 and MPI-IO alone, on a machine or a Slurm cluster ([Performance](./performance#parallel-files)) |
+| `bench_mpi.sh`, `bench_mpi.slurm`, `bench_mpi.pbs`, `bench_series.sh`, `bench_replica.slurm` | one file of all the ranks, HDFor against parallel HDF5 and MPI-IO alone, on a machine, a Slurm or a PBS cluster ([Performance](./performance#parallel-files)) |
+| `bench_gpu.sh`, `bench_gpu.slurm` | a GPU code's checkpoint written while the GPU computes, and an array written by MPI-IO from the GPU against copied to the host first; nvfortran ([Data on the GPU](./parallel#data-on-the-gpu)) |
 | `map_damage.py`, `posix_trace.c`, `trace_summary.py` | where a file of several nodes differs and who wrote it; the system calls of every rank, timed ([How to check a machine](./mpi-io#how-to-check-a-machine)) |
 | `docs_examples.sh`, `gallery.sh`, `ansi2svg.py`, `og_card.py` | the examples of the documentation built and run, their outputs and the images of the site regenerated |
 | `check_landing.py` | the landing pages (README and the home page) against the family's common elements |

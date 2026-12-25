@@ -53,4 +53,6 @@ every check of the compiler (2026-12-16, gfortran 16.2):
 
 What a checksum does not cover cannot be told from sound data: the values of a dataset written without Fletcher-32, and
 the metadata of the older format (superblocks 0 and 1, and the B-tree of the chunks), where HDFor checks the order and the limits of what it reads. Datasets that
-HDFor compresses have a checksum for each chunk: see [Compression](./compression).
+HDFor compresses have a checksum for each chunk: see [Compression](./compression). In a file of several ranks, an error goes
+to the rank that made it; one that leaves the file unfinished (a write failed halfway, a declaration that differs between
+ranks) reaches every rank at the next `flush` or `close`: [Parallel files](./parallel#errors).

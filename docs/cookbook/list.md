@@ -4,6 +4,10 @@ title: List what a file holds
 
 # List what a file holds
 
+::: info Not in version 1.0.0
+`visit` and `info` are on the branch `main`, for the next release; with 1.0.0, `names` and `kind_of` list a group ([Reading a file](/guide/reading#open-look-around-close)).
+:::
+
 Somebody gives you a file. `visit` lists every object in it, once each, depth first and by name, as h5py's `visititems`
 does; `info` tells what each is, how its data are stored and how many bytes they take:
 

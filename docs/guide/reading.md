@@ -45,8 +45,9 @@ This lists a whole file:
 
 <<< @/examples/snippets/read_file-read.F90{fortran}
 
-The variable has one of the kinds of [PENF](https://github.com/szaghi/PENF), `R8P`, `R4P`, `I8P`, `I4P`, `I2P` and `I1P`, or is of
-type character; its rank is 0 to 7. The order of the bytes is converted when the file has the other one.
+The variable has one of the kinds of [PENF](https://github.com/szaghi/PENF), `R8P`, `R4P`, `I8P`, `I4P`, `I2P` and `I1P`, or is
+logical, complex (rank 0 to 6) or of type character; its rank is 0 to 7. Tables, sequences and references have calls of their
+own, below. The order of the bytes is converted when the file has the other one.
 
 ## Kinds
 
@@ -61,7 +62,7 @@ Fortran has no unsigned integers. `kind_of` names those of a file by their width
 read as if they were signed and one size wider: `uint8` into `I2P`, `I4P`, `I8P`, `R4P` or `R8P` with nothing asked,
 `uint32` into `I8P` or `R8P`. Into their own width they need `convert=.true.`, and a value above the signed range is then an
 error (255 does not fit in `I1P`). `uint64` has no wider kind: it is read into `I8P` as long as every value is at most
-`huge(1_I8P)`, and a larger one is an error, with its value in the message (szaghi/HDFor#4, D6).
+`huge(1_I8P)`, and a larger one is an error, with its value in the message ([D6](./decisions#d6-kinds-that-fortran-has-not)).
 
 ```fortran
 integer(I2P) :: types(1000)
@@ -216,6 +217,10 @@ An attribute is read like a dataset, with its name in `attribute` and the path o
 
 ## Walking a file
 
+::: info Not in version 1.0.0
+`visit` and `info` are on the branch `main`, for the next release ([changelog](./changelog)).
+:::
+
 `visit` lists every object below a group, once each, depth first, the links of each group in the order of their names, as
 h5py's `visititems` (`H5Ovisit`) does: along hard links only, an object reached again by another link left out. `info`
 tells what is known of an object, `type(hdf5_info)`:
@@ -276,6 +281,10 @@ rank holds in memory are not in its image (they read as zeros), and what the oth
 read again after `close`. A box through a handle (`read(d, x, start=)`) is read in a file open to be read.
 
 ## While another program writes it
+
+::: info Not in version 1.0.0
+`swmr=` and `refresh` are on the branch `main`, for the next release ([changelog](./changelog)).
+:::
 
 One program writes a file, others read it as it grows, as HDF5's single-writer, many-readers mode (SWMR), for monitoring a
 run in place. The writer creates the file with `swmr=.true.` and flushes when its readers should see what it wrote; a reader

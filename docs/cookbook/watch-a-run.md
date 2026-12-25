@@ -4,6 +4,10 @@ title: Watch a run while it writes
 
 # Watch a run while it writes
 
+::: info Not in version 1.0.0
+`swmr=` and `refresh` are on the branch `main`, for the next release ([changelog](/guide/changelog)).
+:::
+
 A solver runs for days and writes its residuals, probes or fields into one file; you want to look at them now, from a
 monitor of your own, a notebook or a plot, without stopping it. HDF5 calls this *single writer, many readers* (SWMR).
 

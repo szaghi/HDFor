@@ -293,7 +293,7 @@ against `update self` and a write from the host (D20 of the [plan](https://githu
 Medians of 21 writes of 256 MB a rank; every file read back right.
 
 From the GPU the write takes 23 to 37 % less: more than the copy to the host alone. HDFor does not take arrays on the GPU
-for now (D20): it would need to know the memory of the GPU, and to gather the interiors of the blocks there, for a gain
+for now ([D20](./decisions#d20-5-6-device-buffers-handed-to-mpi-io)): it would need to know the memory of the GPU, and to gather the interiors of the blocks there, for a gain
 that the overlap above already gives a checkpoint, the copy to the host included. A program that writes, without
 overlap, an array on the GPU that is contiguous, with MPI-IO of its own, gains it today.
 
@@ -322,6 +322,70 @@ several nodes, write a file for each node or rank, keep Open MPI's lock (slow), 
 `mpi_store(comm, align=4096, threshold=1)` with `OMPI_MCA_fs_ufs_lock_algorithm=1`, if no dataset is shared. Never that
 setting without the alignment. HDFor chooses nothing here: it does not know the file system or the nodes of its ranks.
 The measurements, the locks and the best practice: [MPI-IO and file systems](./mpi-io#best-practice).
+
+## Restarts: reading together
+
+A file is read by the ranks together with the same store: `open(name, error, store=mpi_store(comm))` on every rank. Then
+each rank reads what it wants, its own blocks or its own box of a shared dataset, as a restart does after the blocks were
+distributed again: the file may have been written by another number of ranks, or by one.
+
+```fortran
+call f%open('run.h5', error, store=mpi_store(comm))   ! every rank
+do b = 1, blocks
+   if (owner_of(b) == me) call f%read(name_of(b), block(b), error)
+enddo
+d = f%dataset('/field', error)                         ! a shared dataset: each rank its box
+call f%read(d, box, error, start=first_of(me))
+call f%close(error)                                    ! every rank
+```
+
+Rank 0 alone reads the metadata of the file, once: `open` walks it all there, the groups, the headers, the indexes of the
+chunks and the attributes, and sends what it read to every rank, which reads it from memory after, until `close`. The other
+ranks read only their data, by independent MPI-IO: no two ranks read the same metadata from the file system, and no rank
+waits for another after `open`. The ranks need not read the same objects, nor in the same order, nor as many.
+
+What it costs: rank 0 reads all the metadata of the file, even of objects no rank will read, and every rank holds it in
+memory while the file is open, up to 1 GiB (past that, the ranks that need the rest read it themselves). Collective reads
+are not used: they would need the same calls on every rank, which a restart of blocks owned by ranks does not make, and
+collective writes gained nothing on NFS ([szaghi/HDFor#5](https://github.com/szaghi/HDFor/issues/5), T7). A file that is
+not an HDF5 one is an error on every rank.
+
+## Changing a file together
+
+A file that exists is changed by the ranks together, as one written by them: `open(name, error, action='readwrite',
+store=mpi_store(comm))` on every rank. What is added follows the rules above; a dataset there before that grows is shared by
+the ranks (its chunks stay where they are, the new ones are placed by every rank alike), so each rank extends it and writes
+its part, together, as VTKFortran continues a time series written by its ranks. A compressed one does not grow so (a shared
+dataset that grows is not compressed). What a rank reads while the file is changed is what it wrote, and what was there.
+
+```fortran
+call f%open('series.h5', error, action='readwrite', store=mpi_store(comm))
+d = f%dataset('/columns', error)                      ! there before: shared by the ranks
+call f%extend(d, [4_I8P, columns + ranks], error)
+call f%write(d, my_column, error, start=[1_I8P, columns + me + 1])
+call f%close(error)
+```
+
+## Building
+
+```bash
+fobis build --mode tests-gnu-mpi          # gfortran and its MPI (mpif90)
+fobis build --mode tests-nvf-mpi          # nvfortran and the MPI of the HPC SDK, OpenACC (-acc=gpu,host)
+fobis build --mode tests-intel-mpi        # ifx and Intel MPI
+bash scripts/run_tests.sh --exe-dir exe-mpi --np 7
+```
+
+`scripts/bench_mpi.sh` writes the same datasets with HDFor and with parallel HDF5, in the same program
+(`HDF5_ROOT=/path/to/parallel/hdf5 bash scripts/bench_mpi.sh`); the numbers are in [Performance](./performance#parallel-files).
+
+`scripts/bench_gpu.sh` times the checkpoint of [Data on the GPU](#data-on-the-gpu) with nvfortran
+(`NP=2 bash scripts/bench_gpu.sh`; on a Slurm cluster `sbatch scripts/bench_gpu.slurm`).
+
+The nvfortran mode builds the library and the programs with `-acc=gpu,host`: the library has no directive, but codes on
+the GPU, ADAM among them, compile HDFor so, and the tests check it so; with no GPU the programs run on the host.
+
+LFortran is left out of the MPI modes. With ifx the MPI mode compiles with `-assume nostd_mod_proc_name`: the
+`-standard-semantics` of the other modes names module procedures as Intel MPI's `mpi_f08` was not compiled.
 
 ## What is checked
 
@@ -416,70 +480,6 @@ the compressed file aligned, on every rank of the second node; the plain file al
 from the file written on one node held the bytes of both nodes. `scripts/map_damage.py --pages FILE` lists those pages from
 the map of a file alone, with no race to wait for: in the compressed file aligned it found 1,920 of them, the 1,920 pages
 that differed in two of the runs.
-
-## Building
-
-```bash
-fobis build --mode tests-gnu-mpi          # gfortran and its MPI (mpif90)
-fobis build --mode tests-nvf-mpi          # nvfortran and the MPI of the HPC SDK, OpenACC (-acc=gpu,host)
-fobis build --mode tests-intel-mpi        # ifx and Intel MPI
-bash scripts/run_tests.sh --exe-dir exe-mpi --np 7
-```
-
-`scripts/bench_mpi.sh` writes the same datasets with HDFor and with parallel HDF5, in the same program
-(`HDF5_ROOT=/path/to/parallel/hdf5 bash scripts/bench_mpi.sh`); the numbers are in [Performance](./performance#parallel-files).
-
-`scripts/bench_gpu.sh` times the checkpoint of [Data on the GPU](#data-on-the-gpu) with nvfortran
-(`NP=2 bash scripts/bench_gpu.sh`; on a Slurm cluster `sbatch scripts/bench_gpu.slurm`).
-
-The nvfortran mode builds the library and the programs with `-acc=gpu,host`: the library has no directive, but codes on
-the GPU, ADAM among them, compile HDFor so, and the tests check it so; with no GPU the programs run on the host.
-
-LFortran is left out of the MPI modes. With ifx the MPI mode compiles with `-assume nostd_mod_proc_name`: the
-`-standard-semantics` of the other modes names module procedures as Intel MPI's `mpi_f08` was not compiled.
-
-## Restarts: reading together
-
-A file is read by the ranks together with the same store: `open(name, error, store=mpi_store(comm))` on every rank. Then
-each rank reads what it wants, its own blocks or its own box of a shared dataset, as a restart does after the blocks were
-distributed again: the file may have been written by another number of ranks, or by one.
-
-```fortran
-call f%open('run.h5', error, store=mpi_store(comm))   ! every rank
-do b = 1, blocks
-   if (owner_of(b) == me) call f%read(name_of(b), block(b), error)
-enddo
-d = f%dataset('/field', error)                         ! a shared dataset: each rank its box
-call f%read(d, box, error, start=first_of(me))
-call f%close(error)                                    ! every rank
-```
-
-Rank 0 alone reads the metadata of the file, once: `open` walks it all there, the groups, the headers, the indexes of the
-chunks and the attributes, and sends what it read to every rank, which reads it from memory after, until `close`. The other
-ranks read only their data, by independent MPI-IO: no two ranks read the same metadata from the file system, and no rank
-waits for another after `open`. The ranks need not read the same objects, nor in the same order, nor as many.
-
-What it costs: rank 0 reads all the metadata of the file, even of objects no rank will read, and every rank holds it in
-memory while the file is open, up to 1 GiB (past that, the ranks that need the rest read it themselves). Collective reads
-are not used: they would need the same calls on every rank, which a restart of blocks owned by ranks does not make, and
-collective writes gained nothing on NFS ([szaghi/HDFor#5](https://github.com/szaghi/HDFor/issues/5), T7). A file that is
-not an HDF5 one is an error on every rank.
-
-## Changing a file together
-
-A file that exists is changed by the ranks together, as one written by them: `open(name, error, action='readwrite',
-store=mpi_store(comm))` on every rank. What is added follows the rules above; a dataset there before that grows is shared by
-the ranks (its chunks stay where they are, the new ones are placed by every rank alike), so each rank extends it and writes
-its part, together, as VTKFortran continues a time series written by its ranks. A compressed one does not grow so (a shared
-dataset that grows is not compressed). What a rank reads while the file is changed is what it wrote, and what was there.
-
-```fortran
-call f%open('series.h5', error, action='readwrite', store=mpi_store(comm))
-d = f%dataset('/columns', error)                      ! there before: shared by the ranks
-call f%extend(d, [4_I8P, columns + ranks], error)
-call f%write(d, my_column, error, start=[1_I8P, columns + me + 1])
-call f%close(error)
-```
 
 ## Not supported
 

@@ -10,7 +10,7 @@ export default withMermaid({
   title: 'HDFor',
   description: 'Hierarchical Data Format in Fortran: HDF5 files read and written in pure modern Fortran, without the HDF5 library',
   base: '/HDFor/',
-  srcExclude: ['ford.md'],
+  srcExclude: ['ford.md', 'brand/**'],
   head: [
     ['link', { rel: 'icon', href: '/HDFor/favicon.ico', sizes: '32x32' }],
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/HDFor/favicon.svg' }],

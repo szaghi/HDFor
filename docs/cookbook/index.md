@@ -4,7 +4,8 @@ title: Cookbook
 
 # Cookbook
 
-A problem, and the code that solves it.
+A problem, and the code that solves it. The [tutorial](/tutorial/) teaches the calls in order, the
+[reference](/reference/) lists them all.
 
 | Recipe | When |
 |---|---|

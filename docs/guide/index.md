@@ -34,7 +34,11 @@ last release is in the [changelog](./changelog), and the pages of those features
 | learn it step by step | [Tutorial](/tutorial/) |
 | solve one problem | [Cookbook](/cookbook/) |
 | know what it covers | [Feature map](./features) |
-| choose between it and the HDF5 library | [Comparison](./comparison) |
+| find a call, or the counterpart of a routine of `hdf5.mod` | [Reference](/reference/), [the official API, mapped](/reference/api-map) |
+| write one file from the ranks of an MPI program | [Parallel files](./parallel), [MPI-IO and file systems](./mpi-io) |
+| choose between it and the HDF5 library | [Comparison](./comparison), [Performance](./performance) |
+| know why it is as it is | [Design](./design), [Decisions](./decisions) |
+| know how it is tested | [Testing](./testing) |
 | help | [Contributing](./contributing) |
 
 HDFor is not a product of The HDF Group, which makes HDF5 and its library.

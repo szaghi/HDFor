@@ -7,8 +7,10 @@ title: Writing a file
 <<< @/examples/snippets/write_file-write.F90{fortran}
 
 `create` makes a file, replacing an old one of the same name; `write` takes the path of a dataset and a variable of any of the six
-kinds and rank 0 to 7, or text. The dataset has the kind and the shape of the variable; a section of an array is written as it is
-seen. A dataset is written once: to write it again is an error.
+kinds and rank 0 to 7, logical, complex (rank 0 to 6), or text; tables, sequences and references have calls of their own,
+below. The dataset has the kind and the shape of the variable; a section of an array is written as it is
+seen. A dataset is written once: to write it again is an error; to replace it, `delete` it and write it again
+([Deleting, moving, compacting](#deleting-moving-compacting)).
 
 Read back, the field is the one written:
 
@@ -71,7 +73,7 @@ cannot, as NumPy has no such real.
 ## Tables
 
 A table is made from one array per column, `type(hdf5_table)`, and written as one compound dataset (or attribute) of a
-row an element, which h5py reads as a structured array (D7 of #4):
+row an element, which h5py reads as a structured array ([D7](./decisions#d7-compound-types-in-fortran)):
 
 ```fortran
 type(hdf5_table) :: t
@@ -238,6 +240,10 @@ call f%link('/mesh', '/grid', error, file='mesh.h5')
 
 ## Data kept elsewhere
 
+::: info Not in version 1.0.0
+Writing data in other files (`external=`) and virtual datasets (`virtual`) is on the branch `main`, for the next release; external links are in 1.0.0 ([changelog](./changelog)).
+:::
+
 The data of a dataset may go raw into another file, as `H5Pset_external` keeps them, and a virtual dataset may be made of
 parts of other datasets, of this file or of others, as `H5Pset_virtual` maps them ([Reading](./reading#data-kept-elsewhere)
 reads both):
@@ -350,6 +356,10 @@ on; the index of its chunks is written again, as HDFor writes it (layout 3, a ve
 VTKHDF's `Types`) grow too: what is appended is written as they are written (`unsigned=.true.`).
 
 ### Deleting, moving, compacting
+
+::: info Not in version 1.0.0
+Deleting objects, `move` and `compact` are on the branch `main`, for the next release; deleting an attribute is in 1.0.0 ([changelog](./changelog)).
+:::
 
 ```fortran
 call f%delete('/results/step_100', error)                    ! a group, with all it holds
