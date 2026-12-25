@@ -481,7 +481,8 @@ call f%write(d, my_column, error, start=[1_I8P, columns + me + 1])
 call f%close(error)
 ```
 
-## Not yet
+## Not supported
 
-Compressed shared datasets that grow come in the next steps of the [plan](https://github.com/szaghi/HDFor/issues/4); so does
-writing while computing for shared datasets (their writes are collective).
+A shared dataset that grows is not compressed, and the writes of a shared dataset are not non-blocking (they are
+collective). No step of the [plan](https://github.com/szaghi/HDFor/issues/4) brings them; the HDF5 library does both
+([Comparison](./comparison)).
