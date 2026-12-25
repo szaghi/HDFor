@@ -43,13 +43,18 @@ file itself is damaged or a read fails half-way, part of the variable may have b
 
 A damaged file gives an error, not a crash, and not memory or time out of proportion with the file. `scripts/fuzz.py` checks it: it
 changes bytes of sound files, zeroes pieces, copies pieces over others, cuts the end, and reads what comes out with a program built with
-every check of the compiler (2026-12-16, gfortran 16.2):
+every check of the compiler (2026-12-25, the branch `main`, gfortran 16.2):
 
 | Files | Outcome |
 |---|---|
-| 20,000 damaged ones | 4,192 read, 15,808 refused; no crash, none above 10 s or above 256 MB and ten times the file |
+| 20,000 damaged ones | 4,673 read, 15,326 refused; no crash, none above 10 s; one above 256 MB (below) |
 | half of them, with one byte changed inside a block that has a checksum | an error in every one |
-| 1,176 files of the HDF5 library's own tests, many of them malformed on purpose | 481 read, 695 refused whole or in part; no crash |
+| 1,176 files of the HDF5 library's own tests, many of them malformed on purpose | 546 read, 630 refused whole or in part; no crash |
+
+The one above 256 MB is a file of PyTables whose damaged dataspace makes a dataset of 431 MB: HDFor allocates it, as it must
+for a dataset whose chunks are not all written (they read as the fill value), and then refuses it, a chunk not decompressed.
+Nothing in the file tells a dataspace damaged from a sparse dataset of that size. The run of 2026-12-16 (before 1.0) gave
+4,192 read and 15,808 refused, none above the limits.
 
 What a checksum does not cover cannot be told from sound data: the values of a dataset written without Fletcher-32, and
 the metadata of the older format (superblocks 0 and 1, and the B-tree of the chunks), where HDFor checks the order and the limits of what it reads. Datasets that

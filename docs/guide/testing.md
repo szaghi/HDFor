@@ -99,10 +99,18 @@ build/judges/h5py-3.16/bin/python scripts/compare_h5py.py ~/runs
 On the 2,186 files (20 GB) of the working tree of a flow solver, written by several versions of the HDF5 library over the years, the
 439,815 datasets are equal, read with gfortran, nvfortran and ifx.
 
-The source tree of the HDF5 library (`hdf5-develop`) has 1,176 files, 1,049 of which h5py opens. In the 1,036 compared, the 1,771 datasets that HDFor
-reads are equal to h5py's; it refuses 1,751 by name, most of them compound, unsigned or references. The other 13 have links that form a loop,
-which the script follows without end. This comparison found that datasets able to grow up to a limit were read wrongly: that is what
-`chunks_limits.h5` is for.
+The source tree of the HDF5 library (`hdf5-develop`) has 1,176 files, 1,049 of which h5py opens. In the 1,036 compared before
+1.0 (2026-12-15), the 1,771 datasets that HDFor read were equal to h5py's; it refused 1,751 by name, most of them compound,
+unsigned or references, which it reads now. This comparison found that datasets able to grow up to a limit were read wrongly:
+that is what `chunks_limits.h5` is for.
+
+Run again on the branch `main` (2026-12-25), the script ends on links that form a loop and counts apart the files that h5py
+does not open or list: of 1,178 files, 44 so; 1,982 datasets equal, 1,224 read but not compared (kinds the dump does not
+write out), 147 refused by name (plugins, files not found, damaged on purpose). It reports 418 problems, not yet sorted:
+94 datasets of an array datatype, which HDFor reads as more dimensions and the script compares with h5py's shape (the
+reference file `arrays.h5` shows the same three); 124 paths through links that form a loop, which HDFor follows and the
+script does not enter; 107 files the dump refuses whole (damaged on purpose, the family and multi drivers, a cache image);
+and 93 datasets whose values differ, which are to be looked at one by one.
 
 ## The corpus
 

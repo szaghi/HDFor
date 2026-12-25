@@ -35,9 +35,11 @@ SUFFIXES = (".h5", ".nc", ".vtkhdf", ".jld2")  # files searched for in a directo
 KINDS = {"R8P": "<f8", "R4P": "<f4", "I8P": "<i8", "I4P": "<i4", "I2P": "<i2", "I1P": "|i1"}
 
 
-def datasets(group: h5py.Group, path: str = "") -> dict[str, h5py.Dataset]:
-    """Return the datasets of a group and of those below it, by path, links that lead nowhere left out."""
+def datasets(group: h5py.Group, path: str = "", above: frozenset[int] = frozenset()) -> dict[str, h5py.Dataset]:
+    """Return the datasets of a group and of those below it, by path, links that lead nowhere left out, and a group that
+    holds itself (a link to a group above, by hard or soft link) not entered again."""
     out: dict[str, h5py.Dataset] = {}
+    above = above | {hash(group.id)}
     for name in group:
         if isinstance(group.get(name, getlink=True), h5py.ExternalLink):
             continue  # the object of another file: compared with that file
@@ -46,10 +48,14 @@ def datasets(group: h5py.Group, path: str = "") -> dict[str, h5py.Dataset]:
         except (KeyError, RuntimeError):
             continue
         if isinstance(obj, h5py.Group):
-            out.update(datasets(obj, f"{path}/{name}"))
+            if hash(obj.id) not in above:
+                out.update(datasets(obj, f"{path}/{name}", above))
         elif isinstance(obj, h5py.Dataset):
             out[f"{path}/{name}"] = obj
     return out
+
+
+UNOPENED = "(a file h5py does not open or list)"  # the key of such files among the reasons, taken out before printing
 
 
 def compare(path: Path, tool: Path, scratch: Path) -> tuple[int, Counter[str], list[str]]:
@@ -63,8 +69,17 @@ def compare(path: Path, tool: Path, scratch: Path) -> tuple[int, Counter[str], l
     if run.returncode != 0:
         return 0, Counter(), [f"{path}: {run.stdout.strip()[-200:]} {run.stderr.strip()[-200:]}"]
     equal, refused, problems = 0, Counter(), []
-    with h5py.File(path, "r") as f, open(raw, "rb") as data:
-        theirs = datasets(f)
+    try:
+        f = h5py.File(path, "r")
+    except OSError:  # h5py refuses the file whole (truncated, damaged on purpose): nothing to compare it with
+        raw.unlink(missing_ok=True)
+        return 0, Counter({UNOPENED: 1}), []
+    with f, open(raw, "rb") as data:
+        try:
+            theirs = datasets(f)
+        except (OSError, RuntimeError, KeyError, TypeError, ValueError):  # h5py cannot list it (an unknown link type...)
+            raw.unlink(missing_ok=True)
+            return 0, Counter({UNOPENED: 1}), []
         ours = set()
         for line in run.stdout.splitlines():
             kind, dims, name = line.split("\t")
@@ -82,14 +97,26 @@ def compare(path: Path, tool: Path, scratch: Path) -> tuple[int, Counter[str], l
             if n > LARGEST:
                 problems.append(f"{path}: {name} is too large to compare")
                 break
+            if d is not None:
+                try:
+                    d.dtype
+                except TypeError:  # h5py has no NumPy type for it (a time datatype...)
+                    refused["read, not compared (h5py does not read it)"] += 1
+                    continue
             if d is None:
                 problems.append(f"{path}: {name} is not in h5py's list")
             elif d.shape != shape or _kind(d.dtype) != np.dtype(KINDS[kind]):
                 problems.append(f"{path}: {name} is {kind} {shape}, for h5py {d.dtype} {d.shape}")
-            elif shape is not None and np.asarray(d[()]).astype(KINDS[kind]).tobytes() != a:
-                problems.append(f"{path}: {name} differs")
             else:
-                equal += 1
+                try:
+                    theirs_bytes = None if shape is None else np.asarray(d[()]).astype(KINDS[kind]).tobytes()
+                except (OSError, RuntimeError, TypeError, ValueError):  # h5py does not read it (raw data elsewhere...)
+                    refused["read, not compared (h5py does not read it)"] += 1
+                    continue
+                if theirs_bytes is not None and theirs_bytes != a:
+                    problems.append(f"{path}: {name} differs")
+                else:
+                    equal += 1
         problems += [f"{path}: {name} is missing" for name in theirs if name not in ours]
     raw.unlink()
     return equal, refused, problems
@@ -120,13 +147,14 @@ def main() -> int:
             problems += p
     for p in problems[: None if args.all else 20]:
         print(f"FAIL {p}")
+    unopened = refused.pop(UNOPENED, 0)
     read = {k: v for k, v in refused.items() if k.startswith("read, not compared")}
     refused = Counter({k: v for k, v in refused.items() if k not in read})
     for reason, n in sorted(read.items(), key=lambda kv: -kv[1]):
         print(f"{n:9d}  {reason}")
     for reason, n in refused.most_common():
         print(f"{n:9d}  refused: {reason}")
-    print(f"compare: {len(files)} files, {equal} datasets equal, {sum(read.values())} read not compared, "
+    print(f"compare: {len(files)} files ({unopened} that h5py does not open or list), {equal} datasets equal, {sum(read.values())} read not compared, "
           f"{sum(refused.values())} refused", end=", ")
     print(f"{len(problems)} problems")
     return 1 if problems else 0
