@@ -91,8 +91,8 @@ dates and machines):
 
 <div class="hdfor-figure">
 
-![The time of HDFor against the HDF5 library 2.3.0 in the same program: 0.92 to 0.95 for large datasets, 0.36 and 0.39 for 100,000 small ones, 0.65 and 0.80 for one file from 7 MPI ranks](/figures/speed.svg){.light-only}
-![The time of HDFor against the HDF5 library 2.3.0 in the same program: 0.92 to 0.95 for large datasets, 0.36 and 0.39 for 100,000 small ones, 0.65 and 0.80 for one file from 7 MPI ranks](/figures/speed-dark.svg){.dark-only}
+![The time of HDFor against the HDF5 library 2.3.0 in the same program: 0.92 to 0.95 for large datasets, 0.36 and 0.39 for 100,000 small ones, 0.65 and 0.93 for one file from 7 MPI ranks](/figures/speed.svg){.light-only}
+![The time of HDFor against the HDF5 library 2.3.0 in the same program: 0.92 to 0.95 for large datasets, 0.36 and 0.39 for 100,000 small ones, 0.65 and 0.93 for one file from 7 MPI ranks](/figures/speed-dark.svg){.dark-only}
 
 </div>
 
@@ -100,8 +100,8 @@ dates and machines):
   memory, from 70 MB to 2 GB.
 - 100,000 small datasets: HDFor 1.4 to 2.8 times faster, because it writes the metadata of a file at once, when the file
   is closed or flushed.
-- One file from 7 ranks: from 4 % slower (in memory) to 20 % faster (on disk) in blocks; 8 to 36 % faster for a time series of
-  a shared grid.
+- One file from 7 ranks: 6 to 8 % faster in memory and 28 to 51 % on disk in blocks; 7 to 63 % faster for a time series of
+  a shared grid (on disk the library's times spread: by the fastest runs, about 30 %).
 - Compression: HDFor's deflate, in Fortran, writes about half as fast as h5py with gfortran and ifx, more slowly with
   nvfortran; it reads at least as fast ([When not to compress](./compression#when-not-to)).
 

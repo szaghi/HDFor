@@ -216,8 +216,8 @@ SPEED = [
     ("read 562 MB, 1,280 datasets", 0.081, 0.085, "| gfortran 16.2 | disk | 0.081 s | 0.085 s | -6 % |"),
     ("write 100,000 small datasets", 0.32, 0.82, "| gfortran 16.2 | write | 0.32 s | 0.82 s |"),
     ("read 100,000 small datasets", 0.31, 0.86, "| gfortran 16.2 | read | 0.31 s | 0.86 s |"),
-    ("7 ranks, one file, 615 MB", 0.155, 0.155 / (1 - 0.195), "0.155 s, -19.5 %"),
-    ("7 ranks, a time series, 671 MB", 0.433, 0.433 / (1 - 0.355), "0.433 s, -35.5 %"),
+    ("7 ranks, one file, 615 MB", 0.144, 0.144 / (1 - 0.350), "0.144 s, -35.0 %"),
+    ("7 ranks, a time series, 671 MB", 0.243, 0.243 / (1 - 0.073), "0.243 s, -7.3 %"),
 ]
 
 
@@ -252,7 +252,7 @@ def speed(theme: dict[str, str]) -> str:
         svg.rect(x0, y + 7, ratio * scale, row - 14, "hdfor", 3)
         svg.text(w - 24, y + 19, f"{ratio:.2f}", 12, "ink", "end", mono=True)
     svg.line(x0 + scale, top - 10, x0 + scale, top + row * len(SPEED) + 2, "hdf5", 2.5)
-    svg.text(24, h - 20, "gfortran 16.2, one workstation, medians of 21 runs: one process 2026-12-25, 7 ranks 2026-12-16 and 18;"
+    svg.text(24, h - 20, "gfortran 16.2, one workstation, medians of 21 runs: one process and 7 ranks 2026-12-25;"
              " details and nvfortran: Performance", 11, "muted")
     return svg.done()
 

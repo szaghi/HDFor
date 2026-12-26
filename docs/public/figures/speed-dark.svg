@@ -41,11 +41,11 @@
 <rect x="230.0" y="253.0" width="128.0" height="16.0" rx="3" fill="#00b07c"/>
 <text x="736.0" y="265.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="end">0.36</text>
 <text x="24.0" y="294.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="start">7 ranks, one file, 615 MB</text>
-<rect x="230.0" y="283.0" width="285.8" height="16.0" rx="3" fill="#00b07c"/>
-<text x="736.0" y="295.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="end">0.80</text>
+<rect x="230.0" y="283.0" width="230.8" height="16.0" rx="3" fill="#00b07c"/>
+<text x="736.0" y="295.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="end">0.65</text>
 <text x="24.0" y="324.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="start">7 ranks, a time series, 671 MB</text>
-<rect x="230.0" y="313.0" width="229.0" height="16.0" rx="3" fill="#00b07c"/>
-<text x="736.0" y="325.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="end">0.65</text>
+<rect x="230.0" y="313.0" width="329.1" height="16.0" rx="3" fill="#00b07c"/>
+<text x="736.0" y="325.0" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="400" fill="#e8ecf0" text-anchor="end">0.93</text>
 <line x1="585.0" y1="86.0" x2="585.0" y2="338.0" stroke="#e76624" stroke-width="2.5"/>
-<text x="24.0" y="374.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">gfortran 16.2, one workstation, medians of 21 runs: one process 2026-12-25, 7 ranks 2026-12-16 and 18; details and nvfortran: Performance</text>
+<text x="24.0" y="374.0" font-family="'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif" font-size="11" font-weight="400" fill="#a9b1bb" text-anchor="start">gfortran 16.2, one workstation, medians of 21 runs: one process and 7 ranks 2026-12-25; details and nvfortran: Performance</text>
 </svg>

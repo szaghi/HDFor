@@ -6,13 +6,13 @@ title: Performance
 
 In short: written and read in one program by both, the same datasets take HDFor 86 to 97 % of the time of the HDF5 library
 2.3.0 when they are large, 36 to 70 % when they are 100,000 small ones (HDFor writes the metadata of a file at once), and 65
-to 80 % from 7 MPI ranks into one file; on clusters the file system decides more than either library
+to 93 % from 7 MPI ranks into one file; on clusters the file system decides more than either library
 ([MPI-IO and file systems](./mpi-io)). The figure is drawn by `scripts/figures.py` from the tables below, with gfortran.
 
 <div class="hdfor-figure">
 
-![The time of HDFor against the HDF5 library 2.3.0 in the same program: 0.92 to 0.95 for large datasets, 0.36 and 0.39 for 100,000 small ones, 0.65 and 0.80 for one file from 7 MPI ranks](/figures/speed.svg){.light-only}
-![The time of HDFor against the HDF5 library 2.3.0 in the same program: 0.92 to 0.95 for large datasets, 0.36 and 0.39 for 100,000 small ones, 0.65 and 0.80 for one file from 7 MPI ranks](/figures/speed-dark.svg){.dark-only}
+![The time of HDFor against the HDF5 library 2.3.0 in the same program: 0.92 to 0.95 for large datasets, 0.36 and 0.39 for 100,000 small ones, 0.65 and 0.93 for one file from 7 MPI ranks](/figures/speed.svg){.light-only}
+![The time of HDFor against the HDF5 library 2.3.0 in the same program: 0.92 to 0.95 for large datasets, 0.36 and 0.39 for 100,000 small ones, 0.65 and 0.93 for one file from 7 MPI ranks](/figures/speed-dark.svg){.dark-only}
 
 </div>
 
@@ -75,13 +75,18 @@ HDFor 30 to 43 % of the library at every one.
 
 One file written by 7 ranks, each block owned by one rank in turn: HDFor (`mpi_store`, [Parallel files](./parallel)) against
 parallel HDF5 2.3.0, the same datasets in the same program, `src/bench_mpi/hdfor_bench_mpi.F90`. Both create every dataset
-on every rank and write it from its owner, by independent MPI-IO. gfortran 16.2 and Open MPI 5.0.11, medians of 21
-repetitions, from a barrier to the barrier after `close`, 2026-12-16.
+on every rank and write it from its owner, by independent MPI-IO. gfortran 16.2 and Open MPI 5.0.11, in the image
+`gnu-16.2` (parallel HDF5 2.3.0), the branch `main` of 2026-12-25, medians of 21 repetitions, from a barrier to the barrier
+after `close`.
 
 | Where | 77 MB | 615 MB | 2,305 MB |
 |---|---|---|---|
-| memory | 0.026 s, +1.3 % | 0.206 s, +1.6 % | 0.728 s, +4.2 % |
-| disk | 0.019 s, -16.4 % | 0.155 s, -19.5 % | 0.590 s, -12.1 % |
+| memory | 0.023 s, -7.9 % | 0.160 s, -5.6 % | 0.603 s, -5.9 % |
+| disk | 0.020 s, -27.6 % | 0.144 s, -35.0 % | 0.616 s, -50.6 % |
+
+On disk the library's times spread more than HDFor's: at 2,305 MB its median is 1.25 s and its fastest run 0.70 s, HDFor's
+0.62 and 0.49 s; compared by their fastest runs, HDFor is 31 % faster there. The run of 2026-12-16 gave +1 to +4 % in memory
+and -12 to -20 % on disk.
 
 The first version took three times as long as the library: `close` asked MPI-IO to put every byte on the disk twice
 (`MPI_File_sync`), which the library does not do before closing a file. Not measured: more ranks than one machine has, a
@@ -94,15 +99,18 @@ that grows by a step, every rank appending its slab of every field at every step
 `max_dims`, then `append` through the handle). Parallel HDF5 2.3.0 writes the same datasets with the same chunks (VTKFortran's,
 1 MiB: whole planes of a step), `h5dset_extent_f` and a collective hyperslab at each step, in the same program,
 `src/bench_mpi/hdfor_bench_series.F90`; with a flush after each step (`flush`, `h5fflush_f`) or only `close`. gfortran 16.2
-and Open MPI 5.0.11, medians of 21 repetitions, 2026-12-18; the times of HDFor, and how much it is slower (+) or faster (-)
-than the library.
+and Open MPI 5.0.11, the same image and branch, medians of 21 repetitions, 2026-12-25; the times of HDFor, and how much it
+is slower (+) or faster (-) than the library.
 
 | Where | 84 MB, 8 steps | 671 MB, 64 steps | 2,517 MB, 240 steps |
 |---|---|---|---|
-| memory | 0.043 s, -26.0 % | 0.503 s, -32.1 % | 1.840 s, -30.8 % |
-| disk | 0.036 s, -22.9 % | 0.433 s, -35.5 % | 1.118 s, -28.6 % |
-| memory, a flush a step | 0.046 s, -17.2 % | 0.460 s, -30.2 % | 1.157 s, -20.6 % |
-| disk, a flush a step | 0.108 s, -10.5 % | 1.321 s, -8.3 % | 4.984 s, -13.0 % |
+| memory | 0.054 s, -30.9 % | 0.399 s, -27.3 % | 1.507 s, -27.9 % |
+| disk | 0.033 s, -9.8 % | 0.243 s, -7.3 % | 1.429 s, -63.3 % |
+| memory, a flush a step | 0.035 s, -10.3 % | 0.403 s, -25.1 % | 1.476 s, -27.1 % |
+| disk, a flush a step | 0.089 s, -13.9 % | 1.179 s, -11.8 % | 4.791 s, -11.4 % |
+
+The -63.3 % is the library's spread again: its median 3.89 s, its fastest run 1.96 s, HDFor's 1.43 and 1.36 s (-30 % by the
+fastest runs). The run of 2026-12-18 gave -23 to -36 % on disk without flushes, -8 to -13 % with.
 
 Two changes came from it. A shared dataset that grows took the chunks of 64 kB of one that a single rank writes; its index,
 written again at each flush, then grew with the square of the steps: 276 MB of indexes for 240 steps, and +47 % on disk. It
@@ -113,22 +121,22 @@ the smallest series from +24 % to -10 %. Without `chunk_dims`, as VTKFortran giv
 ### Parallel file systems
 
 The same blocks with the options of the file system ([Parallel files](./parallel#the-file-system-hints-and-alignment)),
-given to both writers alike but gathering, which the library has not: MPI-IO hints (`cb_buffer_size=16777216`, `cb_nodes`,
+given to both writers alike but gathering, which the library has not: MPI-IO hints (`cb_buffer_size=16777216`,
 `romio_cb_write=enable`, `striping_unit=1048576`), the data of 64 kB or more aligned to 1 MiB, and HDFor gathering a rank's
-writes that follow one another up to 4 MiB. On the disk of one machine (ext4), 7 ranks, medians of 11, 2026-12-18; the times
+writes that follow one another up to 4 MiB. On the disk of one machine (ext4), 7 ranks, medians of 11, 2026-12-25; the times
 of HDFor, and how much it is slower (+) or faster (-) than the library with the same hints and alignment.
 
 | Options | 77 MB | 615 MB |
 |---|---|---|
-| none | 0.022 s, -12.7 % | 0.162 s, -23.8 % |
-| hints | 0.021 s, -21.6 % | 0.176 s, -12.5 % |
-| aligned | 0.023 s, -20.3 % | 0.163 s, -28.9 % |
-| aligned, hints | 0.023 s, -25.3 % | 0.176 s, -22.4 % |
-| aligned, hints, gathered | 0.021 s, -32.3 % | 0.144 s, -35.7 % |
-| gathered | 0.021 s, -22.4 % | 0.147 s, -26.9 % |
+| none | 0.023 s, -18.3 % | 0.163 s, -23.6 % |
+| hints | 0.022 s, -19.9 % | 0.160 s, -23.9 % |
+| aligned | 0.023 s, -26.5 % | 0.164 s, -32.9 % |
+| aligned, hints | 0.022 s, -31.6 % | 0.158 s, -32.9 % |
+| aligned, hints, gathered | 0.018 s, -37.8 % | 0.126 s, -42.7 % |
+| gathered | 0.018 s, -28.0 % | 0.118 s, -37.5 % |
 
-On one disk, alignment and hints change little: the page cache takes the writes as they come. Gathering takes 9 % off
-HDFor's time at 615 MB: 5 writes of a block become one. `scripts/bench_mpi.slurm` runs the same on a cluster, in a Slurm
+On one disk, alignment and hints change little: the page cache takes the writes as they come. Gathering takes 28 % off
+HDFor's time at 615 MB (0.163 to 0.118 s): 5 writes of a block become one. `scripts/bench_mpi.slurm` runs the same on a cluster, in a Slurm
 job.
 
 On a cluster, 64 ranks of two nodes writing on NFS 4 (medooza's `/ifs`, an Isilon), Open MPI 5.0.11 (OMPIO), 140 and 560 MB
