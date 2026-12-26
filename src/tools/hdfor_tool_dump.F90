@@ -60,6 +60,7 @@ contains
    character(:), allocatable   :: names(:)   !< What the group holds.
    character(:), allocatable   :: below      !< Path of an object.
    type(data_source)           :: source     !< Data of a dataset.
+   type(data_source)           :: stored     !< The same, as stored, before it is flattened.
    type(hdf5_error)            :: failure    !< The error.
    character(200)              :: dims       !< Dimensions.
    integer(I8P)                :: address    !< Address of an object.
@@ -86,7 +87,11 @@ contains
          call dataset_source(context, header, source, failure)
          if (.not.failure%failed()) call assemble_source(context, filename, source, failure) ! virtual, other files
          ! as `read` sees it: an array element's numbers as the first dimensions, an enumeration as its integers
-         if (.not.failure%failed()) call flatten_source(context, source, failure)
+         if (.not.failure%failed()) then
+            stored = source
+            call flatten_source(context, source, failure)
+            if (failure%failed()) call check_stored(stored, failure) ! refused by name: its bytes read all the same
+         endif
       endif
       if (.not.failure%failed()) call copy(source, failure)
       if (failure%failed()) then
@@ -99,6 +104,20 @@ contains
       endif
    enddo
    endsubroutine visit
+
+   subroutine check_stored(source, failure)
+   !< Read the data of a dataset refused by name (an array of compounds...), as they are stored, so that the index of its
+   !< chunks and their checksums are checked all the same (scripts/fuzz.py): damage found is told before the refusal.
+   type(data_source), intent(in)    :: source  !< The data, as stored.
+   type(hdf5_error),  intent(inout) :: failure !< The refusal; the damage, if any.
+   type(hdf5_error)                 :: damage  !< What reading the bytes finds.
+   integer(I1P), allocatable        :: bytes(:) !< The bytes.
+
+   if (source%shape%n > 1000000000_I8P / max(source%element%n, 1_I8P) .and. &
+       source%shape%n * source%element%n > 10_I8P * context%n) return ! too large for this tool, as in copy
+   call source_bytes(context, source, bytes, damage)
+   if (damage%failed()) failure = damage
+   endsubroutine check_stored
 
    function is_new(address)
    !< Return true if a group was visited less than three times, and count this one: soft links lead to a group again.

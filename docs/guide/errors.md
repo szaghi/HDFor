@@ -43,11 +43,11 @@ file itself is damaged or a read fails half-way, part of the variable may have b
 
 A damaged file gives an error, not a crash, and not memory or time out of proportion with the file. `scripts/fuzz.py` checks it: it
 changes bytes of sound files, zeroes pieces, copies pieces over others, cuts the end, and reads what comes out with a program built with
-every check of the compiler (2026-12-25, the branch `main`, gfortran 16.2):
+every check of the compiler (2026-12-26, the branch `main`, gfortran 16.2; the 1,176 files of the HDF5 library 2026-12-25):
 
 | Files | Outcome |
 |---|---|
-| 20,000 damaged ones | 4,667 read, 15,332 refused; no crash, none above 10 s; one above 256 MB (below) |
+| 20,000 damaged ones | 4,625 read, 15,374 refused; no crash, none above 10 s; one above 256 MB (below) |
 | half of them, with one byte changed inside a block that has a checksum | an error in every one |
 | 1,176 files of the HDF5 library's own tests, many of them malformed on purpose | 540 read, 636 refused whole or in part; no crash, none above the limits |
 
