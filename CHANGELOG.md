@@ -4,7 +4,7 @@ All notable changes to this project are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [1.1.0] — 2026-12-26
 ### Added
 - Walk a file, and what is known of an object
 
@@ -16,15 +16,47 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 - Single writer, many readers
 
+- Read the members of an array of compounds
+
 
 ### Documentation
 - **api-map**: No row of the official API waits for a step
+
+- Every page says what main does, and the contract is checked
+
+- Figures drawn from the repository, in place of the gallery
+
+- **comparison**: HDFor beside the HDF5 library, as main is
+
+- Tutorials and recipes for what came since 0.9
+
+- What 1.0.0 lacks, said where it matters; pages easier to follow
+
+- **performance**: The serial benchmarks measured again, on main
+
+- The damaged files and the HDF5 test files measured again
+
+- **testing**: The 418 problems on the HDF5 test files, sorted out
+
+- **performance**: The parallel benchmarks measured again, on main
+
+- **guide**: The two long pages split into seven topic pages
+
+- **guide**: Every sample of the guide compiled and run
 
 
 ### Fixed
 - **writer**: An object with attributes lists them for the library
 
 - **writer**: Dimension scales right when nvfortran builds HDFor
+
+- **tools**: Compare arrays and opaque data as read gives them
+
+- Refuse the objects the format says a reader must not open
+
+
+### Performance
+- Read an array element without a second copy of its data
 
 
 ## [1.0.0] — 2026-12-24
