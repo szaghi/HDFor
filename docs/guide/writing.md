@@ -44,11 +44,7 @@ takes any kind and rank; with its name and shape it must fit in 64 kB, and a lar
 `declare` adds a dataset whose data come later: its kind is that of a number given as a model, its dimensions those given, the
 fastest first. `write` then puts the data in the place kept for them.
 
-```fortran
-call f%declare('/pressure', 0._R8P, [nx, ny, nz], error)
-! ... the data are computed ...
-call f%write('/pressure', p, error)
-```
+<<< @/examples/snippets/g_writing-declare.F90{fortran}
 
 The data must have the kind and the shape declared, and are written once, whole or [by parts](#parts-of-a-dataset). Text is
 declared with a text as model: its length is that of the texts of the dataset, and shorter ones are padded with blanks. A
@@ -61,10 +57,7 @@ first, as HDFor lays them out: the dimensions before one whole, that one divided
 points, as VTKHDF's `chunk_bytes` asks, are such chunks; another layout is refused (`HDF5_ERROR_UNSUPPORTED`). A dataset
 asked chunks goes in chunks, compressed or not; `chunk_dims(path, list)` reads them back, none for a dataset in one piece.
 
-```fortran
-call f%declare('/Points', 0._R8P, [3_I8P, 0_I8P], error, max_dims=[3_I8P, HDF5_UNLIMITED], chunk_dims=[3_I8P, 4096_I8P])
-call f%chunk_dims('/Points', chunks, error)   ! [3, 4096]
-```
+<<< @/examples/snippets/g_writing-chunks.F90{fortran}
 
 It is how the ranks of an MPI program write [one file together](./parallel): every rank declares every dataset, in the same
 order and with the same arguments, and the rank named by `owner=` writes its data.
@@ -87,15 +80,7 @@ A dataset declared with `max_dims` grows along its last dimension, up to `max_di
 `HDF5_UNLIMITED`: a time series, a step at a time. `append` adds to it a slice (an array of one dimension less) or as many
 slices as the last dimension of the array; `extend` makes it larger, and boxes fill the part grown.
 
-```fortran
-call f%declare('/temperature', 0._R8P, [nx, ny, 0_I8P], error, max_dims=[nx, ny, HDF5_UNLIMITED])
-d = f%dataset('/temperature')
-do step = 1, steps
-   ! ... the field t(nx,ny) of the step is computed ...
-   call f%append(d, t, error)
-   if (mod(step, 100) == 0) call f%flush(error)   ! readable up to here, even if the program is killed
-enddo
-```
+<<< @/examples/snippets/g_writing-grow.F90{fortran}
 
 A dataset that grows is in chunks, compressed with `compression=` or not, of about 64 kB (1 MB if the ranks share it: it
 holds no chunk filled in part): a chunk goes to the file as soon as its last element is written. `flush` writes also a copy of each chunk filled in part, with zeros where nothing is written yet,
@@ -109,10 +94,7 @@ again with what is appended next (a step written again after a restart, an entry
 again, from memory or from the file; it goes to the file again elsewhere, as a chunk filled in part does. A dataset there
 before, in a file changed, is made smaller the same way.
 
-```fortran
-call f%extend(d, [nx, ny, steps_kept], error)   ! the steps after steps_kept dropped
-call f%append(d, t, error)                      ! the next one written in their place
-```
+<<< @/examples/snippets/g_writing-extend.F90{fortran}
 
 The datasets that grow are written as the HDF5 library of every version reads them (layout 3, chunks listed by a version 1
 B-tree); HDFor reads also those of the newer format, listed by an extensible array or a version 2 B-tree.
@@ -127,34 +109,22 @@ One group keeps it, in a file that does not, when it is made with `create_group(
 VTKHDF's assemblies): the groups made in it later keep it too, unless they are made with `track_order=.false.`. A group
 that exists must already be as `track_order` says, or `create_group` returns `HDF5_ERROR_EXISTS`.
 
-```fortran
-call f%create('run.h5', error, track_order=.true.)
-...
-call f%names('/steps', list, error, order='creation')   ! the steps in the order they were written
-
-call f%create_group('/VTKHDF/Assembly', error, track_order=.true.) ! this group only, in any file
-```
+<<< @/examples/snippets/g_writing-order.F90{fortran}
 
 ## Files in memory
 
 A file can be built in memory, without touching the disk, and its bytes taken when it is closed: to send it over MPI or a
 socket, to keep it in a database, or to write it where the program decides. HDF5 calls them file images:
 
-```fortran
-integer(int8), allocatable :: bytes(:)
-
-call f%create('', error, store=memory_store())   ! the name is not used
-call f%write('/field', field, error)
-call f%close(error, image=bytes)                 ! the file, byte for byte as it would be on disk
-```
+<<< @/examples/snippets/g_writing-memory.F90{fortran}
 
 The same bytes are read as a file with `memory_store(bytes)`:
 
-```fortran
-call f%open('', error, store=memory_store(bytes))
-call f%read_allocatable('/field', back, error)
-call f%close(error)
-```
+<<< @/examples/snippets/g_writing-memory-read.F90{fortran}
+
+What `docs/examples/src/g_writing.F90`, which holds these calls, prints:
+
+<<< @/examples/output/g_writing.txt{text}
 
 `image=` gives the bytes of any file as it is closed, read or written, on disk or not. A file built in memory is the same, byte
 for byte, as the file written to disk from the same calls (`hdfor_test_memory`).

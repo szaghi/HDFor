@@ -1,0 +1,2 @@
+$ g_writing_kinds
+kinds.h5: text, unsigned, a table, sequences, references, complex numbers, logicals

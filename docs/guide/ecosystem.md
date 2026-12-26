@@ -10,27 +10,16 @@ A dimension scale is a dataset of rank 1 that gives the coordinates of a dimensi
 dimensions on them, h5py shows them as `dims`, and xarray, ParaView and the netCDF tools follow them. HDFor writes and reads
 them as the library's H5DS does:
 
-```fortran
-call f%create('climate.h5', error, track_order=.true.)
-call f%write('/time', time, error)                ! the coordinates
-call f%write('/lat', lat, error)
-call f%write('/lon', lon, error)
-call f%set_scale('/time', error)                  ! each a scale: its attributes CLASS and NAME
-call f%set_scale('/lat', error)
-call f%set_scale('/lon', error, name='longitude')
-call f%write('/temperature', temperature, error)  ! temperature(lon, lat, time): the fastest first
-call f%attach_scales('/temperature', ['/lon ', '/lat ', '/time'], error)
-```
+<<< @/examples/snippets/g_ecosystem-scales.F90{fortran}
 
 `attach_scales` gives every dimension of a dataset its scale in one call, in the order of `dims`, the fastest first; a blank
 leaves a dimension without one. The dataset and its scales are written or declared before, in this file. Reading:
 
-```fortran
-character(:), allocatable :: list(:)
+<<< @/examples/snippets/g_ecosystem-read.F90{fortran}
 
-call f%scales('/temperature', list, error)        ! ['/lon ', '/lat ', '/time']
-call f%read_allocatable('/lon', name, error, attribute='NAME')   ! 'longitude'
-```
+What `docs/examples/src/g_ecosystem.F90`, which holds these calls, prints:
+
+<<< @/examples/output/g_ecosystem.txt{text}
 
 A dimension with more than one scale gives the first. The library also lists, in an attribute `REFERENCE_LIST` of each scale,
 the datasets it is attached to, each with its dimension: HDFor reads the scales by the datasets' `DIMENSION_LIST`, as h5py's

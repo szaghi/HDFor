@@ -1,0 +1,5 @@
+$ g_compression
+/pressure        70 bytes    shuffle deflate fletcher32
+/material      6148 bytes    nbit fletcher32
+/temperature   6169 bytes    scaleoffset fletcher32
+/ids           6120 bytes    scaleoffset deflate fletcher32

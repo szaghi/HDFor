@@ -11,14 +11,7 @@ Kinds, links and other files, and a file while it is written have pages of their
 
 A file is one variable, of type `hdf5_file`. Its methods take the path of an object, from the root of the file:
 
-```fortran
-use hdfor, only : hdf5_file
-type(hdf5_file) :: file
-
-call file%open('flow.h5')
-if (file%has('/fields/pressure')) print *, file%kind_of('/fields/pressure')
-call file%close
-```
+<<< @/examples/snippets/g_reading-open.F90{fortran}
 
 | Method | What it does |
 |---|---|
@@ -85,15 +78,9 @@ An attribute is read like a dataset, with its name in `attribute` and the path o
 h5py's `visititems` (`H5Ovisit`) does: along hard links only, an object reached again by another link left out. `info`
 tells what is known of an object, `type(hdf5_info)`:
 
-```fortran
-type(hdf5_info)           :: about
-character(:), allocatable :: list(:)
-call f%visit('/', list, error)                   ! ['/a', '/a/empty', '/a/packed', '/b', '/b/plain', '/top']
-call f%info('/a/packed', about, error)
-! about%kind 'R8P', about%layout 'chunked', about%filters ['shuffle', 'deflate', 'fletcher32'], about%storage
-call f%info('/b/plain', about, error, attribute='units')  ! of an attribute: its kind, its bytes
-call f%info('/', about, error)                   ! of the file too: about%file_size, about%superblock
-```
+<<< @/examples/snippets/g_reading-walk.F90{fortran}
+
+<<< @/examples/snippets/g_reading-walk-more.F90{fortran}
 
 | Component | What it tells |
 |---|---|
@@ -116,13 +103,11 @@ order, the same addresses, links, attributes, bytes and offsets.
 
 Every method takes an optional argument, `error`, right after the arguments it needs:
 
-```fortran
-use hdfor, only : hdf5_error, hdf5_file
-type(hdf5_error) :: error
+<<< @/examples/snippets/g_reading-error.F90{fortran}
 
-call file%open('flow.h5', error)
-if (error%failed()) print '(A)', trim(error%message)
-```
+What `docs/examples/src/g_reading.F90`, which holds these calls, prints:
+
+<<< @/examples/output/g_reading.txt{text}
 
 Without it a failure stops the program with the message. A path that leads nowhere is not an error for `has` and `kind_of`.
 A variable of the wrong kind or shape is left as it was:

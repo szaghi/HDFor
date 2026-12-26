@@ -1,0 +1,6 @@
+$ g_reading
+ R8P             
+visit: /a /a/empty /a/packed /b /b/plain /top
+/a/packed: R8P chunked, filters shuffle deflate fletcher32 ; 352 bytes
+walk.h5: 3103 bytes, superblock 2
+cannot open flow.h5.missing

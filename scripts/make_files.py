@@ -230,6 +230,37 @@ def python_file() -> None:
         f["count"] = np.arange(3, dtype="u4")
 
 
+def cells_file() -> None:
+    """Write the file of a mesh that the guide's pages on kinds read, docs/examples/data/cells.h5, as a Python user writes it:
+    VTK's cell types in uint8, an enumeration of materials, booleans, complex modes, single precision, int64 counts, a
+    table of particles, the nodes of each cell as sequences, references to datasets and to a box of one."""
+    with h5py.File(FILES.parents[2] / "docs" / "examples" / "data" / "cells.h5", "w") as f:
+        f["cells/types"] = np.array([10, 12] * 500, dtype="u1")
+        material = h5py.enum_dtype({"WATER": 0, "ROCK": 1, "AIR": 2}, basetype="i1")
+        f.create_dataset("cells/material", data=np.arange(1000, dtype="i1") % 3, dtype=material)
+        f["cells/is_wet"] = np.arange(500) % 2 == 0
+        f["spectrum/modes"] = np.exp(1j * np.arange(64) * np.pi / 32)
+        f["pressure_single"] = np.linspace(1.0e5, 1.1e5, 100, dtype="f4")
+        f["counts"] = np.array([7, 70, 700], dtype="i8")
+        rows = np.zeros(4, dtype=[("id", "<i4"), ("energy", "<f8"), ("name", "S8"),
+                                  ("pos", [("x", "<f4"), ("y", "<f4")]), ("v", "<f8", (3,))])
+        rows["id"] = [10, 20, 30, 40]
+        rows["energy"] = [0.5, 1.5, 2.5, 3.5]
+        rows["name"] = [b"alpha", b"beta", b"gamma", b"delta"]
+        rows["pos"]["x"] = [1, 2, 3, 4]
+        rows["pos"]["y"] = [-1, -2, -3, -4]
+        rows["v"] = np.arange(12).reshape(4, 3)
+        f["particles"] = rows
+        nodes = f.create_dataset("cells/nodes", (2,), dtype=h5py.vlen_dtype(np.dtype("i4")))
+        nodes[0] = np.array([1, 2, 3], dtype="i4")
+        nodes[1] = np.array([2, 3, 4, 5], dtype="i4")
+        f["fields/pressure"] = np.ones((30, 30))
+        f["fields/density"] = np.ones((30, 30))
+        f.create_dataset("selected", data=[f["fields/pressure"].ref, f["fields/density"].ref], dtype=h5py.ref_dtype)
+        probes = f.create_dataset("probes", (1,), dtype=h5py.regionref_dtype)
+        probes[0] = f["fields/pressure"].regionref[19:24, 9:14]
+
+
 def fill_grow(f: h5py.File) -> None:
     """Write datasets that can grow without limit, in the newer format: an extensible array lists the chunks of those
     that grow one way, a version 2 B-tree those that grow more ways. Every kind, without and with filters; the array
@@ -891,6 +922,8 @@ if __name__ == "__main__":
         scales_file()
     elif sys.argv[1:] == ["virtual"]:
         virtual_file()
+    elif sys.argv[1:] == ["cells"]:
+        cells_file()
     elif sys.argv[1:] == ["compound_arrays"]:
         compound_arrays_file()
     elif sys.argv[1:] == ["unknown_message"]:

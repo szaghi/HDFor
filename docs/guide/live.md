@@ -25,15 +25,7 @@ written, the datasets declared and growing too, their last chunks held in memory
 read builds, in memory, the image of the file that a flush would leave, from a copy of what the writer holds, and reads it.
 A file read while it is written is byte for byte the file written without the reads.
 
-```fortran
-call f%create('run.h5', error)
-call f%declare('/counts', 0_I8P, [0_I8P], error, max_dims=[HDF5_UNLIMITED])
-d = f%dataset('/counts', error)
-do step = 1, 100
-   call f%append(d, cells(step), error)
-   call f%read_allocatable('/counts', counts, error)   ! the counts of the steps so far
-enddo
-```
+<<< @/examples/snippets/g_live-read-while.F90{fortran}
 
 A read costs the image: the metadata of the file and a copy of the chunks held in memory (those of the datasets declared
 compressed, and the last chunk of each one that grows), freed by the next call that writes. Read in a loop, it costs that
@@ -55,21 +47,11 @@ One program writes a file, others read it as it grows, as HDF5's single-writer, 
 run in place. The writer creates the file with `swmr=.true.` and flushes when its readers should see what it wrote; a reader
 `refresh`es before it reads:
 
-```fortran
-call w%create('run.h5', error, swmr=.true.)                   ! the writer
-call w%declare('/series', 0._R8P, [10_I8P, 0_I8P], error, max_dims=[10_I8P, HDF5_UNLIMITED])
-d = w%dataset('/series', error)
-do step = 1, steps
-   call w%append(d, row, error)
-   call w%flush(error)                                        ! readers see it now
-enddo
+<<< @/examples/snippets/g_live-swmr.F90{fortran}
 
-call r%open('run.h5', error)                                  ! a reader, in another program
-do
-   call r%refresh(error)                                      ! what was flushed since
-   call r%read_allocatable('/series', series, error)
-enddo
-```
+What `docs/examples/src/g_live.F90`, which holds these calls, prints:
+
+<<< @/examples/output/g_live.txt{text}
 
 - With `swmr=.true.` every object keeps its address from its first flush on: a later flush writes its new messages after the
   end, then its first block again in place to lead to them, as the HDF5 library keeps an object in SWMR mode; the superblock

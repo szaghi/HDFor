@@ -67,8 +67,10 @@ moving the pin.
 
 ## Documentation
 
-The programs of the quick start, the tutorial and the cookbook are in `docs/examples/src`, and every output shown is
-their real output; the short samples of the guide are written in the pages (keep them to calls the reference lists). After
+The programs of the quick start, the tutorial, the cookbook and the guide are in `docs/examples/src` (those of the guide
+`g_<page>.F90`; of several ranks, in `docs/examples/mpi`, run by the MPI tests), and every output shown is their real
+output. The only code written in a page is that of the HDF5 library's Fortran interface in [Replace
+hdf5.mod](/cookbook/from-hdf5-mod), which needs the library to compile. After
 changing an example, or what the library does in one, run `bash scripts/docs_examples.sh` and commit what it regenerates:
 the *Docs examples* workflow runs it again and fails on a difference. Pages include the snippets
 (`<<< @/examples/snippets/name.F90`) and the outputs (`<<< @/examples/output/id.txt`); nothing is pasted by hand. The

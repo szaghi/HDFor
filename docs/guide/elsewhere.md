@@ -12,15 +12,11 @@ raw data kept in another file, virtual datasets made of parts of others. How eac
 `link` makes a soft link: a name that stands for a path, absolute or relative to the group of the link, which need not lead
 anywhere yet; the groups above the name are made. Every reader follows it, HDFor too.
 
-```fortran
-call f%link('/latest/pressure', '/steps/step_200/pressure', error)
-```
+<<< @/examples/snippets/g_elsewhere-soft.F90{fortran}
 
 With `file`, the link is external: it leads to a path of another file, which every reader follows, HDFor too:
 
-```fortran
-call f%link('/mesh', '/grid', error, file='mesh.h5')
-```
+<<< @/examples/snippets/g_elsewhere-external.F90{fortran}
 
 ## Writing data kept elsewhere
 
@@ -32,20 +28,7 @@ The data of a dataset may go raw into another file, as `H5Pset_external` keeps t
 parts of other datasets, of this file or of others, as `H5Pset_virtual` maps them ([Reading](#reading-data-kept-elsewhere)
 reads both):
 
-```fortran
-type(hdf5_region) :: sources(2), places(2)
-call f%write('/raw', samples, error, external='samples.bin')  ! the array, raw, little-endian, in samples.bin
-sources(1)%path = '/day1/t'                                   ! a box of each source, and where it is seen
-sources(1)%start = reshape([1_I8P, 1_I8P], [2, 1])
-sources(1)%count = reshape([100_I8P, 24_I8P], [2, 1])
-places(1)%start = reshape([1_I8P, 1_I8P], [2, 1])
-places(1)%count = reshape([100_I8P, 24_I8P], [2, 1])
-sources(2) = sources(1)
-sources(2)%path = '/t'                                        ! of another file
-places(2)%start = reshape([1_I8P, 25_I8P], [2, 1])
-places(2)%count = reshape([100_I8P, 24_I8P], [2, 1])
-call f%virtual('/week', 0._R8P, [100_I8P, 48_I8P], sources, places, error, files=[character(8) :: '', 'day2.h5'])
-```
+<<< @/examples/snippets/g_elsewhere-elsewhere.F90{fortran}
 
 - `external=` writes the array, whole, into its own file (created, or replaced), next to this one when its name is relative;
   the dataset keeps the name as given. The HDF5 library looks for it from the directory the program runs in, unless
@@ -62,9 +45,11 @@ in a file of one rank.
 A path goes through soft links as through groups. `link_target` returns the path a soft link stands for, as it is written;
 `has` is false for a link that leads nowhere.
 
-```fortran
-call f%link_target('/latest/pressure', target, error)   ! '/steps/step_200/pressure'
-```
+<<< @/examples/snippets/g_elsewhere-target.F90{fortran}
+
+What `docs/examples/src/g_elsewhere.F90`, which holds these calls, prints:
+
+<<< @/examples/output/g_elsewhere.txt{text}
 
 ## Reading data kept elsewhere
 

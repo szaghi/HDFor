@@ -1,0 +1,12 @@
+$ g_changing
+run_compact.h5:
+   /VTKHDF
+   /VTKHDF/Block_1
+   /VTKHDF/Block_1/Points
+   /archive
+   /archive/step_200
+   /archive/step_200/pressure
+   /initial
+   /initial/pressure
+   /results
+the attribute final of /results: 200

@@ -1,0 +1,11 @@
+$ g_reading_kinds
+cell types: 10 12
+mode 17:   0.000  1.000
+materials: AIR ROCK WATER = 2 1 0
+wet: 250 cells of 500
+pressure  110000.0, counts 7 70 700
+members: id energy name pos/x pos/y v
+energy:   0.5  1.5  2.5  3.5; v: 3 4
+the nodes of cell 2: 2 3 4 5
+selected: /fields/pressure /fields/density
+probe: /fields/pressure from 10 20 by 5 5

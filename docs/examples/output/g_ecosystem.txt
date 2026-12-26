@@ -1,0 +1,2 @@
+$ g_ecosystem
+the scales of /temperature: /lon /lat /time; /lon is named longitude

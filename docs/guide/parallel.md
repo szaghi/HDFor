@@ -8,17 +8,7 @@ The ranks of an MPI program can write one file together: every rank declares eve
 dataset writes its data. It is the module `hdfor_mpi`, compiled only by the MPI modes of the build; without it the
 library needs no MPI.
 
-```fortran
-use hdfor
-use hdfor_mpi, only : mpi_store
-...
-call f%create('run.h5', error, store=mpi_store(comm))      ! every rank
-do r = 0, ranks - 1                                         ! every rank declares every block
-   call f%declare(name_of(r), 0._R8P, dims_of(r), error, owner=r)
-enddo
-call f%write(name_of(me), block, error)                    ! each rank its own, when it likes
-call f%close(error)                                         ! every rank
-```
+<<< @/examples/snippets/hdfor_example_mpi_guide-owned.F90{fortran}
 
 `comm` is an `integer`, as the module `mpi` gives it; with `mpi_f08`, give `comm%MPI_VAL`.
 
@@ -47,26 +37,14 @@ and the elements no box reaches, is zeros: a collective write that leaves such g
 the file to its end, since Open MPI's collective write filled them with bytes of its own buffer
 ([#7](https://github.com/szaghi/HDFor/issues/7), [MPI-IO and file systems](./mpi-io#open-mpi-s-settings)).
 
-```fortran
-call f%declare('/pressure', 0._R8P, [nx, ny, nz], error, shared=.true.)   ! every rank
-d = f%dataset('/pressure', error)
-call f%write(d, block, error, start=[i0, j0, k0])                          ! every rank, its block, together
-```
+<<< @/examples/snippets/hdfor_example_mpi_guide-shared.F90{fortran}
 
 A shared dataset grows as an owned one, declared with `max_dims`: every rank appends a step, its part of it, with `start`
 for its place in the dimensions that do not grow; the step is added once, every rank's part written in it together. Its
 chunks are placed when it is declared and when it grows, the same on every rank, and its index is written at `flush` and
 `close`: a time series of a grid cut among the ranks, as VTKHDF writes it.
 
-```fortran
-call f%declare('/steps/pressure', 0._R8P, [nx, ny, nz, 0_I8P], error, shared=.true., &
-               max_dims=[nx, ny, nz, HDF5_UNLIMITED])
-d = f%dataset('/steps/pressure', error)
-do step = 1, steps
-   call f%append(d, block, error, start=[i0, j0, k0])   ! every rank, its block of the step
-   call f%flush(error)                                    ! every rank: the steps so far, readable
-enddo
-```
+<<< @/examples/snippets/hdfor_example_mpi_guide-series.F90{fortran}
 
 The rules of declaration hold: every rank declares it, with the same arguments, no `owner`. Every write is collective:
 every rank makes the same writes of a shared dataset, in the same order. A rank whose box is refused (outside the dataset,
@@ -81,12 +59,7 @@ compresses it; the sizes go round the ranks, every rank places every chunk the s
 it, and rank 0 writes the index. A box that cuts chunks costs what the ranks send each other then: the parts of those
 chunks, uncompressed. Boxes aligned to the chunks send nothing.
 
-```fortran
-call f%declare('/pressure', 0._R8P, [nx, ny, nz], error, shared=.true., compression=6)   ! every rank
-d = f%dataset('/pressure', error)
-call f%write(d, block, error, start=[i0, j0, k0])   ! each rank, its blocks, when it likes
-call f%close(error)                                 ! every rank: the chunks gathered, compressed, written
-```
+<<< @/examples/snippets/hdfor_example_mpi_guide-compressed.F90{fortran}
 
 A chunk complete at a `flush` is final: a box that reaches it later is refused on its rank. One that is not complete is
 written as it is, zeros where no rank wrote, and stays open: the boxes that come after the `flush` complete it, and the next
@@ -122,10 +95,7 @@ written only after what it leads to (`hdfor_test_mpi_unfinished`).
 A failure that HDFor cannot see, in the program's own work, is told with `abandon`: any rank may call it, alone, and the
 next `flush` or `close` fails on every rank, the file left without its superblock.
 
-```fortran
-if (failed) call f%abandon(error)  ! this rank only
-call f%close(error)                ! every rank: an error on every rank
-```
+<<< @/examples/snippets/hdfor_example_mpi_guide-abandon.F90{fortran}
 
 ## `flush` and `close`
 
@@ -179,11 +149,7 @@ nvfortran 26.9 copies every array (see below), so the mistake goes unseen with i
 With `copy=.true.` HDFor copies the array when the call starts the write: the rank may change or free it at once, and
 holds as much memory more as the bytes not yet written. The array then needs neither `asynchronous` nor `target`:
 
-```fortran
-call f%write(path_of(me, b), q(:,:,b), error, nonblocking=.true., copy=.true.) ! q may change at once
-q = q + 0.1_R8P * flux
-call f%wait(error)
-```
+<<< @/examples/snippets/hdfor_example_mpi_guide-nonblocking.F90{fortran}
 
 A section that is not contiguous (`q(1,:,:,b)`), and every array on a big-endian machine, is copied whatever is asked:
 its bytes are not those of the file as they lie in memory. Built with nvfortran 26.9, every array is copied, as with
@@ -301,12 +267,7 @@ overlap, an array on the GPU that is contiguous, with MPI-IO of its own, gains i
 
 `mpi_store` takes what the HDF5 library's file access list gives for the file system:
 
-```fortran
-type(MPI_Info) :: info
-call MPI_Info_create(info)
-call MPI_Info_set(info, 'cb_buffer_size', '16777216')   ! hints, for the MPI-IO of the machine
-call f%create('run.h5', error, store=mpi_store(comm, info=info%MPI_VAL, align=1048576, threshold=65536))
-```
+<<< @/examples/snippets/hdfor_example_mpi_guide-hints.F90{fortran}
 
 `info=` (MPI-IO hints), `align=` and `threshold=` (where pieces start), `gather=` (a rank's writes that follow one another
 held and written as one) and `size_at_close=` (the size set before closing). Every rank gives the same values; without
@@ -329,15 +290,7 @@ A file is read by the ranks together with the same store: `open(name, error, sto
 each rank reads what it wants, its own blocks or its own box of a shared dataset, as a restart does after the blocks were
 distributed again: the file may have been written by another number of ranks, or by one.
 
-```fortran
-call f%open('run.h5', error, store=mpi_store(comm))   ! every rank
-do b = 1, blocks
-   if (owner_of(b) == me) call f%read(name_of(b), block(b), error)
-enddo
-d = f%dataset('/field', error)                         ! a shared dataset: each rank its box
-call f%read(d, box, error, start=first_of(me))
-call f%close(error)                                    ! every rank
-```
+<<< @/examples/snippets/hdfor_example_mpi_guide-read.F90{fortran}
 
 Rank 0 alone reads the metadata of the file, once: `open` walks it all there, the groups, the headers, the indexes of the
 chunks and the attributes, and sends what it read to every rank, which reads it from memory after, until `close`. The other
@@ -358,13 +311,7 @@ the ranks (its chunks stay where they are, the new ones are placed by every rank
 its part, together, as VTKFortran continues a time series written by its ranks. A compressed one does not grow so (a shared
 dataset that grows is not compressed). What a rank reads while the file is changed is what it wrote, and what was there.
 
-```fortran
-call f%open('series.h5', error, action='readwrite', store=mpi_store(comm))
-d = f%dataset('/columns', error)                      ! there before: shared by the ranks
-call f%extend(d, [4_I8P, columns + ranks], error)
-call f%write(d, my_column, error, start=[1_I8P, columns + me + 1])
-call f%close(error)
-```
+<<< @/examples/snippets/hdfor_example_mpi_guide-extend.F90{fortran}
 
 ## Building
 

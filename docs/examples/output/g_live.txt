@@ -1,0 +1,5 @@
+$ g_live
+read while written: 100 steps, the last 2000
+the reader sees 1 rows
+the reader sees 2 rows
+the reader sees 3 rows

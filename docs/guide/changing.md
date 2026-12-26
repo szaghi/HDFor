@@ -13,13 +13,7 @@ A file that exists, written by HDFor or by the HDF5 library, is opened with `act
 attributes, anywhere in its tree; an attribute is deleted with `delete`, and replaced by deleting it and writing it again;
 objects are deleted and moved ([Deleting, moving, compacting](#deleting-moving-compacting)).
 
-```fortran
-call f%open('run.h5', error, action='readwrite')
-call f%write('/results/step_200/pressure', p, error)
-call f%delete('/results', error, attribute='last_step')      ! replaced: deleted, written again
-call f%write('/results', 200_I4P, error, attribute='last_step')
-call f%close(error)
-```
+<<< @/examples/snippets/g_changing-change.F90{fortran}
 
 What was there and what is added are read before the file is closed ([Reading a file being
 written](/guide/live#reading-a-file-being-written)).
@@ -55,12 +49,9 @@ VTKHDF's `Types`) grow too: what is appended is written as they are written (`un
 Deleting objects, `move` and `compact` are on the branch `main`, for the next release; deleting an attribute is in 1.0.0 ([changelog](./changelog)).
 :::
 
-```fortran
-call f%delete('/results/step_100', error)                    ! a group, with all it holds
-call f%move('/results/step_200', '/archive/step_200', error)  ! the groups above it made
-call f%move('/results', 'final', error, attribute='last')     ! an attribute renamed
-call compact('run.h5', 'run_compact.h5', error)              ! the file written again without the space nothing uses
-```
+<<< @/examples/snippets/g_changing-delete.F90{fortran}
+
+<<< @/examples/snippets/g_changing-compact.F90{fortran}
 
 - `delete(path)` deletes the link to an object: a group with all it holds. The root is not deleted.
 - `move(path, to)` moves an object, with all it holds, to another path, in the same group or another (the groups above it
@@ -95,10 +86,8 @@ soft links (their paths as they are: a link to an absolute path leads, in the co
 copies so the `/VTKHDF` group of a file into a block of a multiblock file. Text of variable length is not copied yet, nor a
 dataset with filters HDFor does not read.
 
-```fortran
-call f%copy('/steps/step_200/pressure', '/initial/pressure', error)
+<<< @/examples/snippets/g_changing-copy.F90{fortran}
 
-call g%open('part_1.vtkhdf', error)
-call f%copy('/VTKHDF', '/VTKHDF/Block_1', error, source=g)
-call g%close(error)
-```
+What `docs/examples/src/g_changing.F90`, which holds these calls, prints:
+
+<<< @/examples/output/g_changing.txt{text}

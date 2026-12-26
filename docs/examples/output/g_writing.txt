@@ -1,0 +1,5 @@
+$ g_writing
+the chunks of /Points: 3 4096
+the series, run again from step 250: 4 3 251
+in the order of creation: step_9 step_10 step_100
+the file in memory: 394 bytes; read back the same: T

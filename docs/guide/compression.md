@@ -6,9 +6,7 @@ title: Compression
 
 ## Writing
 
-```fortran
-call file%write('/pressure', pressure, compression=6)
-```
+<<< @/examples/snippets/g_compression-deflate.F90{fortran}
 
 `compression` is a level from 1, the fastest, to 9, the smallest; 0, or no argument, writes the data as they are. A compressed dataset goes in
 chunks of at most 1 MB, through shuffle, deflate and Fletcher-32, so that damage is detected. A chunk that does not shrink is stored
@@ -43,12 +41,11 @@ Writing n-bit and scale-offset (`nbit=`, `scale_offset=`) is on the branch `main
 
 Two filters of the HDF5 library store fewer bits of each number; every HDF5 tool reads them, with no plugin:
 
-```fortran
-call file%write('/material', material, nbit=12)              ! integers of 12 bits (they must fit), in their 2 or 4 bytes
-call file%write('/temperature', t, scale_offset=3)           ! reals rounded to 3 decimal digits, each less the least
-call file%write('/ids', ids, scale_offset=0, compression=6)  ! integers in the bits their spread needs; then deflate
-call file%declare('/field', 0._R8P, dims, scale_offset=4)    ! declared, written by boxes or whole
-```
+<<< @/examples/snippets/g_compression-bits.F90{fortran}
+
+What `docs/examples/src/g_compression.F90`, which holds these calls, prints:
+
+<<< @/examples/output/g_compression.txt{text}
 
 - `nbit=n` keeps `n` bits of each integer (signed: from -2^(n-1); with `unsigned=.true.`, from 0): the datatype of the
   dataset says so, and the values must fit, else the write is refused. Not of reals.

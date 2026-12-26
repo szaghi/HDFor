@@ -22,10 +22,7 @@ read as if they were signed and one size wider: `uint8` into `I2P`, `I4P`, `I8P`
 error (255 does not fit in `I1P`). `uint64` has no wider kind: it is read into `I8P` as long as every value is at most
 `huge(1_I8P)`, and a larger one is an error, with its value in the message ([D6](./decisions#d6-kinds-that-fortran-has-not)).
 
-```fortran
-integer(I2P) :: types(1000)
-call f%read('/cells/types', types, error)                  ! uint8 in the file (VTKHDF): widened, nothing asked
-```
+<<< @/examples/snippets/g_reading_kinds-widen.F90{fortran}
 
 Reals of 2 bytes (NumPy's `float16`, `R2P` for `kind_of`) have no Fortran kind: they are read exactly into `R4P` or `R8P`,
 with nothing asked. Reals of 16 bytes (IEEE binary128, `R16P`) are read as they are into `real(R16P)` where HDFor is built
@@ -37,10 +34,7 @@ widened with nothing asked, narrowed with `convert=.true.`. HDFor knows them in 
 reals `r` and `i` (or `real` and `imag`) that h5py and NumPy write, and the complex class of HDF5 2.0. `kind_of` names them
 `C4P`, `C8P` or `C16P`, the bytes of a part; ranks 0 to 6, read whole, not by parts through a handle.
 
-```fortran
-complex(R8P) :: modes(64)
-call f%read('/spectrum/modes', modes, error)                ! NumPy's complex128, or complex64 widened
-```
+<<< @/examples/snippets/g_reading_kinds-complex.F90{fortran}
 
 The time class (seconds, as h5py writes `H5T_UNIX_D32LE` and `D64LE`; HDF5's own tools do not read it) is read as the
 signed integers of its width, `I4P` or `I8P`.
@@ -56,20 +50,9 @@ the order of the file, come from `enumeration`. h5py's booleans are an enumerati
 1: they read into integers, or into `logical`, as any integers do (0 is false, any other value true). A bitfield of 1, 2, 4
 or 8 bytes reads as an unsigned integer of its width, its bits as they are.
 
-```fortran
-character(:), allocatable :: names(:)
-integer(I8P), allocatable :: values(:)
-logical :: is_wet(500)
-call f%enumeration('/cells/material', names, values, error)  ! ['WATER', 'ROCK', 'AIR'], [0, 1, 2]
-call f%read('/cells/is_wet', is_wet, error)                  ! numpy bool in the file
-```
+<<< @/examples/snippets/g_reading_kinds-enum.F90{fortran}
 
-```fortran
-real(R8P) :: p(100)
-call f%read('/pressure_single', p, error)                   ! R4P in the file: widened, nothing asked
-integer(I2P) :: n(3)
-call f%read('/counts', n, error, convert=.true.)           ! I8P in the file: each value must fit in I2P
-```
+<<< @/examples/snippets/g_reading_kinds-convert.F90{fortran}
 
 The dimensions are those of Fortran, the fastest first. Tools that follow C, such as h5dump and h5py, list them the other way round: a
 variable of shape `(5,3)` is a dataset `(3, 5)` for them. The elements are the same.
@@ -89,13 +72,7 @@ compound is not read whole. In an array of compounds (h5dump's `tarray4.h5`: fou
 a member is read in every compound of the array, whose dimensions come after the member's own: `i` of four arrays of 4
 reads as `i(4, 4)`, `members` lists those of its compounds.
 
-```fortran
-character(:), allocatable :: names(:)
-real(R8P), allocatable :: energy(:), v(:,:)
-call f%members('/particles', names, error)                          ! ['id', 'energy', 'name', 'pos/x', 'pos/y', 'v']
-call f%read_allocatable('/particles', energy, error, member='energy')
-call f%read_allocatable('/particles', v, error, member='v')         ! an array of 3 a row: v(3, rows)
-```
+<<< @/examples/snippets/g_reading_kinds-members.F90{fortran}
 
 ## Sequences of variable length
 
@@ -104,11 +81,7 @@ arrays: the values of all the sequences, one after the other, and where each sta
 last one after the end. Sequence `i` is `values(starts(i):starts(i+1)-1)`, as a ragged array is kept in compressed rows;
 the sequences go in the order of Fortran. Their numbers widen, or convert with `convert=.true.`, as any.
 
-```fortran
-integer(I4P), allocatable :: nodes(:)
-integer(I8P), allocatable :: starts(:)
-call f%read_sequences('/cells/nodes', nodes, starts, error)     ! cell i: nodes(starts(i):starts(i+1)-1)
-```
+<<< @/examples/snippets/g_reading_kinds-sequences.F90{fortran}
 
 ## References
 
@@ -119,9 +92,8 @@ the fastest dimension first and from 1, as Fortran indexes it; a hyperslab is it
 the dataset one box of its shape (`is_all`). Both encodings are read, that of h5py and of HDF5 before 1.12, and that of
 HDF5 1.12 on; a reference to another file is refused.
 
-```fortran
-character(:), allocatable :: targets(:)
-type(hdf5_region), allocatable :: regions(:)
-call f%read_references('/selected', targets, error)              ! ['/fields/pressure', '/fields/density']
-call f%read_regions('/probes', regions, error)                   ! regions(1)%path, regions(1)%start(:,1), ...
-```
+<<< @/examples/snippets/g_reading_kinds-references.F90{fortran}
+
+What `docs/examples/src/g_reading_kinds.F90`, which holds these calls, prints:
+
+<<< @/examples/output/g_reading_kinds.txt{text}

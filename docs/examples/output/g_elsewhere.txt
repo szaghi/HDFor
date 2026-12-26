@@ -1,0 +1,4 @@
+$ g_elsewhere
+/latest/pressure leads to /steps/step_200/pressure
+/week: 100 48 , hours 1 and 48 at   20.0  21.0
+/raw, from samples.bin: 1000 samples, the last  1000.0
