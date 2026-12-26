@@ -744,6 +744,10 @@ contains
    integer(I8P)                             :: offset     !< Bytes before the first number, in an element.
    integer(I8P)                             :: m          !< Bytes of the numbers of an element.
    integer(I8P)                             :: e          !< Counter.
+   integer(I8P)                             :: k          !< Counter.
+   integer(I8P)                             :: repeats    !< Times a member is in an element (an array of compounds).
+   integer(I8P)                             :: stride     !< Bytes from one to the next.
+   integer(I8P)                             :: run        !< Bytes of the member in one compound.
    integer(I4P)                             :: r          !< Rank of the data.
    integer(I4P)                             :: stat       !< Status of the allocation.
    logical                                  :: is_parts   !< A complex number is two reals.
@@ -757,7 +761,7 @@ contains
    endif
    if (.not.(source%element%is_derived .or. source%element%is_enum .or. present(member))) return
    if (source%element%name(1:1) == 'C' .and. .not.is_parts .and. .not.present(member)) return ! a complex number, whole
-   call flatten(source%element, member, is_parts, leaf, offset, extra, error)
+   call flatten(source%element, member, is_parts, leaf, offset, extra, error, repeats, stride)
    if (error%failed()) return
    r = source%shape%rank
    if (size(extra) + r > RANK_MAX) then
@@ -766,9 +770,10 @@ contains
       return
    endif
    m = leaf%n * product(extra)
+   run = m / repeats ! bytes of the member in one compound: in an array of compounds it repeats, `stride` bytes apart
    ! gathered in memory: a member, or numbers in data that are not one piece of the file (the chunks know the dataset's own
    ! dimensions, not those of its numbers)
-   if (offset /= 0_I8P .or. m /= source%element%n .or. (size(extra) > 0 .and. (source%layout == CHUNKED .or. &
+   if (offset /= 0_I8P .or. m /= source%element%n .or. repeats > 1_I8P .or. (size(extra) > 0 .and. (source%layout == CHUNKED .or. &
        (source%layout == CONTIGUOUS .and. source%address == UNDEFINED_ADDRESS)))) then
       if (present(shape_only)) then
          if (shape_only) then
@@ -778,7 +783,7 @@ contains
       endif
       call source_bytes(context, source, bytes, error)
       if (error%failed()) return
-      if (offset == 0_I8P .and. m == source%element%n) then ! the numbers are the whole element: kept as read, not copied
+      if (offset == 0_I8P .and. m == source%element%n .and. repeats == 1_I8P) then ! the whole element: kept, not copied
          call move_alloc(from=bytes, to=source%bytes)
       else
          allocate(gathered(m * source%shape%n), stat=stat)
@@ -787,7 +792,10 @@ contains
             return
          endif
          do e = 0_I8P, source%shape%n - 1_I8P
-            gathered(e*m+1:(e+1)*m) = bytes(e*source%element%n+offset+1:e*source%element%n+offset+m)
+            do k = 0_I8P, repeats - 1_I8P
+               gathered(e*m+k*run+1:e*m+(k+1)*run) = &
+                  bytes(e*source%element%n+offset+k*stride+1:e*source%element%n+offset+k*stride+run)
+            enddo
          enddo
          call move_alloc(from=gathered, to=source%bytes)
       endif

@@ -345,10 +345,12 @@ contains
    endassociate
    endfunction is_complex_pair
 
-   subroutine flatten(element, member, parts, leaf, offset, extra, error)
+   subroutine flatten(element, member, parts, leaf, offset, extra, error, repeats, stride)
    !< Find a member of an element (`a/b` in a compound in a compound) and tell how its numbers lie in the element: the kind
    !< of one, where the first is, and the dimensions they make, the fastest first. An array is its dimensions; opaque data
-   !< are bytes; a complex number is a dimension of 2 of its reals if `parts`, else one number of its own.
+   !< are bytes; a complex number is a dimension of 2 of its reals if `parts`, else one number of its own. In an array of
+   !< compounds a member is in each compound of the array: it repeats `repeats` times, `stride` bytes apart, and the array's
+   !< dimensions come after the member's own (one array of compounds on the path; a second one is refused).
    type(element_type),        intent(in)           :: element  !< What an element is, its message kept.
    character(*),              intent(in), optional :: member   !< Path of the member, in compounds.
    logical,                   intent(in)           :: parts    !< A complex number is two reals.
@@ -356,7 +358,11 @@ contains
    integer(I8P),              intent(out)          :: offset   !< Bytes before the first, in an element.
    integer(I8P), allocatable, intent(out)          :: extra(:) !< The dimensions they make, the fastest first.
    type(hdf5_error),          intent(inout)        :: error    !< The error.
+   integer(I8P),              intent(out), optional :: repeats !< Times the member is in an element (an array of compounds).
+   integer(I8P),              intent(out), optional :: stride  !< Bytes from one to the next.
    type(type_table)                                :: table    !< The datatypes of the element.
+   integer(I8P), allocatable                       :: outer(:) !< Dimensions of the array of compounds, the fastest first.
+   integer(I8P)                                    :: step_bytes !< Bytes of a compound of that array.
    type(byte_cursor)                               :: c        !< Reader of the message.
    integer(I1P), allocatable, target               :: bytes(:) !< The message.
    character(:), allocatable                       :: left     !< The part of the path still to follow.
@@ -367,7 +373,10 @@ contains
    logical                                         :: is_found !< The member is found.
 
    offset = 0_I8P
-   allocate(extra(0))
+   allocate(extra(0), outer(0))
+   step_bytes = 0_I8P
+   if (present(repeats)) repeats = 1_I8P
+   if (present(stride)) stride = 0_I8P
    leaf = element
    if (.not.allocated(element%message)) then
       if (present(member)) call error%set(HDF5_ERROR_NOT_FOUND, 'no member '//trim(member)//': not a compound')
@@ -389,6 +398,17 @@ contains
          if (slash == 0) slash = len(left) + 1
          step = left(1:slash-1)
          left = left(min(slash+1, len(left)+1):)
+         if (table%nodes(i)%class == 10_I4P) then ! an array: the member is in each of its compounds
+            if (size(outer) > 0) then
+               call error%set(HDF5_ERROR_UNSUPPORTED, 'no member '//trim(member)//': two arrays of compounds on its path')
+               return
+            endif
+            do while (table%nodes(i)%class == 10_I4P) ! arrays of arrays: the inner ones the faster
+               outer = [(table%nodes(i)%dims(k), k=size(table%nodes(i)%dims), 1, -1), outer]
+               i = table%nodes(i)%kids(1)
+            enddo
+            step_bytes = table%nodes(i)%n
+         endif
          if (table%nodes(i)%class /= 6_I4P) then
             call error%set(HDF5_ERROR_NOT_FOUND, 'no member '//trim(member)//': '//step//' is not in a compound')
             return
@@ -443,6 +463,15 @@ contains
    enddo
    if (allocated(leaf%message)) deallocate(leaf%message)
    leaf%is_derived = .false.
+   if (size(outer) > 0) then
+      if (.not.(present(repeats) .and. present(stride))) then
+         call error%set(HDF5_ERROR_UNSUPPORTED, 'a member of an array of compounds')
+         return
+      endif
+      extra = [extra, outer]
+      repeats = product(outer)
+      stride = step_bytes
+   endif
    if (size(extra) > RANK_MAX) call error%set(HDF5_ERROR_UNSUPPORTED, 'more than '//text_of(int(RANK_MAX, I8P))// &
                                               ' dimensions, those of its elements counted')
    endsubroutine flatten
@@ -486,7 +515,8 @@ contains
    endsubroutine sequence_base
 
    subroutine element_members(element, names, error)
-   !< Return the paths of the members of a compound, those of compounds in it too (`a/b`), in the order of the file.
+   !< Return the paths of the members of a compound, those of compounds in it too (`a/b`), in the order of the file; of an
+   !< array of compounds, those of its compounds.
    type(element_type),        intent(in)    :: element  !< What an element is.
    character(:), allocatable, intent(out)   :: names(:) !< Paths of the members.
    type(hdf5_error),          intent(inout) :: error    !< The error.
@@ -511,6 +541,9 @@ contains
    allocate(table%nodes(8))
    call parse(table, c, 0_I4P, root, error)
    if (error%failed()) return
+   do while (table%nodes(root)%class == 10_I4P) ! an array of compounds: the members of its compounds
+      root = table%nodes(root)%kids(1)
+   enddo
    if (table%nodes(root)%class /= 6_I4P) then
       call error%set(HDF5_ERROR_KIND, 'not a compound: '//trim(element%name))
       return

@@ -750,6 +750,37 @@ def layout5_file() -> None:
     print(f"{path.name}: HDF5 {h5py.version.hdf5_version}, {path.stat().st_size} bytes")
 
 
+def compound_arrays_file() -> None:
+    """Write compound_arrays.h5: datasets of 3 elements, each an array of 2 compounds {i: int32, f: 4 float32}, as h5dump's
+    tarray5.h5 holds them: /contiguous, /chunked (chunks of 2, deflate), and /nested, an array of 2 arrays of 3 such
+    compounds. Element e, entry a of the array (the inner one fastest), number k of f: i = 10 * e + a, f = e + a / 10 +
+    k / 100."""
+    record = np.dtype([("i", "<i4"), ("f", "<f4", (4,))])
+
+    def values(entries: int) -> np.ndarray:
+        out = np.zeros((3, entries), dtype=record)
+        for e in range(3):
+            for a in range(entries):
+                out[e, a]["i"] = 10 * e + a
+                out[e, a]["f"] = [e + a / 10 + k / 100 for k in range(4)]
+        return out
+
+    def put(f: h5py.File, name: str, kind: h5py.h5t.TypeID, data: np.ndarray, chunked: bool = False) -> None:
+        plist = h5py.h5p.create(h5py.h5p.DATASET_CREATE)
+        if chunked:
+            plist.set_chunk((2,))
+            plist.set_deflate(6)
+        d = h5py.h5d.create(f.id, name.encode(), kind, h5py.h5s.create_simple((3,)), dcpl=plist)
+        d.write(h5py.h5s.ALL, h5py.h5s.ALL, np.ascontiguousarray(data), mtype=kind)
+
+    compound = h5py.h5t.py_create(record)
+    with h5py.File(FILES / "compound_arrays.h5", "w", libver=BOUNDS["superblock3"]) as f:
+        put(f, "contiguous", h5py.h5t.array_create(compound, (2,)), values(2))
+        put(f, "chunked", h5py.h5t.array_create(compound, (2,)), values(2), chunked=True)
+        put(f, "nested", h5py.h5t.array_create(h5py.h5t.array_create(compound, (3,)), (2,)), values(6))
+    print(f"compound_arrays.h5: {(FILES / 'compound_arrays.h5').stat().st_size} bytes")
+
+
 def unknown_message_file() -> None:
     """Write bad/unknown_message.h5: three datasets of six integers (0 to 5) in headers of version 1, whose padding (a NIL
     message) is turned into a message of type 9, which the format reserves for tests and no reader understands. Its flags:
@@ -860,6 +891,8 @@ if __name__ == "__main__":
         scales_file()
     elif sys.argv[1:] == ["virtual"]:
         virtual_file()
+    elif sys.argv[1:] == ["compound_arrays"]:
+        compound_arrays_file()
     elif sys.argv[1:] == ["unknown_message"]:
         unknown_message_file()
     elif sys.argv[1:] == ["damaged_messages"]:

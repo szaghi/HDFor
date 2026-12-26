@@ -60,6 +60,7 @@ call read_complex
 call read_arrays
 call read_compounds('compounds')
 call read_compounds('compounds_superblock0')
+call read_compound_arrays
 call read_pytables
 call write_tables(output//'hdfor_written_types_tables.h5')
 call read_sequences
@@ -604,6 +605,64 @@ contains
    call check(.not.error%failed() .and. scale == 0.125_R8P, label//': a member of an attribute '//trim(error%message))
    call f%close(error)
    endsubroutine read_compounds
+
+   subroutine read_compound_arrays()
+   !< Read the members of arrays of compounds (compound_arrays.h5, as h5dump's tarray5.h5): the array's dimensions after
+   !< the member's own, the inner array the faster; contiguous, chunked and compressed, nested.
+   type(hdf5_file)           :: f       !< The file.
+   type(hdf5_error)          :: error   !< The error.
+   integer(I4P), allocatable :: i2(:,:) !< Member i, an array of 2 an element.
+   integer(I4P), allocatable :: i3(:,:,:) !< Member i, an array of 2 arrays of 3.
+   real(R4P), allocatable    :: f3(:,:,:) !< Member f, 4 numbers in each compound.
+   integer(I8P), allocatable :: dims(:) !< Dimensions.
+   character(:), allocatable :: listed(:) !< Members.
+   integer(I4P)              :: e, a, k, n !< Counters.
+   logical                   :: same    !< The values are those written.
+   character(10), parameter  :: NAMES(2) = ['contiguous', 'chunked   '] !< The datasets of an array of 2.
+
+   call f%open(REFERENCE//'compound_arrays.h5', error)
+   call check(.not.error%failed(), 'compound arrays: the file '//trim(error%message))
+   do k = 1, size(NAMES)
+      call f%dims('/'//trim(NAMES(k)), dims, error, member='i')
+      call check(.not.error%failed() .and. size(dims) == 2, 'compound arrays, '//trim(NAMES(k))//': dims of i '// &
+                 trim(error%message))
+      if (size(dims) == 2) call check(all(dims == [2_I8P, 3_I8P]), 'compound arrays, '//trim(NAMES(k))//': dims 2, 3')
+      call f%read_allocatable('/'//trim(NAMES(k)), i2, error, member='i')
+      call check(.not.error%failed(), 'compound arrays, '//trim(NAMES(k))//': member i '//trim(error%message))
+      if (allocated(i2)) call check(all(shape(i2) == [2, 3]) .and. all(i2 == reshape([0, 1, 10, 11, 20, 21], [2, 3])), &
+                                    'compound arrays, '//trim(NAMES(k))//': its values')
+      call f%read_allocatable('/'//trim(NAMES(k)), f3, error, member='f')
+      call check(.not.error%failed(), 'compound arrays, '//trim(NAMES(k))//': member f '//trim(error%message))
+      same = allocated(f3)
+      if (same) same = all(shape(f3) == [4, 2, 3])
+      if (same) then
+         do e = 0, 2
+            do a = 0, 1
+               do n = 0, 3
+                  same = same .and. abs(f3(n+1,a+1,e+1) - (e + a / 10._R4P + n / 100._R4P)) < 1e-6_R4P
+               enddo
+            enddo
+         enddo
+      endif
+      call check(same, 'compound arrays, '//trim(NAMES(k))//': the numbers of f, an array in each compound')
+   enddo
+   call f%members('/nested', listed, error)
+   call check(.not.error%failed() .and. size(listed) == 2, 'compound arrays, nested: its members '//trim(error%message))
+   if (size(listed) == 2) call check(listed(1) == 'i' .and. listed(2) == 'f', 'compound arrays, nested: i and f')
+   call f%read_allocatable('/nested', i3, error, member='i')
+   call check(.not.error%failed(), 'compound arrays, nested: member i '//trim(error%message))
+   same = allocated(i3)
+   if (same) same = all(shape(i3) == [3, 2, 3])
+   if (same) then
+      do e = 0, 2
+         do a = 0, 5
+            same = same .and. i3(mod(a, 3)+1, a/3+1, e+1) == 10 * e + a
+         enddo
+      enddo
+   endif
+   call check(same, 'compound arrays, nested: the inner array the faster')
+   call f%close(error)
+   endsubroutine read_compound_arrays
 
    subroutine read_pytables()
    !< Read a table of PyTables, by member.

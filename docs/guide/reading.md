@@ -127,7 +127,9 @@ A compound, a table of NumPy's structured arrays, of PyTables or of the HDF5 lib
 names it, as `kind_of` and `dims` take it too; a member of a compound inside, by its path, `pos/x`. `members` lists them in
 the order of the file, those inside as paths; a complex number is one member. Every member reads as a dataset of its kind
 would: numbers widened or converted, arrays as more dimensions, the first ones, text of fixed or variable length. A
-compound is not read whole.
+compound is not read whole. In an array of compounds (h5dump's `tarray4.h5`: four elements, each an array of 4 compounds),
+a member is read in every compound of the array, whose dimensions come after the member's own: `i` of four arrays of 4
+reads as `i(4, 4)`, `members` lists those of its compounds.
 
 ```fortran
 character(:), allocatable :: names(:)
