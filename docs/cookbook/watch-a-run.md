@@ -45,8 +45,8 @@ What to know:
   does.
 - Every flush writes the index of the chunks and the headers again after the end of the file: 68 kB a step for one series
   flushed at every step. Flush when someone needs to see, and `compact` the file after the run
-  ([Deleting, moving, compacting](/guide/writing#deleting-moving-compacting)).
+  ([Deleting, moving, compacting](/guide/changing#deleting-moving-compacting)).
 - The file is whole after every flush: a run killed reads up to its last one ([A run that does not end](/tutorial/04-long-run)).
 
-More: [While another program writes it](/guide/reading#while-another-program-writes-it). The program:
+More: [While another program writes it](/guide/live#while-another-program-writes-it). The program:
 `docs/examples/src/c_swmr.F90`.

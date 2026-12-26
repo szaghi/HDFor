@@ -36,16 +36,16 @@ HDFor is made of layers, and each one knows only the layer below it.
 The data go to the file as they come; the metadata that says where they are is written once, after them, when the file is
 flushed or closed, and the superblock, the first bytes of the file, last. Until then the file holds no superblock and no
 tool opens it: a file is whole up to its last `flush`, or is not a file ([A program that may not reach the
-end](./writing#a-program-that-may-not-reach-the-end)). A change adds after the end and leaves what was there; the objects that
+end](./live#a-program-that-may-not-reach-the-end)). A change adds after the end and leaves what was there; the objects that
 must keep their address, dimension scales and those of a file written with `swmr=.true.`, get their first block written
-again in place, leading to the rest ([Changing a file](./writing#changing-a-file)).
+again in place, leading to the rest ([Changing a file](./changing#changing-a-file)).
 
 ## The byte store
 
 `byte_store` is an abstract type: open, create, read and write numbers at a position, size, flush, close. `stream_store` is a
 file opened by Fortran's stream access; `memory_store` a file in an array of bytes ([Files in memory](./writing#files-in-memory));
 the image store a file being written as it would be if it were flushed now, which the reading calls of a file being written read
-([Reading a file being written](./reading#reading-a-file-being-written)). Nothing above them names a Fortran unit, so that another
+([Reading a file being written](./live#reading-a-file-being-written)). Nothing above them names a Fortran unit, so that another
 store takes their place without a change elsewhere: `mpi_store` (`src/mpi/`, compiled only by the MPI modes) writes a file from
 all the ranks of an MPI program.
 

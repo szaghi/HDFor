@@ -237,7 +237,8 @@ The scripts, in `scripts/`:
 | `bench_mpi.sh`, `bench_mpi.slurm`, `bench_mpi.pbs`, `bench_series.sh`, `bench_replica.slurm` | one file of all the ranks, HDFor against parallel HDF5 and MPI-IO alone, on a machine, a Slurm or a PBS cluster ([Performance](./performance#parallel-files)) |
 | `bench_gpu.sh`, `bench_gpu.slurm` | a GPU code's checkpoint written while the GPU computes, and an array written by MPI-IO from the GPU against copied to the host first; nvfortran ([Data on the GPU](./parallel#data-on-the-gpu)) |
 | `map_damage.py`, `posix_trace.c`, `trace_summary.py` | where a file of several nodes differs and who wrote it; the system calls of every rank, timed ([How to check a machine](./mpi-io#how-to-check-a-machine)) |
-| `docs_examples.sh`, `gallery.sh`, `ansi2svg.py`, `og_card.py` | the examples of the documentation built and run, their outputs and the images of the site regenerated |
+| `docs_examples.sh`, `og_card.py` | the examples of the documentation built and run, their outputs and the images of the site regenerated |
 | `check_landing.py` | the landing pages (README and the home page) against the family's common elements |
+| `check_anchors.py` | every link to a part of a page (`./writing#text`, and the site's in the README) leads to a heading of that page, which VitePress does not check; run by `docs_examples.sh` |
 | `install.sh`, `release.sh` | install the library ([Installation](./installation)); cut a release |
 | `compute-coverage.sh` | the share of lines the tests run, from the `.gcda` files of `tests-gnu-coverage` |

@@ -30,7 +30,7 @@ none.
 | Metadata checksums | in every block written, but the index of a compressed dataset | in the newer format only, the default since 2.0 |
 | **Data** | | |
 | Kinds written | integers of 1, 2, 4, 8 bytes, signed and unsigned; reals of 4, 8 and 16 bytes; logicals; complex numbers; text of fixed and variable length; tables (compounds of numbers and text); sequences of variable length; references to objects and regions ([Writing a file](./writing)) | all, user-defined too |
-| Kinds read | the same, and reals of 2 bytes, enumerations, bitfields, arrays, opaque, time; any compound by member ([Reading a file](./reading#kinds)) | all |
+| Kinds read | the same, and reals of 2 bytes, enumerations, bitfields, arrays, opaque, time; any compound by member ([Reading a file](./reading-kinds#kinds)) | all |
 | Conversion between kinds | widening silently, narrowing with `convert=.true.`, a value that does not fit an error | yes, and user-defined conversions |
 | Part of a dataset | boxes with steps, through a handle ([Parts of a dataset](./reading#parts-of-a-dataset)) | hyperslabs, unions of them, points |
 | Datasets that grow | read, every index of their chunks; written along their last dimension ([Datasets that grow](./writing#datasets-that-grow)) | along any dimension |
@@ -38,13 +38,13 @@ none.
 | Filters read | the same, szip, LZF and zstd; Blosc, bitshuffle and other plugins refused by name | every filter it has a plugin for |
 | Fill values | read | read and written |
 | Dimension scales, netCDF-4 | written and read: a file of HDFor is a netCDF-4 file for netCDF-C ([The ecosystem](./ecosystem)) | yes (H5DS) |
-| Data kept elsewhere | external links, raw data in another file, virtual datasets: written and read ([Data kept elsewhere](./writing#data-kept-elsewhere)) | the same, and more mappings of virtual datasets |
+| Data kept elsewhere | external links, raw data in another file, virtual datasets: written and read ([Data kept elsewhere](./elsewhere#writing-data-kept-elsewhere)) | the same, and more mappings of virtual datasets |
 | **Files** | | |
-| Change a file | add, grow, delete, move, rename attributes; `compact` writes it again without the space nothing uses ([Changing a file](./writing#changing-a-file)) | the same; the space freed is used again, `h5repack` |
+| Change a file | add, grow, delete, move, rename attributes; `compact` writes it again without the space nothing uses ([Changing a file](./changing#changing-a-file)) | the same; the space freed is used again, `h5repack` |
 | Walk a file | `visit` and `info`, as `H5Ovisit` and `H5Oget_info` list them ([Walking a file](./reading#walking-a-file)) | yes |
 | Hard links, named datatypes, comments | read through; not written | yes |
-| A reader while the writer runs | `swmr=.true.` and `refresh` ([While another program writes it](./reading#while-another-program-writes-it)); h5py's SWMR readers read its files | SWMR |
-| A run killed while it writes | whole up to the last `flush` or `close`, or refused ([A program that may not reach the end](./writing#a-program-that-may-not-reach-the-end)) | can be left unreadable, unless flushed or in SWMR mode |
+| A reader while the writer runs | `swmr=.true.` and `refresh` ([While another program writes it](./live#while-another-program-writes-it)); h5py's SWMR readers read its files | SWMR |
+| A run killed while it writes | whole up to the last `flush` or `close`, or refused ([A program that may not reach the end](./live#a-program-that-may-not-reach-the-end)) | can be left unreadable, unless flushed or in SWMR mode |
 | Files in memory | built and read in a byte array ([Files in memory](./writing#files-in-memory)) | file images, and the core driver |
 | File locking | none: one writer is the caller's rule | on by default since 1.10; `HDF5_USE_FILE_LOCKING=FALSE` turns it off |
 | **Parallel** | | |

@@ -75,3 +75,4 @@ done
 echo "docs_examples: $(ls "$ex"/src/*.F90 | wc -l) programs, $(ls "$ex"/output/*.txt | wc -l) runs"
 # the figures of the pages: one is drawn from a file these runs write (plate.h5), the others from pages that may have changed
 python3 "$root/scripts/figures.py"
+python3 "$root/scripts/check_anchors.py" # every link to a part of a page leads to a heading of it

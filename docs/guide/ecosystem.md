@@ -38,7 +38,7 @@ the datasets it is attached to, each with its dimension: HDFor reads the scales 
 finds every pair (`scripts/check_attached.py` checks it). A scale there before keeps the datasets its `REFERENCE_LIST` had,
 the new ones added; a scale lists 4,000 datasets at most (one message of the header). Not in a file written by several ranks:
 there `DIMENSION_LIST` only. The scales are given once: HDFor adds to a file, it does not take them back. A scale, or a dataset
-with scales, of a file changed keeps its address ([Changing a file](./writing#changing-a-file)): the references stay right.
+with scales, of a file changed keeps its address ([Changing a file](./changing#changing-a-file)): the references stay right.
 
 ## netCDF-4
 

@@ -20,6 +20,6 @@ Read back, a table is read one member at a time; `members` lists them:
 
 For Python it is a structured array, `h5py.File('sensors.h5')['sensors'][:]`, its fields `id`, `place`, `xy`, `reading`.
 A member of a compound written by NumPy or PyTables is read the same way, a member in a member by its path, `pos/x`
-([Reading a file](/guide/reading#tables)).
+([Reading a file](/guide/reading-kinds#tables)).
 
 The whole program: `docs/examples/src/t07_tables.F90`.

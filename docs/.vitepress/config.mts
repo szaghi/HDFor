@@ -75,7 +75,12 @@ export default withMermaid({
         ] },
         { text: 'Guide', items: [
           { text: 'Writing a file', link: '/guide/writing' },
+          { text: 'Writing kinds',  link: '/guide/writing-kinds' },
           { text: 'Reading a file', link: '/guide/reading' },
+          { text: 'Reading kinds',  link: '/guide/reading-kinds' },
+          { text: 'Links and other files', link: '/guide/elsewhere' },
+          { text: 'Changing a file', link: '/guide/changing' },
+          { text: 'A file while it is written', link: '/guide/live' },
           { text: 'Compression',    link: '/guide/compression' },
           { text: 'Parallel files', link: '/guide/parallel' },
           { text: 'MPI-IO and file systems', link: '/guide/mpi-io' },

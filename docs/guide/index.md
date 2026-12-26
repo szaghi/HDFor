@@ -33,6 +33,8 @@ last release is in the [changelog](./changelog), and the pages of those features
 | see it at work | [Quick start](./quickstart) |
 | learn it step by step | [Tutorial](/tutorial/) |
 | solve one problem | [Cookbook](/cookbook/) |
+| write a file, or read one | [Writing a file](./writing), [Reading a file](./reading); kinds: [written](./writing-kinds), [read](./reading-kinds) |
+| link to other objects and files, change a file, follow one being written | [Links and other files](./elsewhere), [Changing a file](./changing), [A file while it is written](./live) |
 | know what it covers | [Feature map](./features) |
 | find a call, or the counterpart of a routine of `hdf5.mod` | [Reference](/reference/), [the official API, mapped](/reference/api-map) |
 | write one file from the ranks of an MPI program | [Parallel files](./parallel), [MPI-IO and file systems](./mpi-io) |

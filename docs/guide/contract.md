@@ -29,7 +29,7 @@ structure carries nothing a reader needs.
 
 A superblock may start at byte 0, 512, 1024 and so on, doubling. Version 3 is version 2 with flags for concurrent access:
 HDFor writes it, flagged while the file is open, for a file that readers follow as it grows
-([While another program writes it](./reading#while-another-program-writes-it)); HDF5 reads it from 1.10 on.
+([While another program writes it](./live#while-another-program-writes-it)); HDF5 reads it from 1.10 on.
 
 ## Object headers
 
@@ -89,7 +89,7 @@ A group of at most 8 links is written with the links in its header; a larger one
 Unsigned integers have no Fortran kind of their own: they are read into a wider one (`uint64` into `I8P`, a value above
 `huge(1_I8P)` an error). Reals of 2 bytes are read into `R4P` or `R8P`; those of 16 bytes into `real(R16P)` where the compiler
 has it, else into `R8P` with `convert=.true.`. The six kinds are
-read into one another as [Reading a file](./reading#kinds) tells: widening silently, any other pair with `convert=.true.`,
+read into one another as [Reading a file](./reading-kinds#kinds) tells: widening silently, any other pair with `convert=.true.`,
 a value that does not fit an error.
 
 ## Attributes

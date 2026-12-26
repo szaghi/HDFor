@@ -26,7 +26,7 @@ without it, as `h5repack` does:
 <<< @/examples/output/tidy.txt{text}
 
 The copy holds the same objects, data and attributes, in half the bytes here; after a thousand changes in a hundred sessions,
-the test of [Deleting, moving, compacting](/guide/writing#deleting-moving-compacting) compacts 902,982 bytes into 12,434, the
+the test of [Deleting, moving, compacting](/guide/changing#deleting-moving-compacting) compacts 902,982 bytes into 12,434, the
 size of the same content written once. Both work in a file of one rank.
 
 The program: `docs/examples/src/c_tidy.F90`.

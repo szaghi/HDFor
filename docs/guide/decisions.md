@@ -29,7 +29,7 @@ it is all VTKFortran does, and it keeps the safety HDFor has today. Outcome: **A
 
 As built, one exception (2026-12-23): a dimension scale, or a dataset with scales, that changes keeps its address, its
 first block written again in place, so that the references of the other datasets stay right ([Changing a
-file](./writing#changing-a-file)).
+file](./changing#changing-a-file)).
 
 ## D3: The parallel model
 
@@ -217,4 +217,4 @@ and h5py's `dims` follow); the other objects move as before, nothing of theirs w
 references read at the first change, to know what they point to (a walk of the file). Recommended: **B**: what the
 ecosystem points to is covered, MOTIOn's restarts keep the guarantee of the kill test, and no consumer of HDFor writes
 references of other kinds; **C** if one does. Outcome: **B**; owner, 2026-12-23. What B leaves is told in [Changing a
-file](./writing#changing-a-file).
+file](./changing#changing-a-file).

@@ -40,7 +40,7 @@ call file%close
 | `h5open_f`, `h5close_f` | nothing |
 | `h5fcreate_f` | `create(filename)` |
 | `h5fopen_f` with `H5F_ACC_RDONLY_F` | `open(filename)` |
-| `h5fopen_f` with `H5F_ACC_RDWR_F` | `open(filename, action='readwrite')`: add, grow, delete, move ([Changing a file](/guide/writing#changing-a-file)) |
+| `h5fopen_f` with `H5F_ACC_RDWR_F` | `open(filename, action='readwrite')`: add, grow, delete, move ([Changing a file](/guide/changing#changing-a-file)) |
 | `h5fclose_f`, `h5fflush_f` | `close()`, `flush()` |
 | `h5gcreate_f` | the path makes the groups; `create_group(path)` for an empty one |
 | `h5screate_simple_f`, `h5dcreate_f`, `h5dwrite_f` | `write(path, x)` |

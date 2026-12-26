@@ -302,7 +302,7 @@ HDFor has none.
 | `h5lcreate_soft_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5lcreate_hard_f` | — | none | one link to each object: HDFor's tree gives each object one group; a hard link would need the count of links in its header and an order of the headers by dependency |
 | `h5lcreate_hard_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
-| `h5lcreate_external_f` | `f%link(path, target, error, file)` | today | an external link; HDFor follows them when it reads ([Data kept elsewhere](/guide/reading#data-kept-elsewhere)) |
+| `h5lcreate_external_f` | `f%link(path, target, error, file)` | today | an external link; HDFor follows them when it reads ([Data kept elsewhere](/guide/elsewhere#reading-data-kept-elsewhere)) |
 | `h5ldelete_by_idx_f` | `f%delete(path)` | today | by name: `f%names` lists them |
 | `h5ldelete_by_idx_async_f` | — | none | the call without `_async`; HDFor's own overlap is a non-blocking write and its `wait` (5.5) |
 | `h5lexists_f` | `f%has(path)` | today |  |
